@@ -417,16 +417,16 @@ struct DemuxCmd {
     /// part of the tag has a choice with bases. Such a stream cannot take `~`,
     /// and `raw` does not change it.
     ///
-    ///   --tag RX=umi             UMI tag (auto quality tag `QX`)
-    ///   --tag CB=bc1+bc2+bc3     join three barcode streams
-    ///   --tag xc=cell+bc2+bc3    join column text and barcode streams
-    ///   --tag CB=cell|bc1+bc2    column text if the row has it, else bc1
-    ///   --tag CB::sep=_          join sequences with '`_`' not '`-`'
-    ///   --tag CB::qual=CY        name the paired quality tag
-    ///   --tag CB::qual=none      emit no quality tag
-    ///   --tag CB::qual-sep=%20   join qualities with a space
-    ///   --tag CR=bc::raw=true    set the observed (uncorrected) bases
-    ///   --tag BC=~bc             reverse-complement the stream
+    ///   --tag RX=umi                     UMI tag (auto quality tag `QX`)
+    ///   --tag CB=bc1+bc2+bc3             join three barcode streams
+    ///   --tag xc=cell+bc2+bc3            join column text and barcodes
+    ///   --tag CB=cell|bc1+bc2            column text if present, else bc1
+    ///   --tag CB::sep=_                  join sequences with '`_`' not '`-`'
+    ///   --tag CB::qual=CY                name the paired quality tag
+    ///   --tag CB::qual=none              emit no quality tag
+    ///   --tag CB::qual-sep=%20           join qualities with a space
+    ///   --tag CR=bc --tag CR::raw=true   the observed (uncorrected) bases
+    ///   --tag BC=~bc                     reverse-complement the stream
     #[arg(long = "tag", value_name = "SPEC", verbatim_doc_comment)]
     tags: Vec<String>,
 
