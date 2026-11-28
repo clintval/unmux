@@ -2710,9 +2710,15 @@ mod tests {
         for trial in 0..500 {
             // Every tenth set is large and every twentieth spread, so some count past the limit.
             let (spread, large) = (trial % 20 == 5, trial % 10 == 0);
-            let (len, count) = match large {
-                true => (4 + rng.below(4), 50 + rng.below(50)),
-                false => (3 + rng.below(14), 2 + rng.below(40)),
+            let len = match rng.below(8) {
+                _ if large => 4 + rng.below(4),
+                0 => 32 + rng.below(2),
+                1 | 2 => 17 + rng.below(15),
+                _ => 3 + rng.below(14),
+            };
+            let count = match large {
+                true => 50 + rng.below(50),
+                false => 2 + rng.below(40),
             };
             let mut search = any_search(&mut rng, len);
             let mut seqs = match spread {
