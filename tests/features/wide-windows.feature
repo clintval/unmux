@@ -9,8 +9,8 @@ Feature: Search windows wider than their tags are warned about
   advises removing mode=all, naming the cost of a narrower window. Under mode=nearest it advises a
   window as wide as the tags, or with an indel budget one wider by twice the budget, and is quiet
   once the window is that wide.
-  A group that only whole-group --remove rules read is not warned about under mode=all, where any of
-  its tags removes the read.
+  A group that only whole-group --remove rules read is not warned about under either mode, where any
+  of its tags removes the read, settled or not.
 
   Background:
     Given a file "reads.fq" containing:
@@ -126,12 +126,11 @@ Feature: Search windows wider than their tags are warned about
     And stderr does not contain "wider than the"
     And the file "removed.fq" contains "@r1"
 
-  Scenario: a group that only a whole-group --remove reads is warned about under mode=nearest, as a tie keeps the read
+  Scenario: a group that only a whole-group --remove reads is not warned about under mode=nearest either, as a tie still removes the read
     When I run `unmux reads.fq --group bc={a=AACCGG,b=GAACCC} --group bc::loc=0:4:11,dist=1,mode=nearest --remove bc=removed.fq --out out.fq`
     Then the exit code is 0
-    And stderr contains "group `bc`: the loc window is 1 bp wider than the tags"
-    And stderr contains "and mode=nearest leaves those reads unmatched"
-    And the file "out.fq" contains "@r1"
+    And stderr does not contain "wider than the"
+    And the file "removed.fq" contains "@r1"
 
   Scenario Outline: a group that a --remove rule reads by tag, or that also feeds samples or templates, is warned about under mode=all
     When I run `unmux reads.fq --group bc={a=AACCGG,b=GAACCC} --group bc::loc=0:4:11,dist=1,mode=all <uses>`

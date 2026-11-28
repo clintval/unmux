@@ -1,12 +1,13 @@
 Feature: mode=nearest is the default
   A group with no mode matches as under mode=nearest with delta=1: a read whose best tag does not
-  beat the best match of another tag by delta matches no tag, so a whole-group --remove keeps it,
-  delta applies without being written, and the find bounds count only the match nearest keeps. The
-  tag collision check follows mode=nearest's rules, warning about a pair that one read can match
-  within dist and refusing only a pair it matches exactly. Written out, mode=all still assigns such
-  a read by tie-break and counts every match, and its refusals and warnings point at removing it to
-  leave such reads unassigned. A setting that only mode=all can honor, such as delta=0 or a
-  minFindsPerGroup above 1, is refused by default with a pointer to mode=all.
+  beat the best match of another tag by delta matches no tag, though a whole-group --remove still
+  removes it, delta applies without being written, and the find bounds count only the match
+  nearest keeps. The tag collision check follows mode=nearest's rules, warning about a pair that
+  one read can match within dist and refusing only a pair it matches exactly. Written out,
+  mode=all still assigns such a read by tie-break and counts every match, and its refusals and
+  warnings point at removing it to leave such reads unassigned. A setting that only mode=all can
+  honor, such as delta=0 or a minFindsPerGroup above 1, is refused by default with a pointer to
+  mode=all.
 
   Background:
     Given a file "reads.fq" containing:
@@ -36,7 +37,7 @@ Feature: mode=nearest is the default
     And stderr contains "with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs"
     And a file "un.fq" does not exist
 
-  Scenario: a read that two tags of a whole-group --remove match equally well is kept, and mode=all removes it
+  Scenario: a read that two tags of a whole-group --remove match equally well is removed, as under mode=all
     Given a file "both.fq" containing:
       """
       @both
@@ -50,9 +51,9 @@ Feature: mode=nearest is the default
       """
     When I run `unmux both.fq --group ad={x=AAAA,y=CCCC} --remove ad=removed.fq --out out.fq`
     Then the exit code is 0
-    And the file "out.fq" contains "@both"
+    And the file "removed.fq" contains "@both"
     And the file "removed.fq" contains "@one"
-    And the file "removed.fq" does not contain "@both"
+    And the file "out.fq" does not contain "@both"
     When I run `unmux both.fq --group ad={x=AAAA,y=CCCC} --group ad::mode=all --remove ad=removed.fq --out out.fq`
     Then the exit code is 0
     And the file "removed.fq" contains "@both"

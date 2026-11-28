@@ -6,7 +6,8 @@ Feature: Tags that one read can match together are refused or warned about
   its start under anchor=5p and at its end under anchor=3p), and, with bothStrands=true, each tag
   against the reverse complement of the other. A pair that one read matches with zero errors is
   refused under either mode, and is reported before any other pair. Any other pair is warned about
-  under mode=nearest, written out or not. Under mode=all a pair that one read can match without an
+  under mode=nearest, written out or not, unless only whole-group --remove rules read the group, as
+  any of its tags removes the read. Under mode=all a pair that one read can match without an
   indel is refused, and one it can match only through an indel is warned about, counted, and met
   with advice to remove mode=all. Each message gives bases that match both tags, unless the tags
   are too costly to compare exactly under the indel budget. Tags with no anchor slide along a whole
@@ -246,6 +247,18 @@ Feature: Tags that one read can match together are refused or warned about
     Then the exit code is 0
     And stderr contains "can both match one read within dist=1 (the bases `AAACCCGG` match both, one on each strand)"
     And stderr contains "mode=nearest leaves ambiguous reads unassigned"
+
+  Scenario: a pair in a group that only whole-group --remove rules read is not warned about under mode=nearest
+    # AAAAGCCC is one substitution from each tag, and either tag removes such a read.
+    When I run `unmux reads.fq --group ad={x=AAAACCCC,y=AAAAGGCC} --group ad::dist=1 --remove ad=removed.fq --out out.fq`
+    Then the exit code is 0
+    And stderr does not contain "can both match one read"
+    When I run `unmux reads.fq --group ad={x=AAAACCCC,y=AAAAGGCC,z=TTTTTTTT} --group ad::dist=1 --remove ad::z=removed.fq --out out.fq`
+    Then the exit code is 0
+    And stderr contains "tags `AAAACCCC` and `AAAAGGCC` can both match one read within dist=1 (the bases `AAAAGCCC` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them"
+    When I run `unmux reads.fq --group ad={x=AAAACCCC,y=AAAAGGCC} --group ad::dist=1,mode=all --remove ad=removed.fq --out out.fq`
+    Then the exit code is 1
+    And stderr contains "with mode=all this silently mis-assigns reads"
 
   Scenario: tags far apart on both strands pass under an indel budget
     Given a file "apart.fq" containing:

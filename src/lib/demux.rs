@@ -6276,6 +6276,110 @@ mod tests {
         }
     }
 
+    /// The reads in `path`, by name; none when it is empty or missing.
+    fn read_names(path: &Path) -> Vec<String> {
+        read_back(path)
+            .into_iter()
+            .map(|record| String::from_utf8(record.name).unwrap())
+            .collect()
+    }
+
+    /// In [4,11), `win` holds tag a exactly with b one substitution away, and `tie` is one from both.
+    const NEAREST_TIES: &[u8] = b"@win\nTTTTGAACCGGTTTTT\n+\nIIIIIIIIIIIIIIII\n\
+        @tie\nTTTTGAACCGTTTTTT\n+\nIIIIIIIIIIIIIIII\n\
+        @none\nTTTTTTTTTTTTTTTT\n+\nIIIIIIIIIIIIIIII\n";
+
+    #[test]
+    fn test_remove_reads_the_contenders_of_a_tie_but_not_a_tag_beaten_outright() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = write_file(dir.path(), "in.fq", NEAREST_TIES);
+        for (rule, removed, in_a) in [
+            ("bc", vec!["win", "tie"], vec![]),
+            ("bc::a", vec!["win", "tie"], vec![]),
+            ("bc::b", vec!["tie"], vec!["win"]),
+        ] {
+            let out = dir.path().join(rule.replace("::", "-"));
+            std::fs::create_dir_all(&out).unwrap();
+            let mut args = base_args();
+            args.inputs = vec![format!("0={}", input.display())];
+            args.groups = vec![
+                "bc={a=AACCGG,b=GAACCC}".to_string(),
+                "bc::loc=0:4:11,dist=1".to_string(),
+            ];
+            args.sample_from_group = Some("bc".to_string());
+            args.out = Some(format!("{}/%sample.fq", out.display()));
+            args.remove = vec![format!("{rule}={}/removed.fq", out.display())];
+            args.unassigned = Some(format!("{}/un.fq", out.display()));
+            run_demux(args).unwrap();
+            assert_eq!(read_names(&out.join("removed.fq")), removed, "{rule}");
+            assert_eq!(read_names(&out.join("a.fq")), in_a, "{rule}");
+            assert_eq!(read_names(&out.join("un.fq")), ["none"], "{rule}");
+        }
+    }
+
+    #[test]
+    fn test_remove_takes_a_nearest_tie_that_a_find_bound_fails_and_matches_later_groups() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = write_file(dir.path(), "in.fq", NEAREST_TIES);
+        let removed = dir.path().join("removed.bam");
+        let unassigned = dir.path().join("un.fq");
+        let mut args = base_args();
+        args.inputs = vec![format!("0={}", input.display())];
+        args.groups = vec![
+            "bc={a=AACCGG,b=GAACCC}".to_string(),
+            "bc::loc=0:4:11,dist=1,findOne".to_string(),
+            "lk={l=TTTTT}".to_string(),
+            "lk::loc=0:11:16,minFindsPerGroup=1".to_string(),
+        ];
+        args.sample_from_group = Some("bc".to_string());
+        args.out = Some(dir.path().join("%sample.fq").display().to_string());
+        args.remove = vec![format!("bc::b={}", removed.display())];
+        args.unassigned = Some(unassigned.display().to_string());
+        args.qc_tag = Some("ZS".to_string());
+        run_demux(args).unwrap();
+        assert_eq!(read_names(&removed), ["tie"]);
+        assert_eq!(read_names(&unassigned), ["none"]);
+        assert_eq!(
+            string_tag(&first_bam_record(&removed), *b"ZS").as_deref(),
+            Some(
+                r#"{"v":1,"outcome":"removed","rule":"bc::b","group":"bc","tag":"GAACCC","groups":[{"g":"lk","tag":"TTTTT","loc":"0:11:16","obs":"TTTTT","sub":0,"ind":0}]}"#
+            )
+        );
+    }
+
+    #[test]
+    fn test_remove_reads_every_tag_within_delta_of_the_best() {
+        // AAAA holds tag a exactly, tag b with one substitution, and tag d with two.
+        let dir = tempfile::tempdir().unwrap();
+        let input = write_file(dir.path(), "in.fq", b"@r\nAAAACCCC\n+\nIIIIIIII\n");
+        for (delta, rule, removed) in [
+            (2, "bc::a", true),
+            (2, "bc::b", true),
+            (2, "bc::d", false),
+            (1, "bc::b", false),
+        ] {
+            let out = dir
+                .path()
+                .join(format!("{delta}-{}", rule.replace("::", "-")));
+            std::fs::create_dir_all(&out).unwrap();
+            let mut args = base_args();
+            args.inputs = vec![format!("0={}", input.display())];
+            args.groups = vec![
+                "bc={a=AAAA,b=AAAT,d=AATT}".to_string(),
+                format!("bc::loc=0:0:4,dist=2,delta={delta}"),
+            ];
+            args.out = Some(out.join("out.fq").display().to_string());
+            args.remove = vec![format!("{rule}={}/removed.fq", out.display())];
+            run_demux(args).unwrap();
+            let expected: &[&str] = if removed { &["r"] } else { &[] };
+            assert_eq!(
+                read_names(&out.join("removed.fq")),
+                expected,
+                "delta={delta} {rule}"
+            );
+        }
+    }
+
     #[test]
     fn test_unassigned_fans_out_by_source() {
         // A required group that does not match leaves the read unassigned;
