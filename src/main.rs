@@ -840,7 +840,6 @@ fn decorate_help(cmd: clap::Command, color: bool) -> clap::Command {
 }
 
 /// Main binary entrypoint.
-#[cfg(not(tarpaulin_include))]
 fn main() -> Result<(), Error> {
     // NO_COLOR (https://no-color.org): if the variable is present at all, even
     // empty, suppress every ANSI color, both ours and clap's and the logger's.
