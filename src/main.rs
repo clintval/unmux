@@ -206,15 +206,17 @@ struct DemuxCmd {
     /// within `dist`, counting a shorter tag inside a longer one and, with
     /// `bothStrands=true`, the reverse strand. A read that matches both tags
     /// exactly is always refused. Otherwise, under `mode=nearest`, the default,
-    /// which leaves such reads unassigned, the pairs are only warned about.
-    /// Under `mode=all`, which assigns such reads by tie-break, a pair one read
-    /// can match without an indel is refused, and pairs it can match only
-    /// through an indel, or long tags too costly to compare under a large
-    /// indel budget, are warned about. Matches cut short by `partial5` or
-    /// `partial3` are not checked. Without `anchor`, tags slide along a whole
-    /// record or any window wider than they are, and two of them can then
-    /// both match one read at shifted positions, as `ACGTAC` and `CGTACG`
-    /// both match `TACGTACGT`, which the check does not flag.
+    /// which leaves such reads unassigned, the pairs are only warned about,
+    /// and not at all in a group that only whole-group `--remove` rules read,
+    /// where either tag removes the read. Under `mode=all`, which assigns such
+    /// reads by tie-break, a pair one read can match without an indel is
+    /// refused, and pairs it can match only through an indel, or long tags
+    /// too costly to compare under a large indel budget, are warned about.
+    /// Matches cut short by `partial5` or `partial3` are not checked. Without
+    /// `anchor`, tags slide along a whole record or any window wider than
+    /// they are, and two of them can then both match one read at shifted
+    /// positions, as `ACGTAC` and `CGTACG` both match `TACGTACGT`, which the
+    /// check does not flag.
     ///
     /// Sources (`NAME::SOURCE`):
     ///
@@ -256,8 +258,9 @@ struct DemuxCmd {
     /// `dist` is no find, and a `minFindsPerGroup` or `minFindsPerTag` above 1
     /// is refused. A read whose best match does not beat the runner-up by
     /// `delta` fails every find bound the group has and is unassigned as
-    /// `nearest_tie`; with no find bound, the group is left unmatched. Under
-    /// `mode=all` every match within `dist` counts.
+    /// `nearest_tie`, unless a `--remove` rule reads it; with no find bound,
+    /// the group is left unmatched. Under `mode=all` every match within
+    /// `dist` counts.
     ///
     /// A reverse-strand match (`bothStrands=true`) is read in its tag's own
     /// orientation, as if the record were reverse-complemented: `@grp`
@@ -559,11 +562,16 @@ struct DemuxCmd {
     /// A record matching `SEL` (a `group` or `group::id`) is removed and tallied as
     /// removed (distinct from `--unassigned`), even when another group fails a
     /// find bound such as `minFindsPerGroup`, but not when the `SEL` group fails
-    /// its own. With `=PATH_PATTERN` the removed records are written to the
-    /// output path otherwise they are simply ignored. `SEL` is required. The
-    /// only placeholders allowed in `PATH_PATTERN` are `%pool` and `%source`
-    /// (input file index). Given the `--out` pattern itself, removed records
-    /// share the `--out` file, with the read group rules of `--unassigned`.
+    /// its own, unless as a `mode=nearest` tie. A read that `mode=nearest`
+    /// leaves unsettled matches a bare `group` on any match within `dist`, and
+    /// `group::id` when `id` is a contender, its best match costing less than
+    /// the group's best plus `delta`, as a tied tag's does; a rule on a tag
+    /// that another tag beats outright does not fire. With `=PATH_PATTERN`
+    /// the removed records are written to the output path otherwise they are
+    /// simply ignored. `SEL` is required. The only placeholders allowed in
+    /// `PATH_PATTERN` are `%pool` and `%source` (input file index). Given the
+    /// `--out` pattern itself, removed records share the `--out` file, with
+    /// the read group rules of `--unassigned`.
     ///
     ///   --remove phiX                      drop records matching phiX group
     ///   --remove bc::t99                   drop one specific tag's records
