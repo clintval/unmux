@@ -476,7 +476,7 @@ fn compile_groups(
         let is_read_group = matches!(group.source, GroupSource::ReadGroup(_));
         let attrs = &group.attrs;
         let dist = attrs.dist.unwrap_or_default();
-        let mode = attrs.mode.unwrap_or(MatchMode::All);
+        let mode = attrs.mode.unwrap_or(MatchMode::Nearest);
         let tags = tag_sets[&group.name].seqs();
         // An `@RG` group's tags are routing tokens, not DNA, so they are not validated.
         if !is_read_group {
@@ -589,12 +589,12 @@ fn wide_window_warning(
     };
     let advice = match (nearest, dist.indel > 0, narrow) {
         (false, false, Some(narrow)) => {
-            format!("use mode=nearest, or {narrow}, losing reads whose barcode an indel upstream shifts")
+            format!("remove mode=all, or {narrow}, losing reads whose barcode an indel upstream shifts")
         }
         (false, true, _) if width > best => format!(
-            "use mode=nearest with {window} narrowed to {best} bp, which measured best with an indel budget"
+            "remove mode=all and narrow {window} to {best} bp, which measured best with an indel budget"
         ),
-        (false, _, _) => "use mode=nearest".to_string(),
+        (false, _, _) => "remove mode=all".to_string(),
         (true, true, _) => {
             format!("narrow {window} to {best} bp, which measured best with an indel budget")
         }

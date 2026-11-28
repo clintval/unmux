@@ -40,8 +40,8 @@ const UNASSIGNED: &str =
     "mode=nearest leaves ambiguous reads unassigned unless delta separates them";
 /// What an explicit `mode=all` does with a read that two tags match.
 const TIE_BREAK: &str = "with mode=all such a read goes to one of the tags by tie-break";
-/// The mode recommended for tags that one read can match only through an indel.
-const NEAREST: &str = "set mode=nearest to leave such reads unassigned (recommended)";
+/// The advice for `mode=all` tags that one read can match only through an indel.
+const NEAREST: &str = "remove mode=all to leave such reads unassigned (recommended)";
 /// The most cells a table of one tag's alignments within another may hold; a
 /// pair that needs a larger one is taken to collide through an indel.
 const TABLE_CELLS: usize = 1 << 20;
@@ -100,7 +100,7 @@ pub struct Search {
     /// The error budget each tag is matched within.
     pub dist: Dist,
     /// How matches within the budget are accepted, or `None` when the group
-    /// leaves it to the default, `mode=all`.
+    /// leaves it to the default, `mode=nearest`.
     pub mode: Option<MatchMode>,
     /// The window edge each tag is pinned to, or `None` to let tags slide.
     pub anchor: Option<Anchor>,
@@ -126,12 +126,12 @@ pub struct Search {
 /// instead.
 /// A collision with zero errors always fails, before any other refusal, and
 /// points at `bothStrands` when only opposite strands match.
-/// One that needs no indel fails under `mode=all`, written or not, which would
-/// assign such reads by tie-break; one that needs an indel fails only when no
-/// mode is written, asking for one. The rest are warnings: the first pairs are
-/// listed and the rest counted up to a limit, past which only collisions that
-/// would fail are looked for, and under `mode=all` a last warning recommends
-/// `mode=nearest`. Truncated matches (`partial5`/`partial3`) are not considered.
+/// One that needs no indel fails under `mode=all`, which would assign such
+/// reads by tie-break. The rest are warnings, under `mode=nearest`, the
+/// default, or `mode=all`: the first pairs are listed and the rest counted up
+/// to a limit, past which only collisions that would fail are looked for, and
+/// under `mode=all` a last warning recommends removing it. Truncated matches
+/// (`partial5`/`partial3`) are not considered.
 /// Pairs of plain tags of one length that fail the first bounds of [`collision`] are not compared.
 pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
@@ -216,7 +216,6 @@ struct Tally<'a> {
     budget: String,
     colliding: usize,
     compared: usize,
-    example: Option<String>,
     warnings: Vec<String>,
     found: Vec<(usize, usize)>,
 }
@@ -246,14 +245,13 @@ impl<'a> Tally<'a> {
             budget: dist_spec(&search.dist),
             colliding: 0,
             compared: 0,
-            example: None,
             warnings,
             found: Vec::new(),
         }
     }
 
     fn nearest(&self) -> bool {
-        self.search.mode == Some(MatchMode::Nearest)
+        self.search.mode != Some(MatchMode::All)
     }
 
     /// The search a pair is compared under: the group's own until [`COUNTED_PAIRS`] pairs collide.
@@ -348,16 +346,11 @@ impl<'a> Tally<'a> {
             if let Some((i, j, found)) = exact {
                 bail!("{}", indistinguishable(name, &seqs[i], &seqs[j], &found));
             }
-            bail!("{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or use mode=nearest, which only warns and lists the colliding pairs");
+            bail!("{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs");
         }
         self.colliding += 1;
         self.compared += usize::from(found.bases.is_some());
-        if self.search.mode.is_none() {
-            let first_compared = found.bases.is_some() && self.compared == 1;
-            if self.example.is_none() || first_compared {
-                self.example = Some(format!("`{a_s}` and `{b_s}` {witness}"));
-            }
-        } else if self.colliding <= LISTED_PAIRS {
+        if self.colliding <= LISTED_PAIRS {
             let consequence = self.consequence();
             self.warnings.push(format!("{overlap}; {consequence}"));
         }
@@ -372,7 +365,7 @@ impl<'a> Tally<'a> {
         }
     }
 
-    /// The warnings once every pair is compared, or the refusal of pairs that need an indel.
+    /// The warnings once every pair is compared.
     fn finish(self) -> Result<Vec<String>> {
         let (nearest, consequence) = (self.nearest(), self.consequence());
         let Tally {
@@ -380,7 +373,6 @@ impl<'a> Tally<'a> {
             budget,
             colliding,
             compared,
-            example,
             mut warnings,
             ..
         } = self;
@@ -391,12 +383,6 @@ impl<'a> Tally<'a> {
             format!("{at_least}{count} {kind}{noun}")
         };
         let verb = if compared == colliding { "can" } else { "may" };
-        if let Some(pair) = example {
-            bail!(
-                "group `{name}`: {} of tags {verb} both match one read within dist={budget} only through an indel, such as {pair}; {NEAREST}, or write mode=all to keep assigning each to one of the tags by tie-break",
-                pairs(colliding, "")
-            );
-        }
         if colliding > LISTED_PAIRS {
             let stopped = match complete {
                 true => String::new(),

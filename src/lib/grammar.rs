@@ -103,7 +103,7 @@ pub enum MatchMode {
     /// Keep every match within `dist`.
     All,
     /// Require the best match to beat the runner-up by `delta` (default 1),
-    /// else leave the record unmatched.
+    /// else leave the record unmatched; the default.
     Nearest,
 }
 
@@ -181,9 +181,9 @@ pub struct GroupAttrs {
     /// `dist=`: the error budget (default: exact).
     pub dist: Option<Dist>,
     /// `delta=`: the min best-vs-runner-up gap (default 1; only meaningful
-    /// with `mode=nearest`, where it must be at least 1).
+    /// under `mode=nearest`, the default, where it must be at least 1).
     pub delta: Option<usize>,
-    /// `mode=`: match acceptance (default `all`).
+    /// `mode=`: match acceptance (default `nearest`).
     pub mode: Option<MatchMode>,
     /// `next=`: a downstream sequential link.
     pub next: Option<NextLink>,
@@ -2002,13 +2002,14 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
                 group.name
             );
         }
-        if attrs.mode == Some(MatchMode::Nearest) && attrs.delta == Some(0) {
+        let nearest = attrs.mode != Some(MatchMode::All);
+        if nearest && attrs.delta == Some(0) {
             bail!(
-                "group `{}` sets delta=0 with mode=nearest, but delta must be at least 1 (the default), as mode=nearest leaves a tie unassigned",
+                "group `{}` sets delta=0, but under mode=nearest, the default, delta must be at least 1 (its default), as mode=nearest leaves a tie unassigned; set mode=all to break ties instead",
                 group.name
             );
         }
-        if attrs.mode == Some(MatchMode::Nearest) {
+        if nearest {
             let minimums = [
                 ("minFindsPerGroup", attrs.min_finds_per_group),
                 ("minFindsPerTag", attrs.min_finds_per_tag),
@@ -2016,7 +2017,7 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
             for (bound, min) in minimums {
                 if let Some(min) = min.filter(|&min| min > 1) {
                     bail!(
-                        "group `{}`: {bound}={min} can never be met under mode=nearest, which settles on one match per group",
+                        "group `{}`: {bound}={min} can never be met under mode=nearest, the default, which settles on one match per group; set mode=all to count every match",
                         group.name
                     );
                 }
