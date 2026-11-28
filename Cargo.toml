@@ -89,6 +89,3 @@ tempfile = "3"
 [[test]]
 name = "cucumber"
 harness = false
-
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tarpaulin_include)'] }
