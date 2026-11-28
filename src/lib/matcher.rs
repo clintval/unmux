@@ -36,6 +36,7 @@ use smallvec::SmallVec;
 
 use crate::extract::MatchSpan;
 use crate::grammar::{Anchor, Dist, Endpoint, Location, MatchMode, NextLink, Partial};
+use crate::tag_index::TagIndex;
 
 /// The smallest equal-length tag bucket that uses the `sassy` v2 batched search
 /// path; smaller buckets stay on the per-tag `search()`.
@@ -43,6 +44,9 @@ const BATCHED_MIN_TAGS: usize = 9;
 /// The longest pattern the batched path encodes (one pattern per SIMD lane);
 /// longer tags stay per-tag.
 const BATCHED_MAX_LEN: usize = 64;
+/// The fewest tags that [`CompiledGroup::encode`] indexes by their bases; a
+/// smaller group is searched whole about as fast.
+const INDEXED_MIN_TAGS: usize = 1024;
 
 /// A precomputed batch of equal-length tags for the `sassy` v2 batched search
 /// path: `encode_patterns` is run once (here), and `search_encoded_patterns`
@@ -199,6 +203,10 @@ pub struct CompiledGroup {
     /// For an `@RG` group: RG id -> tag index, used to route a record by its
     /// `RG:Z` instead of a sequence search. `None` for a normal group.
     pub read_group: Option<std::collections::HashMap<Vec<u8>, usize>>,
+    /// The tags indexed by their bases, built by [`CompiledGroup::encode`] in
+    /// place of `encoded` for a large group of plain ACGT tags of one length
+    /// and no indel budget, so that a window searches only the tags near it.
+    pub(crate) index: Option<TagIndex>,
 }
 
 /// How a group outcome fails its find bounds, for the optional `--qc-tag`
@@ -273,6 +281,7 @@ impl CompiledGroup {
             encoded: Vec::new(),
             batched_tags: AHashSet::new(),
             read_group: None,
+            index: None,
         }
     }
 
@@ -295,10 +304,29 @@ impl CompiledGroup {
     /// outcome. Forward-strand batching is bit-identical to per-tag, so the
     /// speedup is preserved for the common case; rc stays per-tag until the two
     /// `sassy` paths agree. A small or over-long bucket also stays per-tag.
+    ///
+    /// A group of at least [`INDEXED_MIN_TAGS`] plain ACGT tags of one length,
+    /// with no indel budget and no partial policy, is instead indexed by its
+    /// bases ([`CompiledGroup::index`]) and builds no batch: each window then
+    /// searches, by the same path, only the tags within the substitution
+    /// budget of its bases at some offset, the only tags that can match it.
     pub fn encode(&mut self) {
+        self.encode_with(INDEXED_MIN_TAGS);
+    }
+
+    /// [`CompiledGroup::encode`], indexing a group of at least `indexed` tags.
+    fn encode_with(&mut self, indexed: usize) {
         self.patterns = search_patterns(&self.tags);
         self.encoded.clear();
         self.batched_tags.clear();
+        let partial = self.partial5.is_some() || self.partial3.is_some();
+        let indexable = !partial && self.dist.indel == 0 && self.tags.len() >= indexed;
+        self.index = indexable
+            .then(|| TagIndex::new(&self.tags, self.substitutions()))
+            .flatten();
+        if self.index.is_some() {
+            return;
+        }
         // TODO(upstream sassy): file an issue against `sassy` (0.2.3) that
         // `search_encoded_patterns` and `search` disagree on the
         // reverse-complement strand: the batched (encoded) path tiles each
@@ -310,7 +338,7 @@ impl CompiledGroup {
         // `self.revcomp` short-circuit below is the workaround (rc groups fall
         // back to the verified per-tag path); REMOVE IT once a fixed sassy
         // makes the two paths agree on rc.
-        if self.partial5.is_some() || self.partial3.is_some() || self.revcomp {
+        if partial || self.revcomp {
             return;
         }
         let mut by_len: AHashMap<usize, Vec<usize>> = AHashMap::new();
@@ -341,6 +369,22 @@ impl CompiledGroup {
             .iter()
             .flat_map(|batch| batch.tag_indices.iter().copied())
             .collect();
+    }
+
+    /// The substitutions a match may hold: the `dist` cap, which an anchored
+    /// tag is held to alone and a sliding one within the total.
+    fn substitutions(&self) -> usize {
+        match self.anchor {
+            Some(_) => self.dist.mismatch,
+            None => self.dist.mismatch.min(self.dist.total),
+        }
+    }
+
+    /// Whether `encode` would batch the tags of an indexed group, all of one
+    /// length, as it batches each length bucket of enough tags in a forward
+    /// group; the group then searches the tags it finds the same way.
+    fn batches(&self) -> bool {
+        !self.revcomp && self.tags.len() >= BATCHED_MIN_TAGS
     }
 
     /// Whether a group outcome satisfies the per-tag and per-group find-count
@@ -756,15 +800,16 @@ pub fn match_group_at(
     // tag's own length; `anchor=5p` with an indel budget uses an anchored
     // banded edit-distance DP (see `match_anchored`), so it counts indels too.
     if group.anchor.is_some() {
-        let accepted = match_anchored(group, segments, loc);
+        let accepted = match &group.index {
+            Some(index) => match_anchored_indexed(group, index, segments, loc),
+            None => match_anchored(group, segments, loc),
+        };
         let best = select_best(&accepted, group);
         return GroupOutcome { accepted, best };
     }
     let partial = group.partial5.is_some() || group.partial3.is_some();
     let searcher = scratch.searcher_for(group.revcomp, partial);
-    // Tags handled by a precomputed batched bucket; the rest fall back to
-    // per-tag search.
-    let batched = &group.batched_tags;
+    let mut near = Vec::new();
 
     let mut accepted = Vec::new();
     for (file, win_start, win_end) in resolve_windows(loc, segments) {
@@ -777,55 +822,36 @@ pub fn match_group_at(
         let text = masked.as_slice();
         let window_first = accepted.len();
         let mut dropped: SmallVec<[(usize, MatchStrand); 32]> = SmallVec::new();
+        let mut found = Found {
+            group,
+            file,
+            win_start,
+            accepted: &mut accepted,
+            dropped: &mut dropped,
+        };
 
-        // Batched path: equal-length tag batches searched together across SIMD
-        // lanes. Only populated for forward-strand non-overhang groups (see
-        // `encode`), so every match is a full forward match and the per-type
-        // `dist` budget gates directly, matching `accept_match`'s non-overhang
-        // branch that the per-tag fallback applies.
-        for batch in &group.encoded {
-            for m in searcher.search_encoded_patterns(&batch.encoded, text, group.dist.total) {
-                let (subs, indels) = count_edits(m);
-                let tag_idx = batch.tag_indices[m.pattern_idx];
-                if subs > group.dist.mismatch || indels > group.dist.indel {
-                    dropped.push((tag_idx, strand_of(m.strand)));
-                    continue;
+        match &group.index {
+            // With no indel budget, only a tag within the budget at some offset can match.
+            Some(index) => {
+                index.sliding(text, group.revcomp, &mut near);
+                if group.batches() && !near.is_empty() {
+                    let patterns: Vec<Vec<u8>> =
+                        near.iter().map(|&i| group.patterns[i].clone()).collect();
+                    let batch = searcher.encode_patterns(&patterns);
+                    found.batch(searcher, &batch, &near, text);
+                } else {
+                    found.each(searcher, near.iter().copied(), text);
                 }
-                accepted.push(TagMatch {
-                    tag_idx,
-                    file,
-                    start: win_start + m.text_start,
-                    end: win_start + m.text_end,
-                    cost: m.cost as usize,
-                    subs,
-                    indels,
-                    strand: strand_of(m.strand),
-                });
             }
-        }
-
-        // Per-tag path for tags not in a batch (small or over-long buckets, and
-        // partial groups).
-        for (tag_idx, pattern) in group.patterns.iter().enumerate() {
-            if pattern.is_empty() || batched.contains(&tag_idx) {
-                continue;
-            }
-            for m in searcher.search(pattern, text, search_budget(group, pattern.len())) {
-                let (subs, indels) = count_edits(&m);
-                if !accept_match(group, pattern.len(), &m, subs, indels) {
-                    dropped.push((tag_idx, strand_of(m.strand)));
-                    continue;
+            None => {
+                for batch in &group.encoded {
+                    found.batch(searcher, &batch.encoded, &batch.tag_indices, text);
                 }
-                accepted.push(TagMatch {
-                    tag_idx,
-                    file,
-                    start: win_start + m.text_start,
-                    end: win_start + m.text_end,
-                    cost: m.cost as usize,
-                    subs,
-                    indels,
-                    strand: strand_of(m.strand),
+                // Per-tag path for tags not in a batch: small or over-long buckets, and partial groups.
+                let alone = (0..group.patterns.len()).filter(|&tag_idx| {
+                    !group.patterns[tag_idx].is_empty() && !group.batched_tags.contains(&tag_idx)
                 });
+                found.each(searcher, alone, text);
             }
         }
 
@@ -843,6 +869,110 @@ pub fn match_group_at(
 
     let best = select_best(&accepted, group);
     GroupOutcome { accepted, best }
+}
+
+/// Where the matches of a window go: accepted when within the caps, or else
+/// noted by tag and strand for [`accept_hidden_matches`] to search again.
+struct Found<'a> {
+    group: &'a CompiledGroup,
+    file: usize,
+    win_start: usize,
+    accepted: &'a mut Vec<TagMatch>,
+    dropped: &'a mut SmallVec<[(usize, MatchStrand); 32]>,
+}
+
+impl Found<'_> {
+    /// Search the tags `tag_indices`, encoded in that order as `batch`, together
+    /// across SIMD lanes.
+    fn batch(
+        &mut self,
+        searcher: &mut Searcher<Iupac>,
+        batch: &EncodedPatterns<Iupac>,
+        tag_indices: &[usize],
+        text: &[u8],
+    ) {
+        // Batches hold forward tags with no partial policy, so the caps gate each match directly.
+        let dist = &self.group.dist;
+        for m in searcher.search_encoded_patterns(batch, text, dist.total) {
+            let (subs, indels) = count_edits(m);
+            let within = subs <= dist.mismatch && indels <= dist.indel;
+            self.add(tag_indices[m.pattern_idx], m, (subs, indels), within);
+        }
+    }
+
+    /// Search each of the tags `tag_indices` alone.
+    fn each(
+        &mut self,
+        searcher: &mut Searcher<Iupac>,
+        tag_indices: impl IntoIterator<Item = usize>,
+        text: &[u8],
+    ) {
+        for tag_idx in tag_indices {
+            let pattern = &self.group.patterns[tag_idx];
+            for m in searcher.search(pattern, text, search_budget(self.group, pattern.len())) {
+                let (subs, indels) = count_edits(&m);
+                let within = accept_match(self.group, pattern.len(), &m, subs, indels);
+                self.add(tag_idx, &m, (subs, indels), within);
+            }
+        }
+    }
+
+    fn add(&mut self, tag_idx: usize, m: &SassyMatch, edits: (usize, usize), within: bool) {
+        let strand = strand_of(m.strand);
+        if !within {
+            self.dropped.push((tag_idx, strand));
+            return;
+        }
+        self.accepted.push(TagMatch {
+            tag_idx,
+            file: self.file,
+            start: self.win_start + m.text_start,
+            end: self.win_start + m.text_end,
+            cost: m.cost as usize,
+            subs: edits.0,
+            indels: edits.1,
+            strand,
+        });
+    }
+}
+
+/// Match an anchored group of indexed tags: each tag, all of one length and
+/// held to the mismatch cap alone, is compared at the same anchored start as
+/// [`match_anchored`] compares it, so the matches are those of the tags the
+/// index finds within the cap there, in tag order.
+fn match_anchored_indexed(
+    group: &CompiledGroup,
+    index: &TagIndex,
+    segments: &[&[u8]],
+    loc: Option<&Location>,
+) -> Vec<TagMatch> {
+    let len = index.len();
+    let (mut accepted, mut near) = (Vec::new(), Vec::new());
+    for (file, win_start, win_end) in resolve_windows(loc, segments) {
+        let segment = segments[file];
+        let start = match group.anchor {
+            Some(Anchor::ThreePrime) => match win_end.checked_sub(len) {
+                Some(start) if start >= win_start => start,
+                _ => continue,
+            },
+            _ => win_start,
+        };
+        if start + len > segment.len() {
+            continue;
+        }
+        index.anchored(&segment[start..], &mut near);
+        accepted.extend(near.iter().map(|&(tag_idx, subs)| TagMatch {
+            tag_idx,
+            file,
+            start,
+            end: start + len,
+            cost: subs,
+            subs,
+            indels: 0,
+            strand: MatchStrand::Forward,
+        }));
+    }
+    accepted
 }
 
 /// Accept the cheapest alignment within the caps in each edit-cost valley that has no match.
@@ -3216,5 +3346,194 @@ mod tests {
             encoded.satisfies_finds(&batched),
             "the demux decision is identical with and without encode()"
         );
+    }
+
+    /// Random plain tags, `count` of `len` bases, some lowercase or written with U.
+    fn plain_tags(rng: &mut Rng, count: usize, len: usize) -> Vec<Vec<u8>> {
+        (0..count)
+            .map(|_| {
+                let tag = rng.bases(len);
+                match rng.below(8) {
+                    0 => tag.to_ascii_lowercase(),
+                    1 => as_rna(&tag),
+                    _ => tag,
+                }
+            })
+            .collect()
+    }
+
+    /// A read holding one of the tags of `group` with up to one more
+    /// substitution, N, U, or lowercase base than its budget allows, on either
+    /// strand when the group searches both, between random bases; or a random
+    /// read, which may be shorter than the tags. Gives where the tag starts.
+    fn read_near(rng: &mut Rng, group: &CompiledGroup) -> (Vec<u8>, usize) {
+        let len = group.tags[0].len();
+        if rng.below(6) == 0 {
+            let random = rng.below(len + 6);
+            return (rng.sample(random, b"ACGTNacgt"), 0);
+        }
+        let mut planted = group.tags[rng.below(group.tags.len())].clone();
+        for _ in 0..rng.below(group.dist.mismatch + 2) {
+            planted[rng.below(len)] = b"ACGTNacgtU"[rng.below(10)];
+        }
+        if group.revcomp && rng.below(2) == 0 {
+            crate::iupac::reverse_complement(&mut planted);
+        }
+        let (left, right) = (rng.below(6), rng.below(6));
+        let left_bases = rng.sample(left, b"ACGTN");
+        let read = [left_bases, planted, rng.sample(right, b"ACGTacgtN")].concat();
+        (read, left)
+    }
+
+    /// Windows around a tag of `len` bases at `at`: exactly its width, a few
+    /// bases wider, from the read start or end, possibly narrower, or none.
+    fn windows_near(rng: &mut Rng, at: usize, len: usize) -> Option<Location> {
+        match rng.below(6) {
+            0 => None,
+            1 => window(at, at + len),
+            2 => window(at.saturating_sub(rng.below(3)), at + len + rng.below(4)),
+            3 => window(0, len + rng.below(4)),
+            4 => {
+                let start = rng.below(4);
+                window(start, start + rng.below(len + 4))
+            }
+            _ => Some(Location {
+                file: 0,
+                start: Endpoint::FromEnd(len + rng.below(4)),
+                end: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn test_indexed_groups_match_as_searching_every_tag_does() {
+        let mut rng = Rng(0x1dec5);
+        let (mut indexed_groups, mut matched) = (0, 0);
+        for trial in 0..500 {
+            let len = [4, 6, 8, 10, 12, 16, 16, 20, 24, 32][trial % 10];
+            let count = [1, 3, 9, 12, 40, 120][rng.below(6)];
+            let mut whole = CompiledGroup::new("g", plain_tags(&mut rng, count, len));
+            whole.dist = substitutions(rng.below(4));
+            whole.mode = [MatchMode::All, MatchMode::Nearest][rng.below(2)];
+            whole.delta = rng.below(3);
+            whole.anchor = [
+                None,
+                None,
+                Some(Anchor::FivePrime),
+                Some(Anchor::ThreePrime),
+            ][rng.below(4)];
+            whole.revcomp = whole.anchor.is_none() && rng.below(3) == 0;
+            match rng.below(4) {
+                0 => whole.max_finds_per_tag = Some(1),
+                1 => whole.min_finds_per_group = Some(1),
+                2 => whole.max_finds_per_group = Some(1),
+                _ => {}
+            }
+            if whole.anchor.is_none() && rng.below(5) == 0 {
+                whole.match_streams = Some(vec!["i7".to_string()]);
+            }
+            whole.encode_with(usize::MAX);
+            let budget = whole.substitutions();
+            let mut indexed = whole.clone();
+            let small = |&blocks: &usize| {
+                let longest = len.div_ceil(blocks);
+                (0..=budget / blocks)
+                    .map(|subs| longest.pow(subs as u32) * 3usize.pow(subs as u32))
+                    .sum::<usize>()
+                    < 4000
+            };
+            let splits: Vec<usize> = (1..=len.min(budget + 1)).filter(small).collect();
+            indexed.index = TagIndex::split(&indexed.tags, budget, splits[rng.below(splits.len())]);
+            assert!(indexed.index.is_some());
+            indexed_groups += 1;
+            let mut warm = Scratch::new();
+            for _ in 0..6 {
+                let (read, at) = read_near(&mut rng, &whole);
+                let loc = windows_near(&mut rng, at, len);
+                let other_len = rng.below(30);
+                let other = rng.sample(other_len, b"ACGTN");
+                let segments: Vec<&[u8]> = match rng.below(4) {
+                    0 => vec![&read, &other],
+                    _ => vec![&read],
+                };
+                let context = format!(
+                    "{} in {loc:?} for {:?} {:?} {:?} rc={} {:?} delta={}",
+                    String::from_utf8_lossy(&read),
+                    whole
+                        .tags
+                        .iter()
+                        .take(3)
+                        .map(|t| String::from_utf8_lossy(t))
+                        .collect::<Vec<_>>(),
+                    whole.dist,
+                    whole.anchor,
+                    whole.revcomp,
+                    whole.mode,
+                    whole.delta,
+                );
+                let expected = match_group_at(&whole, &mut Scratch::new(), &segments, loc.as_ref());
+                let found = match_group_at(&indexed, &mut Scratch::new(), &segments, loc.as_ref());
+                if whole.anchor.is_some() {
+                    assert_eq!(found, expected, "{context}");
+                }
+                assert_same_outcome(&found, &expected);
+                let verdict = GroupVerdict::of(&whole, &expected);
+                assert_eq!(GroupVerdict::of(&indexed, &found), verdict, "{context}");
+                let cached = match_verdict(&indexed, &mut warm, &segments, loc.as_ref());
+                assert_eq!(cached, verdict, "{context}");
+                matched += usize::from(verdict.best.is_some());
+            }
+        }
+        assert!(
+            indexed_groups > 400 && matched > 800,
+            "{indexed_groups} groups, {matched} matched"
+        );
+    }
+
+    #[test]
+    fn test_encode_indexes_a_large_group_of_plain_tags_instead_of_batching_it() {
+        let mut rng = Rng(0xbee5);
+        let mut big = CompiledGroup::new("g", plain_tags(&mut rng, INDEXED_MIN_TAGS, 16));
+        big.dist = substitutions(1);
+        big.mode = MatchMode::Nearest;
+        let mut whole = big.clone();
+        whole.encode_with(usize::MAX);
+        big.encode();
+        assert!(big.index.is_some() && big.encoded.is_empty() && big.batched_tags.is_empty());
+        for _ in 0..40 {
+            let (read, at) = read_near(&mut rng, &big);
+            let loc = windows_near(&mut rng, at, 16);
+            let segments = [read.as_slice()];
+            let expected = match_group_at(&whole, &mut Scratch::new(), &segments, loc.as_ref());
+            let found = match_group_at(&big, &mut Scratch::new(), &segments, loc.as_ref());
+            assert_same_outcome(&found, &expected);
+        }
+
+        let mut fewer = CompiledGroup::new("g", plain_tags(&mut rng, INDEXED_MIN_TAGS - 1, 16));
+        fewer.encode();
+        assert!(fewer.index.is_none() && !fewer.encoded.is_empty());
+        for (dist, partial) in [
+            (
+                Dist {
+                    mismatch: 0,
+                    indel: 1,
+                    total: 1,
+                },
+                None,
+            ),
+            (
+                substitutions(1),
+                Some(Partial {
+                    min_match: 8,
+                    max_mismatch_freq: None,
+                }),
+            ),
+        ] {
+            let mut skipped = big.clone();
+            skipped.dist = dist;
+            skipped.partial5 = partial;
+            skipped.encode();
+            assert!(skipped.index.is_none(), "{dist:?} {partial:?}");
+        }
     }
 }

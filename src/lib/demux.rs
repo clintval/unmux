@@ -514,9 +514,11 @@ fn compile_groups(
             encoded: Vec::new(),
             batched_tags: Default::default(),
             read_group: resolved.get(&group.name).map(|r| r.rg_to_idx.clone()),
+            index: None,
         };
         // Precompute the sassy v2 batched search batches (and their covered tag
-        // set) for large equal-length tag buckets. Skipped for an `@RG` group:
+        // set) for large equal-length tag buckets, or the index of a large set
+        // of plain tags. Skipped for an `@RG` group:
         // its tags are routing tokens, not DNA, so a sassy search over them is
         // meaningless.
         if !is_read_group {
