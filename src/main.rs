@@ -881,12 +881,21 @@ fn main() -> Result<(), Error> {
     }
 }
 
-/// Resolve a parsed `demux` invocation into [`DemuxArgs`] and run it.
+/// Run a parsed `demux` invocation, recording its command line for the `@PG` header.
+fn run_demux_cmd(cmd: DemuxCmd) -> Result<()> {
+    let command_line = std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    unmux::run_demux(demux_args(cmd, Some(command_line)))
+}
+
+/// Resolve a parsed `demux` invocation into [`DemuxArgs`].
 /// Positional inputs are rewritten to the `N=PATH` form so the engine sees one
 /// input list regardless of entry style. With no inputs given at all, file 0
 /// defaults to stdin (`0=-`), so a bare `unmux` is a stdin→stdout filter
 /// (paired with --out's stdout default).
-fn run_demux_cmd(cmd: DemuxCmd) -> Result<()> {
+fn demux_args(cmd: DemuxCmd, command_line: Option<String>) -> DemuxArgs {
     let inputs = if !cmd.inputs_positional.is_empty() {
         cmd.inputs_positional
             .iter()
@@ -898,7 +907,7 @@ fn run_demux_cmd(cmd: DemuxCmd) -> Result<()> {
     } else {
         vec!["0=-".to_string()]
     };
-    unmux::run_demux(DemuxArgs {
+    DemuxArgs {
         pool: cmd.pool,
         inputs,
         groups: cmd.groups,
@@ -923,13 +932,8 @@ fn run_demux_cmd(cmd: DemuxCmd) -> Result<()> {
         threads: cmd.threads as usize,
         reference: cmd.reference,
         skip_reference_check: cmd.skip_reference_check,
-        command_line: Some(
-            std::env::args_os()
-                .map(|arg| arg.to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join(" "),
-        ),
-    })
+        command_line,
+    }
 }
 
 #[cfg(test)]
@@ -943,48 +947,6 @@ mod tests {
         help: String,
         row: String,
         args: Vec<String>,
-    }
-
-    /// The arguments of a parsed invocation, as `run_demux_cmd` resolves them.
-    fn demux_args(cmd: DemuxCmd) -> DemuxArgs {
-        let inputs = if !cmd.inputs_positional.is_empty() {
-            cmd.inputs_positional
-                .iter()
-                .enumerate()
-                .map(|(i, p)| format!("{i}={}", p.display()))
-                .collect()
-        } else if !cmd.inputs.is_empty() {
-            cmd.inputs
-        } else {
-            vec!["0=-".to_string()]
-        };
-        DemuxArgs {
-            pool: cmd.pool,
-            inputs,
-            groups: cmd.groups,
-            extracts: cmd.extracts,
-            templates: cmd.templates,
-            tags: cmd.tags,
-            rg_tags: cmd.rg_tags,
-            samples: cmd.samples,
-            sample_sheet: cmd.sample_sheet,
-            sample_sheet_ignore: cmd.sample_sheet_ignore,
-            sample_from_group: cmd.sample_from_group,
-            require_samples_explain_all_tags: cmd.require_samples_explain_all_tags,
-            remove: cmd.remove,
-            out: cmd.out,
-            unassigned: cmd.unassigned,
-            metrics_per_sample: cmd.metrics_per_sample,
-            metrics_summary: cmd.metrics_summary,
-            metrics_unassigned: cmd.metrics_unassigned,
-            qc_tag: cmd.qc_tag,
-            per_record: cmd.per_record,
-            compression: cmd.compression,
-            threads: cmd.threads as usize,
-            reference: cmd.reference,
-            skip_reference_check: cmd.skip_reference_check,
-            command_line: None,
-        }
     }
 
     /// Every example row of the long help as users see it, for the command and each option.
@@ -1121,7 +1083,7 @@ mod tests {
                 let rendered = error.to_string();
                 rendered.lines().next().unwrap_or_default().to_string()
             })?;
-            let error = match unmux::parse_demux(&demux_args(cli.demux)) {
+            let error = match unmux::parse_demux(&demux_args(cli.demux, None)) {
                 Ok(_) => return Ok(()),
                 Err(error) => format!("{error:#}"),
             };
