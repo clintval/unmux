@@ -460,13 +460,13 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --unassigned un.fq {METRICS}"
 )]
 #[case::gzip_members_to_bam(
-    "88a7fe6ab0d6bdd0e319e5c3cf5258e4",
+    "7f241fff53dfa9312c561ad1d92ee077",
     "{in}/r1.members.fq.gz {in}/r2.fq \
     {BC} {CUT} --template a b --tag BC=s --tag RX=umi --sample-from-group bc --out %sample.bam \
     {BINS} {METRICS}"
 )]
 #[case::mixed_gzip_to_one_bam(
-    "a4a8c7d879c73548ae18236d18c1e746",
+    "096cf58830be5644eca3b52913a11f01",
     "{in}/r1.mixed.fq.gz \
     {in}/r2.bgzf.fq.gz {BC} {CUT} --template ~b a+s --tag BC=~s --tag OX=umi+s \
     --sample-from-group bc --out all.bam --unassigned un.bam"
@@ -478,7 +478,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-from-group bc --out %sample.R%ordinal.fa.gz --unassigned un.R%source.fa {METRICS}"
 )]
 #[case::interleaved_to_sam(
-    "8e4faf8141addeae099c1d7ecd5d9275",
+    "49c55cf122ac11be1cba41097661f504",
     "{in}/inter.fq {BC} \
     --extract a=0:8:end --extract b=1:0:end --template a b --sample-from-group bc \
     --out %sample.sam --unassigned un.sam --qc-tag"
@@ -498,7 +498,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-sheet-ignore note --out %sample.%sub_sample.R%ordinal.fq.gz {BINS} {METRICS}"
 )]
 #[case::dual_index_sheet_to_cram(
-    "418bc5c79d4aa89f2bf07347bada68a8",
+    "1fe067f3586a2a96621472c8ae0aa0ad",
     "{in}/r1.fq {in}/r2.fq \
     {in}/i1.fq {in}/i2.fq --group bc={in}/bc.tsv --group bc::loc=2:0:8 --group bc::dist=1 \
     --group i5={in}/bc.tsv --group i5::loc=3:0:9 --group i5::dist=1:1:1 \
@@ -508,7 +508,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --tag xc=c+x --sample-sheet {in}/sheet.tsv --out %sample.cram --rg-tag PL=ILLUMINA {METRICS}"
 )]
 #[case::cells_to_bam(
-    "d1c03d2ec28be5a03f34e1f0371bfdcd",
+    "8e859dee6f386df10fa81600adf27c96",
     "{in}/sc1.fq {in}/sc2.fq {CELLS} \
     --group b1::minFindsPerGroup=1 --template cdna --tag CB=c1+c2 --tag CR=c1+c2 \
     --tag CR::raw=true --tag RX=umi --tag xg=gap --tag xn=name --out out.bam --unassigned un.bam \
@@ -530,14 +530,14 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     {METRICS}"
 )]
 #[case::anywhere_with_indels(
-    "b935414b7cc2b0a4b1a01471b39e2623",
+    "561acb794a04f010dc56c861145ee085",
     "{in}/any.fq \
     --group bc={in}/bc.tsv --group bc::dist=1:1:2 --group bc::mode=nearest --group bc::delta=1 \
     --extract s=@bc --extract r=@bc+0:end --template r --tag CB=s --tag CR=s --tag CR::raw=true \
     --sample-from-group bc --out %sample.bam --unassigned un.bam --qc-tag {METRICS}"
 )]
 #[case::anywhere_on_both_strands_with_indels(
-    "dde8d56f319c14c10d25dc1b3cdbdbbd",
+    "84d7208c4567add13922c0165c9609d3",
     "{in}/any.fq \
     --group bc={in}/bc.tsv --group bc::dist=1:1:1 --group bc::bothStrands=true \
     --group bc::mode=nearest \
@@ -545,7 +545,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-from-group bc --out %sample.bam --unassigned un.bam --qc-tag {METRICS}"
 )]
 #[case::anywhere_on_both_strands_with_indels_apart(
-    "dbcb6b5c9e2776c130b42978cc33b235",
+    "e474a436f9a75fbf3b83c195644c8697",
     "{in}/any.fq \
     --group bc={a=AACCGGTT,b=ACGTACGT,c=AGTCAGTC,d=ATATCGCG,e=CAGTTGAC,f=CCAATTGG,g=GGTTAACC,h=TACGCATG,i=TTGGCCAA} \
     --group bc::dist=0:1 --group bc::bothStrands=true --group bc::maxFindsPerTag=1 \
@@ -559,14 +559,14 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-from-group bc --out %sample.fq --unassigned un.fq {METRICS}"
 )]
 #[case::few_tags_anywhere(
-    "37a715883cb0433ff7b76f2fb0edfeae",
+    "836f2eb48aecdfa40fcda2ed8cc0c7b2",
     "{in}/any.fq \
     --group x={a=AACCGGTT,b=ACGTNCGT,c=TTGGCCAAG} --group x::dist=2 --group x::bothStrands=true \
     --group x::mode=nearest --extract r=0:0:end --extract s=@x --template r --tag CB=s \
     --sample-from-group x --out %sample.sam --unassigned un.sam --qc-tag {METRICS}"
 )]
 #[case::partial_ends(
-    "1b1297829ced425558ce06aaf44164ea",
+    "f8ffdfdd5b754c9b724c37495dc3b197",
     "{in}/any.fq --group bc={in}/bc.tsv \
     --group bc::dist=1 --group bc::partial5=5 --group bc::partial3=5:0.2 \
     --group bc::bothStrands=true --group bc::mode=nearest --extract s=@bc --extract r=0:0:end \
@@ -595,19 +595,19 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --unassigned un.fa {METRICS}"
 )]
 #[case::sam_to_bam(
-    "34e48fefa48da8dedce930f5dc273d52",
+    "eb1990deec1d18867376a4db6fc6af07",
     "{in}/flat.sam {BC} --extract a=0:8:end \
     --extract s=@bc --template a --tag CB=s --sample-from-group bc --out %sample.bam \
     --unassigned un.bam {METRICS}"
 )]
 #[case::bam_tagged_whole(
-    "001fba68e1eea1954fc2cf7815dde6fc",
+    "0bcc3a4744cc92d660e0b826edbdd3e3",
     "{in}/flat.bam {BC} --extract s=@bc \
     --tag CB=s --tag CB::qual=none --tag xc=c --extract c=@bc::cell --out out.bam --qc-tag \
     {METRICS}"
 )]
 #[case::paired_bam_to_bam(
-    "1cf50f172fcf437f49f43edb1f82b405",
+    "30374fc911e6b2373c18374c5adc537d",
     "{in}/pairs.bam {BC} \
     --extract a=0:8:end --extract b=1:0:end --extract s=@bc --template a b --tag BC=s \
     --sample-from-group bc --out %sample.bam --unassigned un.bam {METRICS}"
@@ -618,13 +618,13 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --out out.R%ordinal.fq.gz"
 )]
 #[case::cram_to_bam(
-    "9cacebfa1c105e8cb63cd034ca9ca3cc",
+    "a873c2bd0c3fb4356ee57ffc1d4e7bfb",
     "{in}/flat.cram {BC} --extract a=0:8:end \
     --extract s=@bc --template a --tag CB=s --sample-from-group bc --out %sample.bam \
     --unassigned un.fq.gz {METRICS}"
 )]
 #[case::bam_split_by_read_group(
-    "c58f0daafb88466f600065616b3e377f",
+    "f7447143111c54cc1a0a720f6051e33d",
     "{in}/flat.bam \
     --group rg=@RG::SM::LB --sample-from-group rg --out %sample.%sub_sample.bam \
     --unassigned un.sam {METRICS}"
@@ -641,24 +641,24 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     {METRICS}"
 )]
 #[case::passed_through_to_bam(
-    "22ff70356631c3da24c66e929150de1b",
+    "a9b101e0ccb20b52f688a10ba0f5b26e",
     "{in}/r1.fq {in}/r2.fq \
     --out out.bam --metrics-summary sum.tsv"
 )]
 #[case::passed_through_to_cram(
-    "08116100f0ee24d34c26c00ec7d8dc4e",
+    "ae782cf30ab502b5b6e4ba585092123d",
     "{in}/r1.fq {in}/r2.fq \
     --out out.cram"
 )]
 #[case::passed_through_to_stdout("c3bce5e725ff04c1b33d6aa1571e6115", "{in}/r1.fq.gz")]
-#[case::blend_to_stdout("8ddb9e1c9c7773fc0b40693e6faf4503", "{in}/r1.fq {in}/mates.bam")]
+#[case::blend_to_stdout("749cbcbe7e3a7173f7ccb4fb0238b078", "{in}/r1.fq {in}/mates.bam")]
 #[case::stored_blocks(
-    "62786fa6478896ae3f54170584685ef1",
+    "199838467e3b5b97f7849ab4e28c9101",
     "{in}/r1.fq {BC} \
     --sample-from-group bc --out %sample.fq.gz --unassigned un.bam --compression 0"
 )]
 #[case::best_compression(
-    "3bfe5a72f868c41fd11665555984acfc",
+    "b49a7b13ff49d2af2dc69999ca350f62",
     "{in}/r1.fq {BC} \
     --sample-from-group bc --out %sample.bam --unassigned un.fq.gz --compression 9"
 )]
@@ -669,13 +669,13 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --out %sample.fq.gz {BINS} {METRICS}"
 )]
 #[case::many_batches_to_bam(
-    "dd6b21d311d07f4bd028344fb98b8f76",
+    "6c9a66c33ee874735262fe3eb9d32aea",
     "{in}/big.bgzf.fq.gz {BC} \
     --extract s=@bc --tag BC=s --sample-from-group bc --out all.bam --unassigned un.fq.gz \
     {METRICS}"
 )]
 #[case::anywhere_on_both_strands_with_indels_apart_under_mode_all(
-    "b33e26e12be76b5f7a3fe6420ea9d3cf",
+    "cb85ecc4a649a962299ca3f5cb227f8a",
     "{in}/any.fq \
     --group bc={a=AACCGGTT,b=ACGTACGT,c=AGTCAGTC,d=ATATCGCG,e=CAGTTGAC,f=CCAATTGG,g=GGTTAACC,h=TACGCATG,i=TTGGCCAA} \
     --group bc::dist=0:1 --group bc::bothStrands=true --group bc::maxFindsPerTag=1 --group bc::mode=all \
