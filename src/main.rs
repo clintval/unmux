@@ -202,16 +202,15 @@ struct DemuxCmd {
     /// set needs its own ID; pool several tags into one sample with
     /// `--sample NAME=GROUP::ID1,ID2`.
     ///
-    /// A set is refused when one read can match two of its tags at one place
+    /// A set is checked for two tags that one read can match at one place
     /// within `dist`, counting a shorter tag inside a longer one and, with
-    /// `bothStrands=true`, the reverse strand. With `mode=nearest`, which
-    /// leaves such reads unassigned, this is only a warning unless the read
-    /// matches both tags exactly. Pairs that one read can match only through
-    /// an indel are refused only when no `mode` is set: add `mode=nearest`
-    /// (recommended) or `mode=all`, which keeps assigning such reads by
-    /// tie-break, to run with warnings that list them. Long tags too costly
-    /// to compare under a large indel budget count as such pairs, and so are
-    /// refused when no `mode` is set. Matches cut short by `partial5` or
+    /// `bothStrands=true`, the reverse strand. A read that matches both tags
+    /// exactly is always refused. Otherwise, under `mode=nearest`, the default,
+    /// which leaves such reads unassigned, the pairs are only warned about.
+    /// Under `mode=all`, which assigns such reads by tie-break, a pair one read
+    /// can match without an indel is refused, and pairs it can match only
+    /// through an indel, or long tags too costly to compare under a large
+    /// indel budget, are warned about. Matches cut short by `partial5` or
     /// `partial3` are not checked. Without `anchor`, tags slide along a whole
     /// record or any window wider than they are, and two of them can then
     /// both match one read at shifted positions, as `ACGTAC` and `CGTACG`
@@ -232,8 +231,9 @@ struct DemuxCmd {
     ///   bc::loc=1:0:8            file 1 bases [0,8) (default: whole record)
     ///   bc::dist=1               allow 1 substitution (default: 0)
     ///   bc::dist=1:1:2           1 sub + 1 indel, total ≤ 2
-    ///   bc::mode=nearest         keep best only if it beats runner-up...
-    ///   bc::delta=2              ...by ≥ 2 (default: 1; needs mode=nearest)
+    ///   bc::mode=nearest         default: keep best if it beats runner-up...
+    ///   bc::delta=2              ...by ≥ 2 (default: 1)
+    ///   bc::mode=all             every match counts; leftmost best wins
     ///   bc::next=bc3:0-8         bc3 lies within 0-8 bp past this match
     ///   bc::prev=bc1             require bc1 to have matched earlier
     ///   bc::minFindsPerGroup=1   group matches ≥ once (keeplist)
@@ -251,12 +251,13 @@ struct DemuxCmd {
     /// the link has a window, but is not required: route on both groups, or
     /// set `minFindsPerGroup=1` on `G`, to require it.
     ///
-    /// Under `mode=nearest` the find bounds count only the match it keeps, as
-    /// one find for the group and its tag, so a runner-up within `dist` is no
-    /// find, and a `minFindsPerGroup` or `minFindsPerTag` above 1 is refused.
-    /// A read whose best match does not beat the runner-up by `delta` fails
-    /// every find bound the group has and is unassigned as `nearest_tie`; with
-    /// no find bound, the group is left unmatched.
+    /// Under `mode=nearest`, the default, the find bounds count only the match
+    /// it keeps, as one find for the group and its tag, so a runner-up within
+    /// `dist` is no find, and a `minFindsPerGroup` or `minFindsPerTag` above 1
+    /// is refused. A read whose best match does not beat the runner-up by
+    /// `delta` fails every find bound the group has and is unassigned as
+    /// `nearest_tie`; with no find bound, the group is left unmatched. Under
+    /// `mode=all` every match within `dist` counts.
     ///
     /// A reverse-strand match (`bothStrands=true`) is read in its tag's own
     /// orientation, as if the record were reverse-complemented: `@grp`
@@ -281,13 +282,14 @@ struct DemuxCmd {
     ///
     /// When `dist` allows an edit, a `loc`, `next` or `match=` window wider than a
     /// tag lets a read match another tag at a shifted position as closely
-    /// as its true tag: the leftmost match then wins, or with `mode=nearest`
-    /// the read is left unmatched. Unmux warns where it estimates this for
-    /// over 0.3% of reads with an error, suggesting `mode=nearest`, a window
-    /// as wide as the tags if no indel upstream shifts the barcode, or, with
-    /// an indel budget, a window wider than the tags by twice that budget. A
-    /// whole-record search, or a window that runs to the record end, has the
-    /// same risk but is not warned about.
+    /// as its true tag: under `mode=nearest`, the default, the read is then
+    /// left unmatched, and under `mode=all` the leftmost match wins. Unmux
+    /// warns where it estimates this for over 0.3% of reads with an error,
+    /// suggesting removing `mode=all`, a window as wide as the tags if no
+    /// indel upstream shifts the barcode, or, with an indel budget, a window
+    /// wider than the tags by twice that budget. A whole-record search, or a
+    /// window that runs to the record end, has the same risk but is not
+    /// warned about.
     ///
     /// An `@RG` source reads the input header's read groups instead of
     /// matching sequences (SAM/BAM/CRAM only; no barcode attributes, no
