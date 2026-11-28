@@ -131,8 +131,7 @@ pub struct Search {
 /// listed and the rest counted up to a limit, past which only collisions that
 /// would fail are looked for, and under `mode=all` a last warning recommends
 /// `mode=nearest`. Truncated matches (`partial5`/`partial3`) are not considered.
-/// Pairs of plain ACGT tags of one length are compared only when they share a
-/// block of bases, as every pair that one read can match does.
+/// Pairs of plain tags of one length that fail the first bounds of [`collision`] are not compared.
 pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
 
@@ -182,9 +181,7 @@ pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<V
     .0
 }
 
-/// Compare the pairs of a group's tags in order, every pair or else the pairs
-/// that `likely` finds could collide, with `cells` left for the group's tables.
-/// Gives the warnings or refusal and the pairs found to collide.
+/// Compare a group's pairs in order, all of them or those `likely` picks, with `cells` for its tables.
 fn compare(
     name: &str,
     seqs: &[Vec<u8>],
@@ -254,9 +251,7 @@ impl<'a> Tally<'a> {
         self.search.mode == Some(MatchMode::Nearest)
     }
 
-    /// The search a pair is compared under: the group's own until
-    /// [`COUNTED_PAIRS`] pairs collide, then the one whose collisions would
-    /// still be refused.
+    /// The search a pair is compared under: the group's own until [`COUNTED_PAIRS`] pairs collide.
     fn checked(&self) -> &Search {
         match (self.colliding < COUNTED_PAIRS, self.nearest()) {
             (true, _) => self.search,
@@ -279,12 +274,18 @@ impl<'a> Tally<'a> {
 
     /// Compare the pairs that `likely` finds could collide.
     fn likely(&mut self, mut likely: Likely) -> Result<()> {
-        let up_front = likely.scans(Reach::of(self.search));
-        let tags = Tags::new(self.seqs, self.search.both_strands, up_front);
-        for i in 0..self.seqs.len() {
+        let rows = self.seqs.len();
+        let up_front = !likely.loose.is_empty();
+        let mut tags = Tags::new(self.seqs, self.search.both_strands, up_front);
+        let mut compared = 0;
+        for i in 0..rows {
             let partners = likely.partners(i, Reach::of(self.checked()));
             if partners.is_empty() {
                 continue;
+            }
+            compared += partners.len();
+            if compared > rows {
+                tags.fill();
             }
             let row = tags.get(i);
             for j in partners {
@@ -294,8 +295,7 @@ impl<'a> Tally<'a> {
         Ok(())
     }
 
-    /// Compare one pair, counting it when one read can match both tags and
-    /// failing when that is refused.
+    /// Compare one pair, counting it when one read can match both and failing when that is refused.
     fn pair(
         &mut self,
         (i, j): (usize, usize),
@@ -367,8 +367,7 @@ impl<'a> Tally<'a> {
         }
     }
 
-    /// The warnings once every pair is compared, or the refusal of pairs that
-    /// need an indel when the group sets no mode.
+    /// The warnings once every pair is compared, or the refusal of pairs that need an indel.
     fn finish(self) -> Result<Vec<String>> {
         let (nearest, consequence) = (self.nearest(), self.consequence());
         let Tally {
@@ -416,8 +415,7 @@ impl<'a> Tally<'a> {
 /// One tag and, under `bothStrands`, its reverse complement.
 type Strands<'a> = (Cow<'a, Tag>, Option<Cow<'a, Tag>>);
 
-/// A group's tags as compared, with their reverse complements under
-/// `bothStrands`, built up front or else for each pair as it is compared.
+/// A group's tags and their reverse complements, built up front or for each pair compared.
 struct Tags<'a> {
     seqs: &'a [Vec<u8>],
     both_strands: bool,
@@ -439,6 +437,13 @@ impl<'a> Tags<'a> {
         }
     }
 
+    /// Build every tag now, once more pairs are compared than there are tags.
+    fn fill(&mut self) {
+        if self.forward.is_empty() {
+            *self = Tags::new(self.seqs, self.both_strands, true);
+        }
+    }
+
     fn get(&self, i: usize) -> Strands<'_> {
         let seq = &self.seqs[i];
         let flipped = self
@@ -455,59 +460,51 @@ fn held(built: &[Tag], i: usize, build: impl FnOnce() -> Tag) -> Cow<'_, Tag> {
         .map_or_else(|| Cow::Owned(build()), Cow::Borrowed)
 }
 
-/// What two plain tags of one length share whenever [`collision`] finds a read
-/// that matches both or fills a table for them: at most this many differing
-/// bases, or an alignment of one within the other with at most this many edits.
+/// What two plain tags of one length share when [`collision`] finds them a read or fills a table.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Reach {
     Substitutions(usize),
-    Edits(usize),
+    Edits(usize, usize),
 }
 
 impl Reach {
-    /// The reach of a search, as [`ungapped`] allows twice its substitutions
-    /// and [`gapped`] fills no table past twice its total edits.
+    /// The bounds that [`ungapped`] or [`gapped`] set for a search.
     fn of(search: &Search) -> Self {
+        let twice = |edits: usize| edits.saturating_mul(2);
         match search.dist.indel {
-            0 => Reach::Substitutions(search.dist.mismatch.saturating_mul(2)),
-            _ => Reach::Edits(search.dist.total.saturating_mul(2)),
+            0 => Reach::Substitutions(twice(search.dist.mismatch)),
+            indel => Reach::Edits(twice(search.dist.total), twice(indel)),
         }
     }
 
     fn most(self) -> usize {
         match self {
-            Reach::Substitutions(most) | Reach::Edits(most) => most,
+            Reach::Substitutions(most) | Reach::Edits(most, _) => most,
         }
     }
 
-    /// The length of the blocks, one more than the reach, that a tag of `len`
-    /// bases splits into, when they take fewer lookups than there are kinds of
-    /// block of that length.
-    fn block(self, len: usize) -> Option<usize> {
-        let blocks = self.most().saturating_add(1);
-        let q = Some(len / blocks).filter(|&q| q > 0)?;
-        let lookups = match self {
-            Reach::Substitutions(_) => blocks,
-            Reach::Edits(most) => 2 * blocks * (2 * most + 1),
-        };
-        let kinds = 4usize.checked_pow(q as u32);
-        kinds.is_none_or(|kinds| lookups < kinds).then_some(q)
-    }
-
-    /// Whether plain tags `a` and `b` of `len` bases are within reach, given
-    /// packed with the reverse complement of `a` under `bothStrands`.
-    fn admits(self, (a, flipped): (u64, Option<u64>), b: u64, len: usize, shape: Shape) -> bool {
+    /// Whether the plain tag of probe `other` is within reach of the row tag `row`.
+    fn admits(self, row: &Row, other: &Probe, len: usize, shape: Shape) -> bool {
         match self {
             Reach::Substitutions(most) => {
-                differ(a, b) <= most || flipped.is_some_and(|flipped| differ(flipped, b) <= most)
+                let within = |code| differ(code, other.code) <= most;
+                within(row.forward.code) || row.flipped.is_some_and(|flipped| within(flipped.code))
             }
-            Reach::Edits(most) => {
-                let within = |outer, inner| {
-                    unmatched_bases(outer, inner, len) <= most
-                        && plain_within(outer, inner, len, shape, most)
+            Reach::Edits(most, gaps) => {
+                let forward = &row.forward;
+                let mirrored = Shape {
+                    free_start: shape.free_end,
+                    free_end: shape.free_start,
                 };
-                let other_strand = |flipped| within(a, flipped_code(b, len)) || within(b, flipped);
-                within(a, b) || within(b, a) || flipped.is_some_and(other_strand)
+                let holds = |outer: &Probe, inner: &Probe, shape| {
+                    outer.holds(inner, len, shape, most, gaps)
+                };
+                let opposite = |flipped: Probe| {
+                    holds(&flipped, other, mirrored) || holds(other, &flipped, shape)
+                };
+                holds(forward, other, shape)
+                    || holds(other, forward, shape)
+                    || row.flipped.is_some_and(opposite)
             }
         }
     }
@@ -541,31 +538,94 @@ fn differ(a: u64, b: u64) -> usize {
     ((apart | apart >> 1) & 0x5555_5555_5555_5555).count_ones() as usize
 }
 
-/// How many bases of packed tag `inner` no base of packed tag `outer` can pair
-/// with, both `len` bases long, as [`unmatched`] counts.
-fn unmatched_bases(outer: u64, inner: u64, len: usize) -> usize {
-    let held = |code: u64, kind: u64| {
-        let apart = code ^ (kind * 0x5555_5555_5555_5555);
-        (!(apart | apart >> 1) & bases(0x5555_5555_5555_5555, 0, len)).count_ones()
+/// A packed plain tag with the count of each base and its distinct 3-grams.
+#[derive(Clone, Copy, Default)]
+struct Probe {
+    code: u64,
+    grams: u64,
+    counts: [u8; 4],
+    loose: u8,
+}
+
+impl Probe {
+    /// A cache entry not built yet, which no built probe equals.
+    const UNBUILT: Probe = Probe {
+        code: 0,
+        grams: 0,
+        counts: [0; 4],
+        loose: u8::MAX,
     };
-    let short = (0..4).map(|kind| held(inner, kind).saturating_sub(held(outer, kind)));
-    short.sum::<u32>() as usize
-}
 
-/// Whether packed tag `inner` aligns within packed tag `outer`, both `len`
-/// bases long, with at most `budget` edits, as [`edits_within`] finds.
-fn plain_within(outer: u64, inner: u64, len: usize, shape: Shape, budget: usize) -> bool {
-    let mut sites = [0u64; 4];
-    for at in 0..len {
-        sites[bases(inner, at, 1) as usize] |= 1 << at;
+    fn new(code: u64, len: usize) -> Self {
+        let mut probe = Probe {
+            code,
+            ..Probe::default()
+        };
+        for at in 0..len {
+            probe.counts[bases(code, at, 1) as usize] += 1;
+        }
+        let windows = len.saturating_sub(2);
+        for at in 0..windows {
+            probe.grams |= 1 << bases(code, at, 3);
+        }
+        probe.loose = (windows - probe.grams.count_ones() as usize) as u8;
+        probe
     }
-    let met = (0..len).map(|at| sites[bases(outer, at, 1) as usize]);
-    myers_within(met, len, shape, budget)
+
+    /// Whether `inner` aligns within this tag in `budget` edits, as [`gapped`] finds.
+    fn holds(&self, inner: &Probe, len: usize, shape: Shape, budget: usize, gaps: usize) -> bool {
+        let short = |base: usize| usize::from(inner.counts[base].saturating_sub(self.counts[base]));
+        let held = (inner.grams & self.grams).count_ones() as usize + usize::from(inner.loose);
+        (0..4).map(short).sum::<usize>() <= budget
+            && held.saturating_add(budget.saturating_mul(3)) >= len.saturating_sub(2)
+            && self.bands(inner, len, gaps, budget)
+            && self.aligns(inner, len, shape, budget)
+    }
+
+    /// Whether `inner` aligns within this tag in `budget` edits, by the same Myers loop as [`edits_within`].
+    fn aligns(&self, inner: &Probe, len: usize, shape: Shape, budget: usize) -> bool {
+        let mut sites = [0u64; 4];
+        for at in 0..len {
+            sites[bases(inner.code, at, 1) as usize] |= 1 << at;
+        }
+        let met = (0..len).map(|at| sites[bases(self.code, at, 1) as usize]);
+        myers_within(met, len, shape, budget)
+    }
+
+    /// Whether `gaps + 1` diagonals pair all but `budget` bases of `inner`, as [`covered`] finds.
+    fn bands(&self, inner: &Probe, len: usize, gaps: usize, budget: usize) -> bool {
+        let gaps = gaps.min(2 * len);
+        if gaps > 8 {
+            return true;
+        }
+        let ones = |count: usize| bases(0x5555_5555_5555_5555, 0, count);
+        let met: SmallVec<[u64; 17]> = (0..=2 * gaps)
+            .map(|at| {
+                let (shifted, kept) = match at.checked_sub(gaps) {
+                    Some(ahead) => (self.code >> (2 * ahead), ones(len.saturating_sub(ahead))),
+                    None => (self.code << (2 * (gaps - at)), ones(len) & !ones(gaps - at)),
+                };
+                let apart = inner.code ^ shifted;
+                !(apart | apart >> 1) & kept
+            })
+            .collect();
+        met.windows(gaps + 1).any(|band| {
+            let paired = band
+                .iter()
+                .fold(0, |paired, &met| paired | met)
+                .count_ones() as usize;
+            len - paired <= budget
+        })
+    }
 }
 
-/// The pairs worth comparing in a group with plain ACGT tags of one length:
-/// every pair with another tag, and the pairs within reach, found by a block of
-/// bases that one tag holds and the other holds shifted by at most the reach.
+/// The probe of a row tag and, under `bothStrands`, of its reverse complement.
+struct Row {
+    forward: Probe,
+    flipped: Option<Probe>,
+}
+
+/// The pairs worth comparing in a group with plain ACGT tags of one length.
 struct Likely {
     len: usize,
     both_strands: bool,
@@ -574,12 +634,12 @@ struct Likely {
     members: Vec<u32>,
     loose: Vec<usize>,
     seen: Vec<u32>,
-    grams: Vec<Grams>,
+    probes: Vec<Probe>,
+    plans: Vec<(Reach, Option<Grams>)>,
 }
 
 impl Likely {
-    /// The pairs of `seqs` worth comparing, or `None` when fewer than two of
-    /// them are plain ACGT of one length up to 32 bases.
+    /// The pairs worth comparing, or `None` when fewer than two tags are plain ACGT of one length.
     fn new(seqs: &[Vec<u8>], search: &Search) -> Option<Self> {
         if u32::try_from(seqs.len()).is_err() {
             return None;
@@ -603,89 +663,221 @@ impl Likely {
             members: members.into_iter().map(|i| i as u32).collect(),
             loose,
             seen: vec![u32::MAX; seqs.len()],
-            grams: Vec::new(),
+            probes: Vec::new(),
+            plans: Vec::new(),
         })
-    }
-
-    /// Whether some pair is compared without blocks under `reach`, which
-    /// needs every tag.
-    fn scans(&self, reach: Reach) -> bool {
-        !self.loose.is_empty() || reach.block(self.len).is_none()
     }
 
     /// The tags after `i` that might collide with it under `reach`, in order.
     fn partners(&mut self, i: usize, reach: Reach) -> Vec<usize> {
-        let rows = self.codes.len();
-        let Some(q) = reach.block(self.len) else {
-            return (i + 1..rows).collect();
-        };
         if self.loose.binary_search(&i).is_ok() {
-            return (i + 1..rows).collect();
+            return (i + 1..self.codes.len()).collect();
         }
-        let mut partners = self.near(i, reach, q);
+        let at = self.plan(reach);
+        let mut partners = self.near(i, reach, at);
         let after = self.loose.partition_point(|&j| j <= i);
         partners.extend_from_slice(&self.loose[after..]);
         partners.sort();
         partners
     }
 
-    /// The plain tags after `i` within `reach` of it, found by the blocks of
-    /// `q` bases they share with it.
-    fn near(&mut self, i: usize, reach: Reach, q: usize) -> Vec<usize> {
-        let at = match self.grams.iter().position(|grams| grams.reach == reach) {
-            Some(at) => at,
-            None => {
-                let grams = Grams::new(reach, q, self.len, &self.codes, &self.members);
-                self.grams.push(grams);
-                self.grams.len() - 1
-            }
-        };
+    /// Where the plan for `reach` is kept, made the first time it is needed.
+    fn plan(&mut self, reach: Reach) -> usize {
+        if let Some(at) = self.plans.iter().position(|&(seen, _)| seen == reach) {
+            return at;
+        }
+        if matches!(reach, Reach::Edits(..)) && self.probes.is_empty() {
+            self.probes = vec![Probe::UNBUILT; self.codes.len()];
+        }
+        let grams = Grams::plan(
+            reach,
+            self.len,
+            &self.codes,
+            &self.members,
+            self.both_strands,
+        );
+        self.plans.push((reach, grams));
+        self.plans.len() - 1
+    }
+
+    /// The plain tags after `i` within `reach`, found by shared blocks when those narrow them enough.
+    fn near(&mut self, i: usize, reach: Reach, at: usize) -> Vec<usize> {
         let Likely {
             len,
             both_strands,
             shape,
             codes,
+            members,
+            loose,
             seen,
-            grams,
+            probes,
+            plans,
             ..
         } = self;
-        let (grams, code, row) = (&grams[at], codes[i], i as u32);
-        let strands = (code, both_strands.then(|| flipped_code(code, *len)));
-        let mut near = Vec::new();
-        for side in once(code).chain(strands.1) {
-            for (from, key) in grams.lookups(side) {
-                let tags = grams.get(from, key, codes);
-                for &j in &tags[tags.partition_point(|&j| j <= row)..] {
-                    let seen = &mut seen[j as usize];
-                    if *seen != row {
-                        *seen = row;
-                        if reach.admits(strands, codes[j as usize], *len, *shape) {
-                            near.push(j as usize);
-                        }
+        let (len, shape, codes, row) = (*len, *shape, &*codes, i as u32);
+        let side = |code| match reach {
+            Reach::Edits(..) => Probe::new(code, len),
+            Reach::Substitutions(_) => Probe {
+                code,
+                ..Probe::default()
+            },
+        };
+        let sides = Row {
+            forward: side(codes[i]),
+            flipped: both_strands.then(|| side(flipped_code(codes[i], len))),
+        };
+        let mut admits = |j: usize| {
+            let other = match reach {
+                Reach::Edits(..) => {
+                    if probes[j].loose == Probe::UNBUILT.loose {
+                        probes[j] = Probe::new(codes[j], len);
+                    }
+                    probes[j]
+                }
+                Reach::Substitutions(_) => side(codes[j]),
+            };
+            reach.admits(&sides, &other, len, shape)
+        };
+        let later = &members[i - loose.partition_point(|&j| j < i) + 1..];
+        if let Some(grams) = &plans[at].1 {
+            let keys = once(sides.forward).chain(sides.flipped);
+            let runs: SmallVec<[&[u32]; 8]> = keys
+                .flat_map(|side| grams.lookups(side.code))
+                .map(|(from, key)| grams.get(from, key, codes))
+                .map(|tags| &tags[tags.partition_point(|&j| j <= row)..])
+                .collect();
+            if 2 * runs.iter().map(|run| run.len()).sum::<usize>() <= later.len() {
+                let mut near = Vec::new();
+                for &j in runs.iter().flat_map(|run| run.iter()) {
+                    if std::mem::replace(&mut seen[j as usize], row) != row && admits(j as usize) {
+                        near.push(j as usize);
                     }
                 }
+                near.sort_unstable();
+                return near;
             }
         }
-        near.sort_unstable();
-        near
+        later
+            .iter()
+            .map(|&j| j as usize)
+            .filter(|&j| admits(j))
+            .collect()
     }
 }
 
-/// Plain tags of one length by their bases at each position that the blocks
-/// of a reach are looked up at.
+/// How often each base is at each position among `members`, from at most 2^16 of them taken evenly.
+fn base_shares(codes: &[u64], members: &[u32], len: usize) -> Vec<[f64; 4]> {
+    let step = members.len().div_ceil(1 << 16).max(1);
+    let mut counts = vec![[0u32; 4]; len];
+    let mut taken = 0u32;
+    for &tag in members.iter().step_by(step) {
+        for (at, count) in counts.iter_mut().enumerate() {
+            count[bases(codes[tag as usize], at, 1) as usize] += 1;
+        }
+        taken += 1;
+    }
+    let share = |count: u32| f64::from(count) / f64::from(taken.max(1));
+    counts.iter().map(|count| count.map(share)).collect()
+}
+
+/// The least total cost of `blocks` disjoint blocks of `q` bases, and their leftmost starts.
+fn cheapest(cost: &[f64], blocks: usize, q: usize) -> (f64, Vec<usize>) {
+    let len = cost.len() + q - 1;
+    let mut least = vec![vec![f64::INFINITY; len + 1]; blocks + 1];
+    least[0].fill(0.0);
+    for k in 1..=blocks {
+        for end in 1..=len {
+            let taken = match end >= q {
+                true => least[k - 1][end - q] + cost[end - q],
+                false => f64::INFINITY,
+            };
+            least[k][end] = least[k][end - 1].min(taken);
+        }
+    }
+    let (mut k, mut end, mut starts) = (blocks, len, Vec::with_capacity(blocks));
+    while k > 0 {
+        if least[k][end] == least[k][end - 1] {
+            end -= 1;
+        } else {
+            starts.push(end - q);
+            (end, k) = (end - q, k - 1);
+        }
+    }
+    starts.reverse();
+    (least[blocks][len], starts)
+}
+
+/// Plain tags of one length by their bases at the positions a reach's blocks are looked up at.
 struct Grams {
     reach: Reach,
     len: usize,
     q: usize,
+    starts: Vec<usize>,
     columns: Vec<Option<Column>>,
 }
 
 impl Grams {
-    fn new(reach: Reach, q: usize, len: usize, codes: &[u64], members: &[u32]) -> Self {
+    /// The blocks placed where tags differ most, or `None` if each tag would still find a quarter.
+    fn plan(
+        reach: Reach,
+        len: usize,
+        codes: &[u64],
+        members: &[u32],
+        both_strands: bool,
+    ) -> Option<Self> {
+        let blocks = reach.most().checked_add(1)?;
+        let shares = base_shares(codes, members, len);
+        let flipped: Vec<[f64; 4]> = shares
+            .iter()
+            .rev()
+            .map(|&[a, c, g, t]| [t, g, c, a])
+            .collect();
+        let sides: Vec<&[[f64; 4]]> = once(&shares[..])
+            .chain(both_strands.then_some(&flipped[..]))
+            .collect();
+        let count = members.len() as f64;
+        let found = |side: &[[f64; 4]], at: usize, from: usize, q: usize| {
+            let meet = |t: usize| {
+                (0..4)
+                    .map(|base| side[at + t][base] * shares[from + t][base])
+                    .sum::<f64>()
+            };
+            count * (0..q).map(meet).product::<f64>()
+        };
+        let mut best: Option<(f64, usize, Vec<usize>)> = None;
+        for q in (1..=len / blocks).rev() {
+            let last = len - q;
+            let lookups = |side: &[[f64; 4]], at: usize| match reach {
+                Reach::Substitutions(_) => found(side, at, at, q),
+                Reach::Edits(most, _) => (at.saturating_sub(most)..=last.min(at + most))
+                    .map(|shifted| found(side, shifted, at, q) + found(side, at, shifted, q))
+                    .sum(),
+            };
+            let cost: Vec<f64> = (0..=last)
+                .map(|at| sides.iter().map(|side| lookups(side, at)).sum())
+                .collect();
+            let (total, starts) = cheapest(&cost, blocks, q);
+            if best.as_ref().is_none_or(|&(least, ..)| total < least) {
+                best = Some((total, q, starts));
+            }
+        }
+        let (total, q, starts) = best?;
+        (4.0 * total <= count).then(|| Grams::new(reach, len, q, starts, codes, members))
+    }
+
+    fn new(
+        reach: Reach,
+        len: usize,
+        q: usize,
+        starts: Vec<usize>,
+        codes: &[u64],
+        members: &[u32],
+    ) -> Self {
         let mut grams = Grams {
             reach,
             len,
             q,
+            starts,
             columns: (0..=len - q).map(|_| None).collect(),
         };
         for (from, _) in grams.lookups(0) {
@@ -696,15 +888,13 @@ impl Grams {
         grams
     }
 
-    /// The positions and bases to look up for the tags within reach of the
-    /// tag of bases `code`: each of its blocks where it lies, and under edits
-    /// each block shifted by up to the reach, either tag holding the block.
-    fn lookups(&self, code: u64) -> Vec<(usize, u64)> {
+    /// The positions and bases looked up for the tags within reach of the tag of bases `code`.
+    fn lookups(&self, code: u64) -> SmallVec<[(usize, u64); 4]> {
         let (q, last) = (self.q, self.len - self.q);
-        let blocks = (0..=self.reach.most()).map(move |k| k * q);
+        let blocks = self.starts.iter().copied();
         match self.reach {
             Reach::Substitutions(_) => blocks.map(|at| (at, bases(code, at, q))).collect(),
-            Reach::Edits(most) => blocks
+            Reach::Edits(most, _) => blocks
                 .flat_map(|at| {
                     (at.saturating_sub(most)..=last.min(at + most)).flat_map(move |shifted| {
                         [(at, bases(code, shifted, q)), (shifted, bases(code, at, q))]
@@ -722,8 +912,7 @@ impl Grams {
     }
 }
 
-/// Plain tags by the `q` bases they hold from one position, sorted by those
-/// bases, with where each value of their leading bits starts.
+/// Plain tags sorted by the `q` bases they hold from one position, indexed by their leading bits.
 struct Column {
     from: usize,
     q: usize,
@@ -1342,9 +1531,7 @@ fn edits_within(outer: &Tag, inner: &Tag, shape: Shape, budget: usize) -> bool {
     myers_within(met, inner.len(), shape, budget)
 }
 
-/// Whether an alignment of an inner tag of `len` bases, at most 64, within an
-/// outer one has at most `budget` disjoint pairs and unpaired bases, given the
-/// inner positions each outer base meets as bits, by Myers' algorithm.
+/// Whether an inner tag of up to 64 bases aligns in an outer one in `budget` edits, by Myers' method.
 fn myers_within(met: impl Iterator<Item = u64>, len: usize, shape: Shape, budget: usize) -> bool {
     let last = 1u64 << (len - 1);
     let (mut pv, mut mv, mut score) = (u64::MAX, 0u64, len);
@@ -2598,8 +2785,7 @@ mod tests {
         assert!(collided > 100, "the trials exercise collisions: {collided}");
     }
 
-    /// A random search over every attribute the check reads, with or without a
-    /// mode, including attributes the grammar refuses together.
+    /// A random search over every attribute the check reads, some the grammar refuses together.
     fn any_search(rng: &mut Rng, len: usize) -> Search {
         let (mismatch, indel, total) = [
             (0, 0, 0),
@@ -2630,8 +2816,7 @@ mod tests {
         }
     }
 
-    /// Random plain tags of one length near one another: a few seeds with some
-    /// bases substituted, shifted by a base, or reverse-complemented.
+    /// Random plain tags of one length made from a few seeds by substitution, shift or flip.
     fn near_tags(rng: &mut Rng, len: usize, count: usize) -> Vec<Vec<u8>> {
         let seeds: Vec<Vec<u8>> = (0..1 + rng.below(3))
             .map(|_| rng.sample(len, b"ACGT"))
@@ -2657,9 +2842,7 @@ mod tests {
             .collect()
     }
 
-    /// `tags` with a few other tags put among them: shorter or longer tags
-    /// nested in them, tags with an ambiguity code, and repeats in lowercase or
-    /// with U.
+    /// The tags with a few others put among them: nested, ambiguous, lowercase or with U.
     fn with_others(rng: &mut Rng, mut tags: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
         for _ in 0..1 + rng.below(4) {
             let tag = tags[rng.below(tags.len())].clone();
@@ -2690,8 +2873,7 @@ mod tests {
     /// A group's warnings or refusal, the pairs found to collide, and the cells left.
     type Verdict = (Result<Vec<String>, String>, Vec<(usize, usize)>, usize);
 
-    /// The verdict on the pairs of `seqs`, every one compared or only those
-    /// the index picks.
+    /// The verdict on the pairs of `seqs`, comparing every pair or only those the index picks.
     fn verdict(seqs: &[Vec<u8>], search: &Search, cells: usize, indexed: bool) -> Verdict {
         let likely = indexed.then(|| Likely::new(seqs, search)).flatten();
         let (result, found) = compare("g", seqs, search, Vec::new(), cells, likely);
@@ -2710,15 +2892,24 @@ mod tests {
         for trial in 0..500 {
             // Every tenth set is large and every twentieth spread, so some count past the limit.
             let (spread, large) = (trial % 20 == 5, trial % 10 == 0);
-            let (len, count) = match large {
-                true => (4 + rng.below(4), 50 + rng.below(50)),
-                false => (3 + rng.below(14), 2 + rng.below(40)),
+            let len = match rng.below(8) {
+                _ if large => 4 + rng.below(4),
+                0 => 32 + rng.below(2),
+                1 | 2 => 17 + rng.below(15),
+                _ => 3 + rng.below(14),
+            };
+            let count = match large {
+                true => 50 + rng.below(50),
+                false => 2 + rng.below(40),
             };
             let mut search = any_search(&mut rng, len);
             let mut seqs = match spread {
                 true => spread_from(&mut rng, 90 + count % 20, 8, 3),
                 false => near_tags(&mut rng, len, count),
             };
+            if !spread && rng.below(4) == 0 {
+                seqs = with_stretch(&mut rng, seqs);
+            }
             if spread {
                 search.dist = budget(1, 1);
                 search.window = None;
@@ -2743,8 +2934,10 @@ mod tests {
                 every, likely,
                 "{shown:?} under {search:?} with {cells} cells"
             );
-            let len = Likely::new(&seqs, &search).map(|likely| likely.len);
-            indexed += usize::from(len.is_some_and(|len| Reach::of(&search).block(len).is_some()));
+            indexed += usize::from(
+                Likely::new(&seqs, &search)
+                    .is_some_and(|likely| planned(likely, Reach::of(&search))),
+            );
             refused += usize::from(every.0.is_err());
             warned += usize::from(every.0.as_ref().is_ok_and(|w| !w.is_empty()));
             past += usize::from(every.1.len() >= COUNTED_PAIRS);
@@ -2760,29 +2953,58 @@ mod tests {
         assert!(tallies.iter().all(|&n| n > 10), "{tallies:?}");
     }
 
+    /// The tags with one stretch of bases, the same in every tag, written over them.
+    fn with_stretch(rng: &mut Rng, mut tags: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        let len = tags[0].len();
+        let span = 1 + rng.below(len);
+        let at = rng.below(len - span + 1);
+        let stretch = match rng.below(2) {
+            0 => vec![b"ACGT"[rng.below(4)]; span],
+            _ => rng.sample(span, b"ACGT"),
+        };
+        for tag in &mut tags {
+            tag[at..at + span].copy_from_slice(&stretch);
+        }
+        tags
+    }
+
+    /// Whether `likely` looks up blocks for `reach` rather than checking every tag.
+    fn planned(mut likely: Likely, reach: Reach) -> bool {
+        let at = likely.plan(reach);
+        likely.plans[at].1.is_some()
+    }
+
+    /// The probe of row tag `code` and, with `both_strands`, of its reverse complement.
+    fn row_of(code: u64, len: usize, both_strands: bool) -> Row {
+        Row {
+            forward: Probe::new(code, len),
+            flipped: both_strands.then(|| Probe::new(flipped_code(code, len), len)),
+        }
+    }
+
     #[test]
     fn test_likely_partners_are_the_plain_tags_within_reach() {
         let mut rng = Rng(0xb10c);
         let mut blocked = 0;
         for _ in 0..300 {
             let (len, count) = (4 + rng.below(29), 2 + rng.below(120));
-            let seqs = near_tags(&mut rng, len, count);
+            let mut seqs = near_tags(&mut rng, len, count);
+            if rng.below(3) == 0 {
+                seqs = with_stretch(&mut rng, seqs);
+            }
             let search = any_search(&mut rng, len);
-            let reach = [Reach::Substitutions, Reach::Edits][rng.below(2)](rng.below(6));
-            let (codes, shape) = (
-                seqs.iter()
-                    .map(|seq| packed(seq).unwrap())
-                    .collect::<Vec<_>>(),
-                Shape::of(search.anchor),
-            );
+            let reach = match rng.below(2) {
+                0 => Reach::Substitutions(rng.below(6)),
+                _ => Reach::Edits(rng.below(6), 1 + rng.below(4)),
+            };
+            let codes: Vec<u64> = seqs.iter().map(|seq| packed(seq).unwrap()).collect();
+            let probes: Vec<Probe> = codes.iter().map(|&code| Probe::new(code, len)).collect();
+            let shape = Shape::of(search.anchor);
+            blocked += usize::from(planned(Likely::new(&seqs, &search).unwrap(), reach));
             let mut likely = Likely::new(&seqs, &search).unwrap();
-            blocked += usize::from(reach.block(len).is_some());
             for i in 0..seqs.len() {
-                let flipped = search.both_strands.then(|| flipped_code(codes[i], len));
-                let within = |&j: &usize| match reach.block(len) {
-                    Some(_) => reach.admits((codes[i], flipped), codes[j], len, shape),
-                    None => true,
-                };
+                let row = row_of(codes[i], len, search.both_strands);
+                let within = |&j: &usize| reach.admits(&row, &probes[j], len, shape);
                 let expected: Vec<usize> = (i + 1..seqs.len()).filter(within).collect();
                 let shown = seqs_shown(&[&seqs[i]]);
                 assert_eq!(
@@ -2792,7 +3014,40 @@ mod tests {
                 );
             }
         }
-        assert!(blocked > 100, "the trials look up blocks: {blocked}");
+        assert!(blocked > 50, "the trials look up blocks: {blocked}");
+    }
+
+    #[test]
+    fn test_probes_bound_alignments_as_gapped_does() {
+        let mut rng = Rng(0x9a9e);
+        let mut aligned = 0;
+        for _ in 0..4000 {
+            let len = 1 + rng.below(32);
+            let a = rng.sample(len, b"ACGT");
+            let mut b = mutate(&mut rng, &a, 4, b"ACGT");
+            b.resize(len, b'C');
+            let shape = Shape {
+                free_start: rng.below(2) == 0,
+                free_end: rng.below(2) == 0,
+            };
+            let (budget, gaps) = (rng.below(7), rng.below(10));
+            let (outer, inner) = (Tag::new(&a), Tag::new(&b));
+            let bounded = unmatched(&outer, &inner) <= budget
+                && shares_grams(&outer, &inner, budget)
+                && covered(&outer, &inner, shape, gaps, budget)
+                && edits_within(&outer, &inner, shape, budget);
+            let probe = |seq: &[u8]| Probe::new(packed(seq).unwrap(), len);
+            let held = probe(&a).holds(&probe(&b), len, shape, budget, gaps);
+            let ends = (shape.free_start, shape.free_end);
+            assert_eq!(
+                held,
+                bounded,
+                "{:?} {ends:?} {budget} {gaps}",
+                seqs_shown(&[&a, &b])
+            );
+            aligned += usize::from(held);
+        }
+        assert!(aligned > 500, "the trials hold alignments: {aligned}");
     }
 
     #[test]
@@ -2811,12 +3066,11 @@ mod tests {
                 }
             };
             let search = any_search(&mut rng, len);
-            let (code_a, code_b) = (packed(&a).unwrap(), packed(&b).unwrap());
-            let counted = unmatched(&Tag::new(&a), &Tag::new(&b));
-            assert_eq!(unmatched_bases(code_a, code_b, len), counted);
-            let flipped = search.both_strands.then(|| flipped_code(code_a, len));
-            let within =
-                Reach::of(&search).admits((code_a, flipped), code_b, len, Shape::of(search.anchor));
+            let codes = [packed(&a).unwrap(), packed(&b).unwrap()];
+            let probes = codes.map(|code| Probe::new(code, len));
+            let row = row_of(codes[0], len, search.both_strands);
+            let shape = Shape::of(search.anchor);
+            let within = Reach::of(&search).admits(&row, &probes[1], len, shape);
             let tally = Tally::new("g", &[], &search, Vec::new());
             for checked in [&search, &tally.substitutions, &tally.exact_only] {
                 CELLS_LEFT.set(GROUP_CELLS);
