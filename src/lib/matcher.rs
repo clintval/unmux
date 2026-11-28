@@ -207,6 +207,8 @@ pub struct CompiledGroup {
     /// place of `encoded` for a large group of plain ACGT tags of one length
     /// and no indel budget, so that a window searches only the tags near it.
     pub(crate) index: Option<TagIndex>,
+    /// Whether a `--remove` rule reads this group, so an unsettled verdict keeps its contenders.
+    pub tracks_contenders: bool,
 }
 
 /// How a group outcome fails its find bounds, for the optional `--qc-tag`
@@ -282,6 +284,7 @@ impl CompiledGroup {
             batched_tags: AHashSet::new(),
             read_group: None,
             index: None,
+            tracks_contenders: false,
         }
     }
 
@@ -461,6 +464,23 @@ impl CompiledGroup {
         None
     }
 
+    /// The tags within `delta` of the best match when nearest leaves a tracking group unsettled.
+    pub fn contenders(&self, outcome: &GroupOutcome) -> Option<Box<[usize]>> {
+        if !self.tracks_contenders || outcome.best.is_some() {
+            return None;
+        }
+        let best = outcome.accepted.iter().map(|m| m.cost).min()?;
+        let mut tags: Vec<usize> = outcome
+            .accepted
+            .iter()
+            .filter(|m| m.cost < best + self.delta)
+            .map(|m| m.tag_idx)
+            .collect();
+        tags.sort_unstable();
+        tags.dedup();
+        Some(tags.into_boxed_slice())
+    }
+
     /// Whether a find bound can fail the group: a minimum of at least one, or any maximum.
     fn has_find_bounds(&self) -> bool {
         self.min_finds_per_group.is_some_and(|min| min >= 1)
@@ -518,12 +538,14 @@ impl GroupOutcome {
 }
 
 /// What routing and extraction read from a group's outcome on one record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupVerdict {
     /// The single best match, or `None` when the group is unmatched.
     pub best: Option<TagMatch>,
     /// The find-count constraint the outcome violates, if any.
     pub failure: Option<FindFailure>,
+    /// The tags `mode=nearest` left the group unsettled between, when it tracks them.
+    pub contenders: Option<Box<[usize]>>,
 }
 
 impl GroupVerdict {
@@ -532,6 +554,7 @@ impl GroupVerdict {
         Self {
             best: outcome.best,
             failure: group.find_failure(outcome),
+            contenders: group.contenders(outcome),
         }
     }
 
@@ -577,10 +600,11 @@ struct GroupCache {
 }
 
 /// A cached verdict, with its best match relative to the window start.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct CachedVerdict {
     best: Option<RelativeMatch>,
     failure: Option<FindFailure>,
+    contenders: Option<Box<[usize]>>,
 }
 
 /// A best match with offsets from its window start.
@@ -615,6 +639,7 @@ impl CachedVerdict {
         Some(Self {
             best,
             failure: verdict.failure,
+            contenders: verdict.contenders.clone(),
         })
     }
 
@@ -632,6 +657,7 @@ impl CachedVerdict {
                 strand: m.strand,
             }),
             failure: self.failure,
+            contenders: self.contenders.clone(),
         }
     }
 }
@@ -756,6 +782,7 @@ pub fn match_verdict_after(
     GroupVerdict {
         best: verdict.best.map(|best| best.mirrored(upstream.start)),
         failure: verdict.failure,
+        contenders: verdict.contenders,
     }
 }
 
@@ -1921,6 +1948,46 @@ mod tests {
     }
 
     #[test]
+    fn test_contenders_are_the_tags_within_delta_of_the_best_match_of_an_unsettled_group() {
+        // In [0,4), AAAA is tag a exactly, b by one substitution and d by two; AAAG is one from a and b.
+        let mut g = group(&["AAAA", "AAAT", "AATT"]);
+        g.dist = substitutions(2);
+        g.loc = window(0, 4);
+        g.mode = MatchMode::Nearest;
+        g.tracks_contenders = true;
+        let contenders =
+            |g: &CompiledGroup, read: &str| GroupVerdict::of(g, &outcome(g, read)).contenders;
+        assert_eq!(
+            contenders(&g, "AAAACCCC"),
+            None,
+            "a beats b by the default delta"
+        );
+        assert_eq!(contenders(&g, "AAAGCCCC").as_deref(), Some(&[0, 1][..]));
+        assert_eq!(contenders(&g, "GGGGCCCC"), None, "nothing matches");
+        g.delta = 2;
+        assert_eq!(
+            contenders(&g, "AAAACCCC").as_deref(),
+            Some(&[0, 1][..]),
+            "b is within two of a, and d is not"
+        );
+        let mut warm = Scratch::new();
+        for _ in 0..2 {
+            let verdict = match_verdict(&g, &mut warm, &[b"AAAACCCC"], g.loc.as_ref());
+            assert_eq!(verdict.contenders.as_deref(), Some(&[0, 1][..]));
+        }
+        assert_eq!(warm.cache["g"].verdicts.len(), 1);
+        g.tracks_contenders = false;
+        assert_eq!(
+            contenders(&g, "AAAGCCCC"),
+            None,
+            "a group no rule reads tracks none"
+        );
+        g.tracks_contenders = true;
+        g.mode = MatchMode::All;
+        assert_eq!(contenders(&g, "AAAGCCCC"), None, "mode=all settles a tie");
+    }
+
+    #[test]
     fn test_windows_at_other_offsets_share_a_cache_entry() {
         let mut g = group(&["ACGT", "TTGA"]);
         g.dist = substitutions(1);
@@ -1955,6 +2022,7 @@ mod tests {
                 };
                 g.mode = MatchMode::Nearest;
                 g.max_finds_per_tag = Some(1);
+                g.tracks_contenders = true;
                 let mut warm = Scratch::new();
                 for _ in 0..400 {
                     let len = rng.below(14);

@@ -24,7 +24,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::extract::GroupHits;
+use crate::extract::{GroupHits, Unsettled};
 use crate::grammar::{
     escape_column, GroupSelector, OutputPattern, RemoveRule, RemoveSelector, Sample, Selector,
     SubSample,
@@ -178,9 +178,10 @@ impl Routing {
     /// Route one record given its per-group best matches, indexed positionally
     /// by canonical group index: a `Some` slot carries that group's single
     /// best-matched tag (an absent / `None` slot did not match). `--remove`
-    /// rules are checked first and take precedence over sample assignment.
-    pub fn route(&self, hits: &GroupHits) -> Disposition<'_> {
-        if let Some(remove) = self.removal(hits) {
+    /// rules are checked first and take precedence over sample assignment; they
+    /// also read the `unsettled` groups, which match no tag for routing.
+    pub fn route(&self, hits: &GroupHits, unsettled: &Unsettled) -> Disposition<'_> {
+        if let Some(remove) = self.removal(hits, unsettled) {
             return Disposition::Removed(remove);
         }
         if !self.demux {
@@ -209,20 +210,23 @@ impl Routing {
         &self.removes
     }
 
-    /// The first `--remove` rule that `hits` satisfy, if any.
-    pub(crate) fn removal(&self, hits: &GroupHits) -> Option<&RemoveTarget> {
+    /// The first `--remove` rule that `hits`, or the contenders of an `unsettled` group, satisfy.
+    pub(crate) fn removal(&self, hits: &GroupHits, unsettled: &Unsettled) -> Option<&RemoveTarget> {
         self.removes.iter().find(|remove| {
             term_satisfied(
                 hits,
                 remove.group,
                 remove.tag.as_ref().map(std::slice::from_ref),
-            )
+            ) || unsettled.iter().any(|(group, tags)| {
+                *group == remove.group && remove.tag.is_none_or(|tag| tags.contains(&tag))
+            })
         })
     }
 
-    /// Whether `hits` satisfy a `--remove` rule, or one on group `next` or later still may.
-    pub(crate) fn may_remove(&self, hits: &GroupHits, next: usize) -> bool {
-        self.removes.iter().any(|remove| remove.group >= next) || self.removal(hits).is_some()
+    /// Whether a `--remove` rule is satisfied, or one on group `next` or later still may be.
+    pub(crate) fn may_remove(&self, hits: &GroupHits, unsettled: &Unsettled, next: usize) -> bool {
+        self.removes.iter().any(|remove| remove.group >= next)
+            || self.removal(hits, unsettled).is_some()
     }
 
     /// Each route's target, in route order.
@@ -1248,14 +1252,14 @@ mod tests {
         let (routing, index) = compile(&samples, &[], &tag_sets, "pool1", true, false).unwrap();
 
         assert_eq!(
-            assigned(routing.route(&matched(&index, &[("grp", 0)]))),
+            assigned(routing.route(&matched(&index, &[("grp", 0)]), &[])),
             Some(&Target {
                 sample: "dna01".to_string(),
                 sub_sample: None
             })
         );
         assert_eq!(
-            assigned(routing.route(&matched(&index, &[("grp", 2)]))),
+            assigned(routing.route(&matched(&index, &[("grp", 2)]), &[])),
             Some(&Target {
                 sample: "dna02".to_string(),
                 sub_sample: None
@@ -1263,7 +1267,7 @@ mod tests {
         );
         // A group that did not match routes to no sample.
         assert_eq!(
-            routing.route(&matched(&index, &[])),
+            routing.route(&matched(&index, &[]), &[]),
             Disposition::Unassigned
         );
     }
@@ -1283,14 +1287,17 @@ mod tests {
         let (routing, index) = compile(&samples, &[], &tag_sets, "p", true, false).unwrap();
 
         let both = matched(&index, &[("grp_x", 0), ("grp_y", 0)]);
-        assert!(matches!(routing.route(&both), Disposition::Assigned(_)));
+        assert!(matches!(
+            routing.route(&both, &[]),
+            Disposition::Assigned(_)
+        ));
         // Only one of the two groups matched: unassigned.
         assert_eq!(
-            routing.route(&matched(&index, &[("grp_x", 0)])),
+            routing.route(&matched(&index, &[("grp_x", 0)]), &[]),
             Disposition::Unassigned
         );
         assert_eq!(
-            routing.route(&matched(&index, &[("grp_y", 0)])),
+            routing.route(&matched(&index, &[("grp_y", 0)]), &[]),
             Disposition::Unassigned
         );
     }
@@ -1304,15 +1311,15 @@ mod tests {
         let (routing, index) = compile(&samples, &[], &tag_sets, "p", true, false).unwrap();
 
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp", 0)])),
+            routing.route(&matched(&index, &[("grp", 0)]), &[]),
             Disposition::Assigned(_)
         ));
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp", 1)])),
+            routing.route(&matched(&index, &[("grp", 1)]), &[]),
             Disposition::Assigned(_)
         ));
         assert_eq!(
-            routing.route(&matched(&index, &[])),
+            routing.route(&matched(&index, &[]), &[]),
             Disposition::Unassigned
         );
     }
@@ -1337,7 +1344,7 @@ mod tests {
         // is NOT satisfied, and gy's `match=`-style hit (span=None) still
         // routes to sy.
         assert_eq!(
-            assigned(routing.route(&matched_no_span(&index, "gy", 0))),
+            assigned(routing.route(&matched_no_span(&index, "gy", 0), &[])),
             Some(&Target {
                 sample: "sy".to_string(),
                 sub_sample: None
@@ -1346,7 +1353,7 @@ mod tests {
         );
         // Neither group matched: nothing claims the read.
         assert_eq!(
-            routing.route(&matched(&index, &[])),
+            routing.route(&matched(&index, &[]), &[]),
             Disposition::Unassigned
         );
     }
@@ -1370,7 +1377,7 @@ mod tests {
         let samples = vec![sample("s1", None, &[("grp", &["AACTGT"])])];
         let (routing, index) = compile(&samples, &[], &tag_sets, "p", true, false).unwrap();
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp", 0)])),
+            routing.route(&matched(&index, &[("grp", 0)]), &[]),
             Disposition::Assigned(_)
         ));
     }
@@ -1409,11 +1416,11 @@ mod tests {
         // One distinct target, reachable by either tag.
         assert_eq!(routing.targets().len(), 1);
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp", 0)])),
+            routing.route(&matched(&index, &[("grp", 0)]), &[]),
             Disposition::Assigned(_)
         ));
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp", 1)])),
+            routing.route(&matched(&index, &[("grp", 1)]), &[]),
             Disposition::Assigned(_)
         ));
     }
@@ -1473,11 +1480,11 @@ mod tests {
         }];
         let (routing, index) = compile(&samples, &removes, &tag_sets, "p", true, false).unwrap();
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp", 1)])),
+            routing.route(&matched(&index, &[("grp", 1)]), &[]),
             Disposition::Removed(_)
         ));
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp", 0)])),
+            routing.route(&matched(&index, &[("grp", 0)]), &[]),
             Disposition::Assigned(_)
         ));
     }
@@ -1492,17 +1499,66 @@ mod tests {
         // Pass-through run (no samples): non-removed reads pass through.
         let (routing, index) = compile(&[], &removes, &tag_sets, "p", false, false).unwrap();
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp_y", 0)])),
+            routing.route(&matched(&index, &[("grp_y", 0)]), &[]),
             Disposition::Removed(_)
         ));
         assert!(matches!(
-            routing.route(&matched(&index, &[("grp_y", 1)])),
+            routing.route(&matched(&index, &[("grp_y", 1)]), &[]),
             Disposition::Removed(_)
         ));
         assert_eq!(
-            routing.route(&matched(&index, &[])),
+            routing.route(&matched(&index, &[]), &[]),
             Disposition::PassThrough
         );
+    }
+
+    #[test]
+    fn test_remove_reads_the_contenders_of_a_group_left_unsettled() {
+        let tag_sets = sets(&[(
+            "grp",
+            tagset(&[("a", "AAAA"), ("b", "AAAT"), ("c", "CCCC")]),
+        )]);
+        let rule = |id: Option<&str>| RemoveRule {
+            selector: match id {
+                Some(id) => RemoveSelector::GroupTag {
+                    group: "grp".to_string(),
+                    id: id.to_string(),
+                },
+                None => RemoveSelector::Group("grp".to_string()),
+            },
+            pattern: None,
+        };
+        let samples = vec![sample("s1", None, &[("grp", &["a"])])];
+        for (id, contenders, removed) in [
+            (Some("b"), [0, 1], true),
+            (Some("b"), [0, 2], false),
+            (None, [0, 2], true),
+        ] {
+            let (routing, index) =
+                compile(&samples, &[rule(id)], &tag_sets, "p", true, false).unwrap();
+            let hits = matched(&index, &[]);
+            let unsettled = [(index["grp"], Box::from(contenders))];
+            let disposition = routing.route(&hits, &unsettled);
+            let expected = if removed {
+                Disposition::Removed(&routing.removes()[0])
+            } else {
+                Disposition::Unassigned
+            };
+            assert_eq!(disposition, expected, "{id:?} {contenders:?}");
+            assert_eq!(
+                routing.may_remove(&hits, &unsettled, index.len()),
+                removed,
+                "{id:?} {contenders:?}"
+            );
+        }
+        // A settled match of another tag fires no rule on b, though b matched within dist too.
+        let (routing, index) =
+            compile(&samples, &[rule(Some("b"))], &tag_sets, "p", true, false).unwrap();
+        assert!(matches!(
+            routing.route(&matched(&index, &[("grp", 0)]), &[]),
+            Disposition::Assigned(_)
+        ));
+        assert!(!routing.may_remove(&matched(&index, &[("grp", 0)]), &[], index.len()));
     }
 
     #[test]
@@ -1520,7 +1576,7 @@ mod tests {
             pattern: None,
         }];
         let (routing, index) = compile(&[], &removes, &tag_sets, "p", false, false).unwrap();
-        match routing.route(&matched(&index, &[("grp", 1)])) {
+        match routing.route(&matched(&index, &[("grp", 1)]), &[]) {
             Disposition::Removed(target) => assert_eq!(target.selector, "grp::c"),
             other => panic!("expected Removed, got {other:?}"),
         }
@@ -1530,7 +1586,7 @@ mod tests {
             pattern: None,
         }];
         let (routing, index) = compile(&[], &removes, &tag_sets, "p", false, false).unwrap();
-        match routing.route(&matched(&index, &[("grp", 0)])) {
+        match routing.route(&matched(&index, &[("grp", 0)]), &[]) {
             Disposition::Removed(target) => assert_eq!(target.selector, "grp"),
             other => panic!("expected Removed, got {other:?}"),
         }
@@ -1541,11 +1597,11 @@ mod tests {
         // No sample flags: every read passes through to --out.
         let (routing, index) = compile(&[], &[], &HashMap::new(), "p", false, false).unwrap();
         assert_eq!(
-            routing.route(&matched(&index, &[])),
+            routing.route(&matched(&index, &[]), &[]),
             Disposition::PassThrough
         );
         assert_eq!(
-            routing.route(&matched(&index, &[("grp", 0)])),
+            routing.route(&matched(&index, &[("grp", 0)]), &[]),
             Disposition::PassThrough
         );
         assert!(routing.targets().is_empty());
@@ -1729,7 +1785,7 @@ mod tests {
         let tag_sets = sets(&[("grp", tagset(&[("cbt01", "AAAA"), ("cbt02", "CCCC")]))]);
         let (routing, index) = compile(&samples, &[], &tag_sets, "p", true, false).unwrap();
         assert_eq!(
-            assigned(routing.route(&matched(&index, &[("grp", 0)]))),
+            assigned(routing.route(&matched(&index, &[("grp", 0)]), &[])),
             Some(&Target {
                 sample: "dna01".to_string(),
                 sub_sample: None
@@ -1761,7 +1817,7 @@ mod tests {
             pattern: Some(pattern.clone()),
         }];
         let (routing, index) = compile(&[], &removes, &tag_sets, "p", false, false).unwrap();
-        match routing.route(&matched(&index, &[("grp", 0)])) {
+        match routing.route(&matched(&index, &[("grp", 0)]), &[]) {
             Disposition::Removed(target) => assert_eq!(target.pattern, Some(pattern)),
             other => panic!("expected Removed, got {other:?}"),
         }
@@ -2031,7 +2087,7 @@ mod tests {
             vec![Some("s1".to_string()), Some("s2".to_string())],
         ];
         routing.set_columns(values).unwrap();
-        let Disposition::Assigned(route) = routing.route(&matched(&index, &[("a", 1)])) else {
+        let Disposition::Assigned(route) = routing.route(&matched(&index, &[("a", 1)]), &[]) else {
             panic!("not assigned");
         };
         assert_eq!((route.column(0), route.column(1)), (None, Some("s2")));
@@ -2096,7 +2152,7 @@ mod tests {
             ("b", tagset(&[("b1", "GGGG"), ("b2", "TTTT")])),
         ]);
         let (routing, index) = compile(&samples, &[], &tag_sets, "p", true, false).unwrap();
-        let route = |pairs: &[(&str, usize)]| match routing.route(&matched(&index, pairs)) {
+        let route = |pairs: &[(&str, usize)]| match routing.route(&matched(&index, pairs), &[]) {
             Disposition::Assigned(route) => Some((
                 route.target().sample.clone(),
                 routing
