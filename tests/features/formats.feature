@@ -1261,6 +1261,52 @@ Feature: Input and output format handling
       | bam    |
       | cram   |
 
+  Scenario Outline: A CRAM whose reads are all empty reads back
+    Given a file "empty.fq" containing:
+      """
+      @e1
+
+      +
+
+      @e2
+
+      +
+      """
+    When I run `unmux empty.fq --pool p --out empty.cram`
+    Then the exit code is 0
+    When I run `unmux empty.cram --threads <threads> --out back.fq`
+    Then the exit code is 0
+    And the file "back.fq" contains "@e1 RG:Z:p"
+    And the file "back.fq" contains "@e2 RG:Z:p"
+    When I run `unmux empty.cram --pool q --threads <threads> --out back.sam`
+    Then the exit code is 0
+    And the records of "back.sam" are:
+      """
+      e1	4	*	0	0	*	*	0	0	*	*	RG:Z:q
+      e2	4	*	0	0	*	*	0	0	*	*	RG:Z:q
+      """
+
+    Examples:
+      | threads |
+      | 1       |
+      | 4       |
+
+  Scenario Outline: An htslib CRAM <version> whose reads are all empty reads back
+    Given the test file "empty.htslib-<version>.cram"
+    # samtools 1.25 wrote this from empty.sam, with no base data series and no quality block.
+    When I run `unmux empty.htslib-<version>.cram --pool p --out back.sam`
+    Then the exit code is 0
+    And the records of "back.sam" are:
+      """
+      e1	4	*	0	0	*	*	0	0	*	*	RG:Z:p
+      e2	4	*	0	0	*	*	0	0	*	*	RG:Z:p
+      """
+
+    Examples:
+      | version |
+      | 3.0     |
+      | 3.1     |
+
   Scenario: FASTQ converts to CRAM by extension
     Given a file "reads.fq" containing:
       """

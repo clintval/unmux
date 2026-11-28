@@ -1058,6 +1058,47 @@ mod tests {
         );
     }
 
+    /// Assert that the CRAM at `path` decodes to the records `e1` and `e2`, both without bases.
+    fn assert_decodes_without_bases(path: &Path) {
+        let (records, _) = decode_file(path, None);
+        let names: Vec<String> = records
+            .iter()
+            .map(|record| record.name().unwrap().to_string())
+            .collect();
+        assert_eq!(names, ["e1", "e2"], "{path:?}");
+        assert!(records
+            .iter()
+            .all(|record| record.sequence().is_empty() && record.quality_scores().is_empty()));
+    }
+
+    #[test]
+    fn test_records_without_bases_decode_from_a_noodles_cram() {
+        use noodles::sam::alignment::io::Write as _;
+        use noodles::sam::alignment::record::Flags;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.cram");
+        let header = sam::Header::default();
+        let mut writer = cram::io::Writer::new(File::create(&path).unwrap());
+        writer.write_header(&header).unwrap();
+        for name in ["e1", "e2"] {
+            let record = RecordBuf::builder()
+                .set_name(name)
+                .set_flags(Flags::UNMAPPED)
+                .build();
+            writer.write_alignment_record(&header, &record).unwrap();
+        }
+        writer.try_finish(&header).unwrap();
+        assert_decodes_without_bases(&path);
+    }
+
+    #[test]
+    fn test_records_without_bases_decode_from_htslib_crams() {
+        for name in ["empty.htslib-3.0.cram", "empty.htslib-3.1.cram"] {
+            assert_decodes_without_bases(&test_data(name));
+        }
+    }
+
     #[test]
     fn test_the_reference_flag_is_read_from_the_compression_header() {
         for (name, external) in [
