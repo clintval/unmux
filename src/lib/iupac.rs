@@ -25,7 +25,8 @@ use crate::grammar::{Anchor, Dist, MatchMode};
 const TAG_DEGEN_WARN: u64 = 4096;
 /// Reject a single tag that expands beyond this: it is not a barcode.
 const TAG_DEGEN_CAP: u64 = 1 << 20;
-/// Warn / reject on a group's total expanded size (the sum over its tags).
+/// Warn / reject on the sequences a group's ambiguity codes add past one per
+/// tag, so a keeplist of plain tags is never limited by its size.
 const GROUP_DEGEN_WARN: u64 = 100_000;
 const GROUP_DEGEN_CAP: u64 = 10_000_000;
 
@@ -136,10 +137,10 @@ pub struct Search {
 pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
 
-    let mut group_total: u64 = 0;
+    let mut added: u64 = 0;
     for seq in seqs {
         let d = degeneracy(seq);
-        group_total = group_total.saturating_add(d);
+        added = added.saturating_add(d - 1);
         let shown = String::from_utf8_lossy(seq);
         // An all-`N` tag matches any sequence of its length: it is a
         // fixed-length positional span, not a barcode. Reject it (regardless of
@@ -162,12 +163,16 @@ pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<V
             ));
         }
     }
-    if group_total > GROUP_DEGEN_CAP {
-        bail!("group `{name}`: tags expand to {group_total} sequences total, over the {GROUP_DEGEN_CAP} cap");
+    let tags = match seqs.len() {
+        1 => "1 tag".to_string(),
+        count => format!("{count} tags"),
+    };
+    if added > GROUP_DEGEN_CAP {
+        bail!("group `{name}`: ambiguity codes add {added} sequences to its {tags}, over the {GROUP_DEGEN_CAP} cap");
     }
-    if group_total > GROUP_DEGEN_WARN {
+    if added > GROUP_DEGEN_WARN {
         warnings.push(format!(
-            "group `{name}`: tags expand to {group_total} sequences total (consider tightening the degenerate positions)"
+            "group `{name}`: ambiguity codes add {added} sequences to its {tags} (consider tightening the degenerate positions)"
         ));
     }
 
