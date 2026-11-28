@@ -147,6 +147,24 @@ async fn given_repeated_records(world: &mut SassWorld, name: String, copies: usi
 
 #[given(regex = r#"^a tag file "([^"]+)" of (\d+) distinct random (\d+) bp tags$"#)]
 async fn given_random_tags(world: &mut SassWorld, name: String, count: usize, len: usize) {
+    write_random_tags(world, &name, count, len, "");
+}
+
+#[given(
+    regex = r#"^a tag file "([^"]+)" of (\d+) distinct random (\d+) bp tags after "([ACGT]+)"$"#
+)]
+async fn given_prefixed_random_tags(
+    world: &mut SassWorld,
+    name: String,
+    count: usize,
+    len: usize,
+    prefix: String,
+) {
+    write_random_tags(world, &name, count, len, &prefix);
+}
+
+/// Write a tag file of `count` distinct tags, each `prefix` and then `len` random bases from a fixed seed.
+fn write_random_tags(world: &mut SassWorld, name: &str, count: usize, len: usize, prefix: &str) {
     assert!(len <= 32, "one draw holds at most 32 bases");
     let mut state: u64 = 0x5eed_ce11;
     let mut seen = HashSet::with_capacity(count);
@@ -157,14 +175,13 @@ async fn given_random_tags(world: &mut SassWorld, name: String, count: usize, le
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         z ^= z >> 31;
-        let tag: String = (0..len)
-            .map(|at| char::from(b"ACGT"[(z >> (2 * at) & 3) as usize]))
-            .collect();
+        let random = (0..len).map(|at| char::from(b"ACGT"[(z >> (2 * at) & 3) as usize]));
+        let tag: String = prefix.chars().chain(random).collect();
         if seen.insert(tag.clone()) {
             content.push_str(&format!("c{}\t{tag}\n", seen.len() - 1));
         }
     }
-    fs::write(world.work_dir().join(&name), content).expect("write tag file");
+    fs::write(world.work_dir().join(name), content).expect("write tag file");
 }
 
 #[given(regex = r#"^the test file "([^"]+)"$"#)]

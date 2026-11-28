@@ -294,3 +294,12 @@ Feature: Tags that one read can match together are refused or warned about
     And the exit code is 0
     And stderr contains "tags `TTCTGAGTTGCAGTGA` and `TTCGGAGTTCCAGTGA` can both match one read within dist=1 (the bases `TTCGGAGTTGCAGTGA` match both)"
     And stderr contains "at least 990 more pairs (counting stopped at 1000) of tags can both match one read within dist=1"
+
+  Scenario: a keeplist whose tags share a constant prefix is checked within a minute
+    # Each tag is 16 A and then 16 random bases, so the tags differ only in their last half.
+    Given a tag file "cells.tsv" of 30000 distinct random 16 bp tags after "AAAAAAAAAAAAAAAA"
+    When I run `unmux reads.fq --group cb=cells.tsv --group cb::dist=0:1,mode=nearest --extract cell=@cb --tag CB=cell --out out.sam` allowing 60 seconds
+    Then the run finished in the time allowed
+    And the exit code is 0
+    And stderr contains "tags `AAAAAAAAAAAAAAAAGGCAATAACGTCCAGC` and `AAAAAAAAAAAAAAAAGGCATAACGTTCCAGC` can both match one read within dist=0:1 (the bases `AAAAAAAAAAAAAAAAGGCATAACGTCCAGC` match both)"
+    And stderr contains "335 more pairs of tags can both match one read within dist=0:1"
