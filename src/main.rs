@@ -931,3 +931,245 @@ fn run_demux_cmd(cmd: DemuxCmd) -> Result<()> {
         ),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeSet, HashSet};
+
+    use super::*;
+
+    /// An example row of the help, with the option whose help holds it and its arguments.
+    struct Example {
+        help: String,
+        row: String,
+        args: Vec<String>,
+    }
+
+    /// The arguments of a parsed invocation, as `run_demux_cmd` resolves them.
+    fn demux_args(cmd: DemuxCmd) -> DemuxArgs {
+        let inputs = if !cmd.inputs_positional.is_empty() {
+            cmd.inputs_positional
+                .iter()
+                .enumerate()
+                .map(|(i, p)| format!("{i}={}", p.display()))
+                .collect()
+        } else if !cmd.inputs.is_empty() {
+            cmd.inputs
+        } else {
+            vec!["0=-".to_string()]
+        };
+        DemuxArgs {
+            pool: cmd.pool,
+            inputs,
+            groups: cmd.groups,
+            extracts: cmd.extracts,
+            templates: cmd.templates,
+            tags: cmd.tags,
+            rg_tags: cmd.rg_tags,
+            samples: cmd.samples,
+            sample_sheet: cmd.sample_sheet,
+            sample_sheet_ignore: cmd.sample_sheet_ignore,
+            sample_from_group: cmd.sample_from_group,
+            require_samples_explain_all_tags: cmd.require_samples_explain_all_tags,
+            remove: cmd.remove,
+            out: cmd.out,
+            unassigned: cmd.unassigned,
+            metrics_per_sample: cmd.metrics_per_sample,
+            metrics_summary: cmd.metrics_summary,
+            metrics_unassigned: cmd.metrics_unassigned,
+            qc_tag: cmd.qc_tag,
+            per_record: cmd.per_record,
+            compression: cmd.compression,
+            threads: cmd.threads as usize,
+            reference: cmd.reference,
+            skip_reference_check: cmd.skip_reference_check,
+            command_line: None,
+        }
+    }
+
+    /// Every example row of the long help as users see it, for the command and each option.
+    fn examples() -> Vec<Example> {
+        let cmd = decorate_help(Cli::command(), false);
+        let about = cmd.get_long_about().map(ToString::to_string);
+        let mut helps = vec![("unmux".to_string(), None, about.unwrap_or_default())];
+        for arg in cmd.get_arguments() {
+            let Some(help) = arg.get_long_help().or(arg.get_help()) else {
+                continue;
+            };
+            let name = match (arg.get_long(), arg.get_value_names()) {
+                (Some(long), _) => format!("--{long}"),
+                (None, Some([value, ..])) => value.to_string(),
+                (None, _) => arg.get_id().to_string(),
+            };
+            helps.push((name, arg.get_long(), help.to_string()));
+        }
+        let is_command = |row: &str| row == "unmux" || row.starts_with("unmux ");
+        let mut examples = Vec::new();
+        for (help, long, text) in helps {
+            let rows: Vec<&str> = text
+                .lines()
+                .filter(|line| line.starts_with("  ") && !line[2..].starts_with(' '))
+                .map(|line| {
+                    split_two_column(line)
+                        .map_or(line, |(left, _, _)| left)
+                        .trim()
+                })
+                .collect();
+            let has_flag_rows = rows
+                .iter()
+                .any(|row| row.starts_with("--") || is_command(row));
+            for row in rows {
+                let args = if is_command(row) {
+                    let mut words = row.split_whitespace().skip(1);
+                    let mut args = Vec::new();
+                    while let Some(word) = words.next() {
+                        match word {
+                            "<" | ">" => {
+                                words.next();
+                            }
+                            _ => args.push(word.to_string()),
+                        }
+                    }
+                    args
+                } else if row.starts_with("--") {
+                    row.split_whitespace().map(str::to_string).collect()
+                } else if let (false, Some(long)) = (has_flag_rows, long) {
+                    vec![format!("--{long}"), row.to_string()]
+                } else {
+                    continue;
+                };
+                examples.push(Example {
+                    help: help.clone(),
+                    row: row.to_string(),
+                    args,
+                });
+            }
+        }
+        examples
+    }
+
+    /// The name a `--group` or `--tag` value binds, and whether the value sets its attributes.
+    fn binding(value: &str) -> (&str, bool) {
+        let end = value
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(value.len());
+        (&value[..end], value[end..].starts_with("::"))
+    }
+
+    /// The arguments an example presumes but leaves out, such as the binding its attributes set.
+    fn presumed(args: &[String]) -> Vec<String> {
+        let values = |flag: &'static str| {
+            args.windows(2)
+                .filter(move |pair| pair[0] == flag)
+                .map(|pair| pair[1].as_str())
+        };
+        let has = |flag: &str| args.iter().any(|arg| arg == flag);
+        let mut context = Vec::new();
+        for (flag, source) in [("--group", "tags.tsv"), ("--tag", "s")] {
+            let names = |attrs: bool| -> BTreeSet<&str> {
+                values(flag)
+                    .map(binding)
+                    .filter(|&(_, sets)| sets == attrs)
+                    .map(|(name, _)| name)
+                    .collect()
+            };
+            for name in names(true).difference(&names(false)) {
+                context.extend([flag.to_string(), format!("{name}={source}")]);
+            }
+        }
+        let anchored: BTreeSet<&str> = values("--group")
+            .filter(|value| value.contains("anchor="))
+            .map(|value| binding(value).0)
+            .collect();
+        for name in anchored {
+            let windowed =
+                values("--group").any(|value| binding(value).0 == name && value.contains("loc="));
+            if !windowed {
+                context.extend(["--group".to_string(), format!("{name}::loc=0:0:8")]);
+            }
+        }
+        let per_sample =
+            values("--out").any(|value| value.contains("%sample") || value.contains("%sub_sample"));
+        let samples = ["--sample", "--sample-sheet", "--sample-from-group"];
+        if per_sample && !samples.iter().any(|flag| has(flag)) {
+            context.extend(["--sample-from-group".to_string(), "samples".to_string()]);
+        }
+        if has("--sample-sheet-ignore") && !has("--sample-sheet") {
+            context.extend(["--sample-sheet".to_string(), "samples.tsv".to_string()]);
+        }
+        context
+    }
+
+    /// The kind and name of the declaration an error says is missing.
+    fn undefined(message: &str) -> Option<(&str, &str)> {
+        ["group", "extract stream"].into_iter().find_map(|kind| {
+            let marker = format!("references undefined {kind} `");
+            let at = message.find(&marker)? + marker.len();
+            let name = message[at..].split('`').next()?;
+            Some((kind, name))
+        })
+    }
+
+    /// Parse an example with the context it presumes, declaring each name it references.
+    fn accept(args: &[String]) -> std::result::Result<(), String> {
+        let mut context = presumed(args);
+        for _ in 0..16 {
+            let argv = std::iter::once("unmux".to_string())
+                .chain(args.iter().cloned())
+                .chain(context.iter().cloned());
+            let cli = Cli::try_parse_from(argv).map_err(|error| {
+                let rendered = error.to_string();
+                rendered.lines().next().unwrap_or_default().to_string()
+            })?;
+            let error = match unmux::parse_demux(&demux_args(cli.demux)) {
+                Ok(_) => return Ok(()),
+                Err(error) => format!("{error:#}"),
+            };
+            match undefined(&error) {
+                Some(("group", name)) => {
+                    context.extend(["--group".to_string(), format!("{name}=tags.tsv")]);
+                }
+                Some((_, name)) => {
+                    context.extend(["--extract".to_string(), format!("{name}=0:0:1")]);
+                }
+                None => return Err(error),
+            }
+        }
+        Err("it references more names than the check declares".to_string())
+    }
+
+    #[test]
+    fn test_every_help_example_parses() {
+        let examples = examples();
+        let with_examples: HashSet<&str> = examples.iter().map(|ex| ex.help.as_str()).collect();
+        let expected = [
+            "unmux",
+            "--group",
+            "--extract",
+            "--template",
+            "--tag",
+            "--sample",
+            "--out",
+        ];
+        for help in expected {
+            assert!(
+                with_examples.contains(help),
+                "found no examples in the help of {help}"
+            );
+        }
+        let refused: Vec<String> = examples
+            .iter()
+            .filter_map(|ex| {
+                let error = accept(&ex.args).err()?;
+                Some(format!("  {}: `{}`: {error}", ex.help, ex.row))
+            })
+            .collect();
+        assert!(
+            refused.is_empty(),
+            "{} of {} help examples are refused:\n{}",
+            refused.len(),
+            examples.len(),
+            refused.join("\n")
+        );
+    }
+}
