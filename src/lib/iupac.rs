@@ -25,7 +25,8 @@ use crate::grammar::{Anchor, Dist, MatchMode};
 const TAG_DEGEN_WARN: u64 = 4096;
 /// Reject a single tag that expands beyond this: it is not a barcode.
 const TAG_DEGEN_CAP: u64 = 1 << 20;
-/// Warn / reject on a group's total expanded size (the sum over its tags).
+/// Warn / reject on the sequences a group's ambiguity codes add past one per
+/// tag, so a keeplist of plain tags is never limited by its size.
 const GROUP_DEGEN_WARN: u64 = 100_000;
 const GROUP_DEGEN_CAP: u64 = 10_000_000;
 
@@ -135,10 +136,10 @@ pub struct Search {
 pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
 
-    let mut group_total: u64 = 0;
+    let mut added: u64 = 0;
     for seq in seqs {
         let d = degeneracy(seq);
-        group_total = group_total.saturating_add(d);
+        added = added.saturating_add(d - 1);
         let shown = String::from_utf8_lossy(seq);
         // An all-`N` tag matches any sequence of its length: it is a
         // fixed-length positional span, not a barcode. Reject it (regardless of
@@ -161,12 +162,16 @@ pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<V
             ));
         }
     }
-    if group_total > GROUP_DEGEN_CAP {
-        bail!("group `{name}`: tags expand to {group_total} sequences total, over the {GROUP_DEGEN_CAP} cap");
+    let tags = match seqs.len() {
+        1 => "1 tag".to_string(),
+        count => format!("{count} tags"),
+    };
+    if added > GROUP_DEGEN_CAP {
+        bail!("group `{name}`: ambiguity codes add {added} sequences to its {tags}, over the {GROUP_DEGEN_CAP} cap");
     }
-    if group_total > GROUP_DEGEN_WARN {
+    if added > GROUP_DEGEN_WARN {
         warnings.push(format!(
-            "group `{name}`: tags expand to {group_total} sequences total (consider tightening the degenerate positions)"
+            "group `{name}`: ambiguity codes add {added} sequences to its {tags} (consider tightening the degenerate positions)"
         ));
     }
 
@@ -3323,31 +3328,73 @@ mod tests {
 
     #[test]
     fn test_group_total_degeneracy_warns_under_cap() {
-        // Two tags of 4^8 = 65536 sum to 131072: each is under the per-tag cap, but
-        // the group total clears the group warn threshold (100_000) while staying
-        // under the group cap. They differ only at the last position, so at dist=0
-        // they do not collide.
+        // Two tags of 4^8 = 65536 add 131070 sequences past one per tag: each is
+        // under the per-tag cap, but together they clear the group warn threshold
+        // (100_000) while staying under the group cap. They differ only at the last
+        // position, so at dist=0 they do not collide.
         let w = validate_group(
             "g",
             &seqs(&["NNNNNNNNA", "NNNNNNNNC"]),
             &search(dist(0), MatchMode::All),
         )
         .unwrap();
-        assert!(
-            w.iter().any(|m| m.contains("sequences total")),
-            "a group-total warning is present: {w:?}"
-        );
+        let added = "group `g`: ambiguity codes add 131070 sequences to its 2 tags (consider tightening the degenerate positions)";
+        assert_eq!(w.last().map(String::as_str), Some(added), "{w:?}");
     }
 
     #[test]
     fn test_group_total_hard_cap_errors() {
         // Ten tags of 4^10 = 1_048_576 each (exactly the per-tag cap, so none trips
-        // it individually) sum to 10_485_760, over the 10_000_000 group cap.
+        // it individually) add 10_485_750 past one per tag, over the 10_000_000 cap.
         let big = vec![b"NNNNNNNNNNA".to_vec(); 10];
         let err = validate_group("g", &big, &search(dist(0), MatchMode::All))
             .unwrap_err()
             .to_string();
-        assert!(err.contains("sequences total"), "{err}");
-        assert!(err.contains("cap"), "{err}");
+        let over = "group `g`: ambiguity codes add 10485750 sequences to its 10 tags, over the 10000000 cap";
+        assert_eq!(err, over);
+    }
+
+    #[test]
+    fn test_plain_tags_past_the_group_warn_threshold_draw_no_degeneracy_warning() {
+        let mut rng = Rng(0xce11);
+        let (mut seen, mut tags) = (std::collections::HashSet::new(), Vec::new());
+        while tags.len() <= GROUP_DEGEN_WARN as usize {
+            let tag = rng.sample(16, b"ACGT");
+            if seen.insert(tag.clone()) {
+                tags.push(tag);
+            }
+        }
+        let w = validate_group("g", &tags, &search(dist(0), MatchMode::Nearest)).unwrap();
+        assert_eq!(w, Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_group_cap_counts_only_the_sequences_ambiguity_codes_add() {
+        // These sixteen tags expand to 10_000_016 sequences, 10_000_000 more than
+        // one per tag: exactly the cap.
+        let blocks = [
+            "NNNNNNNNNR",
+            "NNNNNNNR",
+            "NNNNNN",
+            "NNNNN",
+            "NNNNR",
+            "NNNR",
+            "NN",
+        ];
+        let tags: Vec<Vec<u8>> = std::iter::repeat_n("NNNNNNNNNN", 9)
+            .chain(blocks)
+            .enumerate()
+            .map(|(i, block)| {
+                let prefix = (0..3).map(|at| b"ACGT"[i >> (2 * at) & 3]);
+                let mut tag: Vec<u8> = prefix.chain(block.bytes()).collect();
+                tag.resize(16, b'A');
+                tag
+            })
+            .collect();
+        let w = validate_group("g", &tags, &search(dist(0), MatchMode::All)).unwrap();
+        let added = "group `g`: ambiguity codes add 10000000 sequences to its 16 tags (consider tightening the degenerate positions)";
+        assert_eq!(w.last().map(String::as_str), Some(added), "{w:?}");
+        let per_tag = w.iter().filter(|w| w.contains("highly degenerate"));
+        assert_eq!(per_tag.count(), 11, "{w:?}");
     }
 }
