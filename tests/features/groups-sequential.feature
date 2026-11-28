@@ -216,7 +216,7 @@ Feature: Tag groups and sequential matching across multiple groups
     # (1 match). minFindsPerGroup=2 fails the group for "one", so its raw segment lands in un.fq while
     # "two" routes to S. Without the constraint (default min 0) a single match suffices and "one"
     # would route to S too.
-    When I run `unmux reads.fq --group g={A=AAAAAA,B=CCCCCC,C=GGGGGG} --group g::minFindsPerGroup=2 --extract body=0:0:end --template body --sample S=g --out %sample.fq --unassigned un.fq`
+    When I run `unmux reads.fq --group g={A=AAAAAA,B=CCCCCC,C=GGGGGG} --group g::minFindsPerGroup=2,mode=all --extract body=0:0:end --template body --sample S=g --out %sample.fq --unassigned un.fq`
     Then the exit code is 0
     And the file "S.fq" contains "AAAAAACCCCCCTTTTTTTT"
     And the file "un.fq" contains "AAAAAATTTTTTTTTTTTTT"
@@ -233,7 +233,7 @@ Feature: Tag groups and sequential matching across multiple groups
     # The read carries two group matches (AAAAAA and CCCCCC); maxFindsPerGroup=1 rejects a group with
     # more than one match, so the group fails and the raw read lands in un.fq. Removing the cap lets
     # both matches count and the read routes to S. (minFindsPerGroup is exercised separately above.)
-    When I run `unmux reads.fq --group g={A=AAAAAA,B=CCCCCC} --group g::maxFindsPerGroup=1 --extract body=0:0:end --template body --sample S=g --out %sample.fq --unassigned un.fq`
+    When I run `unmux reads.fq --group g={A=AAAAAA,B=CCCCCC} --group g::maxFindsPerGroup=1,mode=all --extract body=0:0:end --template body --sample S=g --out %sample.fq --unassigned un.fq`
     Then the exit code is 0
     And the file "un.fq" contains "AAAAAACCCCCCTTTTTTTT"
     And the file "S.fq" does not contain "AAAAAACCCCCCTTTTTTTT"
@@ -306,7 +306,7 @@ Feature: Tag groups and sequential matching across multiple groups
     # at one match, so this read trips the PER-TAG bound and is unassigned; the QC slug names the
     # max_finds_per_tag constraint (not max_finds_per_group), which is what distinguishes the per-tag bound
     # from the per-group total exercised elsewhere in this file.
-    When I run `unmux reads.fq --group g={t=ACGTACGT} --group g::dist=0,maxFindsPerTag=1 --sample S=g::t --out %sample.fq --unassigned un.fq --qc-tag`
+    When I run `unmux reads.fq --group g={t=ACGTACGT} --group g::dist=0,maxFindsPerTag=1,mode=all --sample S=g::t --out %sample.fq --unassigned un.fq --qc-tag`
     Then the exit code is 0
     And the file "un.fq" contains "max_finds_per_tag"
     And the file "un.fq" contains ""found":2"
@@ -325,7 +325,7 @@ Feature: Tag groups and sequential matching across multiple groups
     # the lowest-cost match and discard the rest. The QC slug records found=3 against the limit of 1, so
     # the read is unassigned. (Selecting a single best match across candidates is a mode=nearest behavior,
     # covered in matching.feature, not something maxFindsPerGroup does.)
-    When I run `unmux reads.fq --group g={a=AAAAAA,b=CCCCCC,c=GGGGGG} --group g::dist=0,maxFindsPerGroup=1 --sample S=g --out %sample.fq --unassigned un.fq --qc-tag`
+    When I run `unmux reads.fq --group g={a=AAAAAA,b=CCCCCC,c=GGGGGG} --group g::dist=0,maxFindsPerGroup=1,mode=all --sample S=g --out %sample.fq --unassigned un.fq --qc-tag`
     Then the exit code is 0
     And the file "un.fq" contains "max_finds_per_group"
     And the file "un.fq" contains ""found":3"
@@ -386,7 +386,7 @@ Feature: Tag groups and sequential matching across multiple groups
     # the group total of five exceeds maxFindsPerGroup=1. The per-group cap is enforced on the total, so the
     # read fails on max_finds_per_group while the per-tag bound is never reached - the QC slug naming
     # max_finds_per_group (not max_finds_per_tag) is load-bearing on which cap dominates.
-    When I run `unmux reads.fq --group g={a=AAAA,b=CCCC} --group g::dist=0,maxFindsPerTag=3,maxFindsPerGroup=1 --sample S=g --out %sample.fq --unassigned un.fq --qc-tag`
+    When I run `unmux reads.fq --group g={a=AAAA,b=CCCC} --group g::dist=0,maxFindsPerTag=3,maxFindsPerGroup=1,mode=all --sample S=g --out %sample.fq --unassigned un.fq --qc-tag`
     Then the exit code is 0
     And the file "un.fq" contains "max_finds_per_group"
     And the file "S.fq" does not contain "AAAAGGAAAAGG"

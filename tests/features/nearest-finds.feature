@@ -185,7 +185,7 @@ Feature: Under mode=nearest only the settled match is a find
   Scenario Outline: <bound> under mode=nearest, which no read could meet, is refused before any read
     When I run `unmux r1.fq r2.fq --pool p --group bc={a=AACCGG,b=GAACCC} --group bc::loc=0:4:11,dist=1,mode=nearest,<bound> --sample-from-group bc --out %sample.sam --unassigned un.sam`
     Then the exit code is 1
-    And stderr contains "group `bc`: <bound> can never be met under mode=nearest, which settles on one match per group"
+    And stderr contains "group `bc`: <bound> can never be met under mode=nearest, the default, which settles on one match per group; set mode=all to count every match"
     And a file "a.sam" does not exist
     And a file "un.sam" does not exist
 

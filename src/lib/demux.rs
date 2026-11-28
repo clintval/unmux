@@ -462,21 +462,31 @@ fn refuse_narrow_window(
 
 /// Compile each `--group` into a matcher [`CompiledGroup`] over its loaded tag
 /// set, return them in dependency order (each group after the upstream group
-/// its `next`/`prev` link depends on), and the `name -> canonical index` map
-/// for that final order. The sequential prerequisites are resolved to canonical
-/// indices once the final order (and thus the indices) is known.
+/// its `next`/`prev` link depends on), the `name -> canonical index` map for
+/// that final order, and each group's tag collision warnings in declaration
+/// order. The sequential prerequisites are resolved to canonical indices once
+/// the final order (and thus the indices) is known.
 fn compile_groups(
     plan: &DemuxPlan,
     tag_sets: &HashMap<String, TagSet>,
     resolved: &HashMap<String, crate::ResolvedReadGroup>,
-) -> Result<(Vec<CompiledGroup>, HashMap<String, usize>)> {
+) -> Result<(Vec<CompiledGroup>, HashMap<String, usize>, Collisions)> {
+    use crate::grammar::RemoveSelector;
     let mut compiled = Vec::with_capacity(plan.groups.len());
     let mut name_prereqs = Vec::with_capacity(plan.groups.len());
+    let mut collisions = Vec::new();
+    let removed: HashSet<&str> = plan
+        .remove
+        .iter()
+        .map(|rule| match &rule.selector {
+            RemoveSelector::Group(group) | RemoveSelector::GroupTag { group, .. } => group.as_str(),
+        })
+        .collect();
     for group in &plan.groups {
         let is_read_group = matches!(group.source, GroupSource::ReadGroup(_));
         let attrs = &group.attrs;
         let dist = attrs.dist.unwrap_or_default();
-        let mode = attrs.mode.unwrap_or(MatchMode::All);
+        let mode = attrs.mode.unwrap_or(MatchMode::Nearest);
         let tags = tag_sets[&group.name].seqs();
         // An `@RG` group's tags are routing tokens, not DNA, so they are not validated.
         if !is_read_group {
@@ -488,9 +498,8 @@ fn compile_groups(
                 both_strands: attrs.revcomp.unwrap_or(false),
                 window: widest_window(group, &plan.groups),
             };
-            for warning in crate::iupac::validate_group(&group.name, &tags, &search)? {
-                log::warn!("{warning}");
-            }
+            let warnings = crate::iupac::validate_group(&group.name, &tags, &search)?;
+            collisions.push((group.name.clone(), warnings));
         }
         let mut compiled_group = CompiledGroup {
             name: group.name.clone(),
@@ -515,6 +524,7 @@ fn compile_groups(
             batched_tags: Default::default(),
             read_group: resolved.get(&group.name).map(|r| r.rg_to_idx.clone()),
             index: None,
+            tracks_contenders: mode == MatchMode::Nearest && removed.contains(group.name.as_str()),
         };
         // Precompute the sassy v2 batched search batches (and their covered tag
         // set) for large equal-length tag buckets, or the index of a large set
@@ -545,7 +555,31 @@ fn compile_groups(
     for (group, name_prereq) in ordered.iter_mut().zip(ordered_prereqs) {
         group.prereq = resolve_prereq(name_prereq, &group_index);
     }
-    Ok((ordered, group_index))
+    Ok((ordered, group_index, collisions))
+}
+
+/// Each group's tag collision warnings, by group name in declaration order.
+type Collisions = Vec<(String, Vec<String>)>;
+
+/// Log the tag collision warnings, but not a nearest group's that only whole-group removes read.
+fn log_collisions(
+    collisions: &Collisions,
+    groups: &[CompiledGroup],
+    group_index: &HashMap<String, usize>,
+    plan: &DemuxPlan,
+    routing: Option<&Routing>,
+) {
+    for (name, warnings) in collisions {
+        let index = group_index[name];
+        let quiet = routing.is_some_and(|routing| {
+            groups[index].mode == MatchMode::Nearest && only_removed(index, groups, plan, routing)
+        });
+        if !quiet {
+            for warning in warnings {
+                log::warn!("{warning}");
+            }
+        }
+    }
 }
 
 /// The estimated share of reads with a barcode error past which shifted tags are warned about.
@@ -576,7 +610,7 @@ fn wide_window_warning(
     let best = longest + 2 * dist.indel;
     if share <= WIDE_WINDOW_SHARE
         || (nearest && dist.indel > 0 && width <= best)
-        || (!nearest && only_removed(index, groups, plan, routing))
+        || only_removed(index, groups, plan, routing)
     {
         return None;
     }
@@ -589,12 +623,12 @@ fn wide_window_warning(
     };
     let advice = match (nearest, dist.indel > 0, narrow) {
         (false, false, Some(narrow)) => {
-            format!("use mode=nearest, or {narrow}, losing reads whose barcode an indel upstream shifts")
+            format!("remove mode=all, or {narrow}, losing reads whose barcode an indel upstream shifts")
         }
         (false, true, _) if width > best => format!(
-            "use mode=nearest with {window} narrowed to {best} bp, which measured best with an indel budget"
+            "remove mode=all and narrow {window} to {best} bp, which measured best with an indel budget"
         ),
-        (false, _, _) => "use mode=nearest".to_string(),
+        (false, _, _) => "remove mode=all".to_string(),
         (true, true, _) => {
             format!("narrow {window} to {best} bp, which measured best with an indel budget")
         }
@@ -2008,12 +2042,14 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     let resolved = resolve_read_group_groups(plan, &rg_info)?;
 
     let (tag_sets, tag_columns) = load_tag_sets(plan, &resolved)?;
-    let (groups, group_index) = compile_groups(plan, &tag_sets, &resolved)?;
+    let (groups, group_index, collisions) = compile_groups(plan, &tag_sets, &resolved)?;
     let column_streams = resolve_column_streams(plan, &tag_columns, &group_index);
     let column_tag_qualities = column_tag_qualities(plan);
     let pool = pool_id(plan);
-    let (mut routing, sheet_columns) =
-        build_routing(plan, &tag_sets, &group_index, &pool, &resolved)?;
+    let built = build_routing(plan, &tag_sets, &group_index, &pool, &resolved);
+    let routing = built.as_ref().ok().map(|(routing, _)| routing);
+    log_collisions(&collisions, &groups, &group_index, plan, routing);
+    let (mut routing, sheet_columns) = built?;
     for index in 0..groups.len() {
         if let Some(warning) = wide_window_warning(index, &groups, plan, &routing) {
             log::warn!("{warning}");
@@ -2291,6 +2327,8 @@ enum FragmentMatch {
         /// One slot per group in canonical order; `None` means the group did
         /// not match.
         hits: Vec<Option<GroupHit>>,
+        /// The contenders of each group `mode=nearest` left unsettled, for `--remove`.
+        unsettled: SmallVec<[(usize, Box<[usize]>); 2]>,
     },
 }
 
@@ -2410,13 +2448,14 @@ fn match_fragment(
     // preserving today's `contains_key`/`get`->`None` semantics for routing,
     // anchoring, and prerequisite checks.
     let mut hits: Vec<Option<GroupHit>> = vec![None; engine.groups.len()];
+    let mut unsettled: SmallVec<[(usize, Box<[usize]>); 2]> = SmallVec::new();
     let mut failed: Option<(usize, FindFailure)> = None;
     // `groups` is in dependency order, so an upstream group's hit (and its
     // span) is already recorded when its downstream group is matched (a
     // relative `next` link windows the downstream search; a bare `next`/`prev`
     // link skips the downstream group when the upstream did not match).
     for (idx, group) in engine.groups.iter().enumerate() {
-        if failed.is_some() && !engine.routing.may_remove(&hits, idx) {
+        if failed.is_some() && !engine.routing.may_remove(&hits, &unsettled, idx) {
             break;
         }
         if let Some(rg_to_idx) = &group.read_group {
@@ -2437,6 +2476,9 @@ fn match_fragment(
             Some(streams) => match_joined(engine, group, scratch, streams, &segments, &hits)?,
             None => match_group_for(group, scratch, &base_segments, &hits),
         };
+        if let Some(tags) = verdict.contenders {
+            unsettled.push((idx, tags));
+        }
         // The group did not match; the read is unassigned unless a `--remove` rule matches.
         if let Some(failure) = verdict.failure {
             failed.get_or_insert((idx, failure));
@@ -2463,7 +2505,7 @@ fn match_fragment(
     }
 
     if let Some((group, failure)) = failed {
-        if engine.routing.removal(&hits).is_none() {
+        if engine.routing.removal(&hits, &unsettled).is_none() {
             // The QC slug lists the groups that matched before the failed one.
             hits[group..].fill(None);
             return Ok(FragmentMatch::Unassigned {
@@ -2472,7 +2514,7 @@ fn match_fragment(
             });
         }
     }
-    Ok(FragmentMatch::Routed { hits })
+    Ok(FragmentMatch::Routed { hits, unsettled })
 }
 
 /// The full per-record worker stage: match every group, then
@@ -2553,7 +2595,7 @@ fn encode_writes(engine: &Engine, writes: &mut [PreparedWrite]) -> Result<()> {
 /// reroutes to unassigned).
 fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Result<Prepared> {
     let lengths: SmallVec<[usize; 4]> = fragment.records.iter().map(|r| r.bases.len()).collect();
-    let hits = match fmatch {
+    let (hits, unsettled) = match fmatch {
         FragmentMatch::Unassigned { reason, hits } => {
             let writes = prepare_unassigned(engine, fragment, &reason, &hits)?;
             return Ok(Prepared {
@@ -2563,7 +2605,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                 dropped: PerBaseTags::default(),
             });
         }
-        FragmentMatch::Routed { hits } => hits,
+        FragmentMatch::Routed { hits, unsettled } => (hits, unsettled),
     };
     let segments: SmallVec<[Segment; 4]> = fragment
         .records
@@ -2575,7 +2617,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
         .collect();
 
     let mut dropped = PerBaseTags::default();
-    let (tally, writes) = match engine.routing.route(&hits) {
+    let (tally, writes) = match engine.routing.route(&hits, &unsettled) {
         Disposition::Removed(remove) => (
             Tally::Removed,
             prepare_removed(engine, fragment, remove, &hits)?,
@@ -5299,7 +5341,7 @@ mod tests {
         )]);
 
         let (tag_sets, _) = load_tag_sets(&plan, &resolved).unwrap();
-        let (compiled, _index) = compile_groups(&plan, &tag_sets, &resolved).unwrap();
+        let (compiled, _index, _) = compile_groups(&plan, &tag_sets, &resolved).unwrap();
 
         let norm = compiled.iter().find(|g| g.name == "norm").unwrap();
         assert!(
@@ -5418,7 +5460,7 @@ mod tests {
         let plan = crate::grammar::parse_demux(&args).unwrap();
         let resolved = HashMap::new();
         let (tag_sets, _) = load_tag_sets(&plan, &resolved).unwrap();
-        let (compiled, _index) = compile_groups(&plan, &tag_sets, &resolved).unwrap();
+        let (compiled, _index, _) = compile_groups(&plan, &tag_sets, &resolved).unwrap();
         let outcome =
             |read: &[u8]| crate::matcher::match_group(&compiled[0], &mut Scratch::new(), &[read]);
         let matched_tags = |result: &crate::matcher::GroupOutcome| -> BTreeSet<usize> {
@@ -5436,6 +5478,31 @@ mod tests {
         let tie = outcome(b"TGAGTCCC");
         assert_eq!(matched_tags(&tie), BTreeSet::from([0, 1]));
         assert_eq!(tie.best, None, "a tie is left unmatched with no delta");
+    }
+
+    #[test]
+    fn test_compile_groups_defaults_to_mode_nearest_with_a_delta_of_one() {
+        // Tags one substitution apart, which the collision check refuses only under mode=all.
+        let mut args = base_args();
+        args.inputs = vec!["0=/dev/null".to_string()];
+        args.groups = vec![
+            "g={s1=TGAGC,s2=TGAGA}".to_string(),
+            "g::loc=0:0:5,dist=1".to_string(),
+            "h={s1=TGAGC}".to_string(),
+            "h::loc=0:0:5,dist=1,mode=all".to_string(),
+        ];
+        let plan = crate::grammar::parse_demux(&args).unwrap();
+        let resolved = HashMap::new();
+        let (tag_sets, _) = load_tag_sets(&plan, &resolved).unwrap();
+        let (compiled, _index, _) = compile_groups(&plan, &tag_sets, &resolved).unwrap();
+        let modes: Vec<_> = compiled
+            .iter()
+            .map(|group| (group.name.as_str(), group.mode, group.delta))
+            .collect();
+        assert_eq!(
+            modes,
+            [("g", MatchMode::Nearest, 1), ("h", MatchMode::All, 1)]
+        );
     }
 
     #[test]
@@ -5484,7 +5551,7 @@ mod tests {
             args.inputs = vec![format!("0={}", input.display())];
             args.groups = vec![
                 "grp={dna01=AGTACTC,dna02=TACTCA}".to_string(),
-                format!("grp::loc=0:0:8,dist=1,maxFindsPerGroup=1{place_attr}"),
+                format!("grp::loc=0:0:8,dist=1,maxFindsPerGroup=1,mode=all{place_attr}"),
             ];
             args.sample_from_group = Some("grp".to_string());
             args.out = Some(format!("{}/%sample.fq", dir.path().display()));
@@ -6248,6 +6315,110 @@ mod tests {
             let sum = std::fs::read_to_string(&summary).unwrap();
             let row = sum.lines().nth(1).unwrap();
             assert!(row.starts_with("p\t3\t1\t0\t1\t1\t"), "{groups:?}: {sum}");
+        }
+    }
+
+    /// The reads in `path`, by name; none when it is empty or missing.
+    fn read_names(path: &Path) -> Vec<String> {
+        read_back(path)
+            .into_iter()
+            .map(|record| String::from_utf8(record.name).unwrap())
+            .collect()
+    }
+
+    /// In [4,11), `win` holds tag a exactly with b one substitution away, and `tie` is one from both.
+    const NEAREST_TIES: &[u8] = b"@win\nTTTTGAACCGGTTTTT\n+\nIIIIIIIIIIIIIIII\n\
+        @tie\nTTTTGAACCGTTTTTT\n+\nIIIIIIIIIIIIIIII\n\
+        @none\nTTTTTTTTTTTTTTTT\n+\nIIIIIIIIIIIIIIII\n";
+
+    #[test]
+    fn test_remove_reads_the_contenders_of_a_tie_but_not_a_tag_beaten_outright() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = write_file(dir.path(), "in.fq", NEAREST_TIES);
+        for (rule, removed, in_a) in [
+            ("bc", vec!["win", "tie"], vec![]),
+            ("bc::a", vec!["win", "tie"], vec![]),
+            ("bc::b", vec!["tie"], vec!["win"]),
+        ] {
+            let out = dir.path().join(rule.replace("::", "-"));
+            std::fs::create_dir_all(&out).unwrap();
+            let mut args = base_args();
+            args.inputs = vec![format!("0={}", input.display())];
+            args.groups = vec![
+                "bc={a=AACCGG,b=GAACCC}".to_string(),
+                "bc::loc=0:4:11,dist=1".to_string(),
+            ];
+            args.sample_from_group = Some("bc".to_string());
+            args.out = Some(format!("{}/%sample.fq", out.display()));
+            args.remove = vec![format!("{rule}={}/removed.fq", out.display())];
+            args.unassigned = Some(format!("{}/un.fq", out.display()));
+            run_demux(args).unwrap();
+            assert_eq!(read_names(&out.join("removed.fq")), removed, "{rule}");
+            assert_eq!(read_names(&out.join("a.fq")), in_a, "{rule}");
+            assert_eq!(read_names(&out.join("un.fq")), ["none"], "{rule}");
+        }
+    }
+
+    #[test]
+    fn test_remove_takes_a_nearest_tie_that_a_find_bound_fails_and_matches_later_groups() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = write_file(dir.path(), "in.fq", NEAREST_TIES);
+        let removed = dir.path().join("removed.bam");
+        let unassigned = dir.path().join("un.fq");
+        let mut args = base_args();
+        args.inputs = vec![format!("0={}", input.display())];
+        args.groups = vec![
+            "bc={a=AACCGG,b=GAACCC}".to_string(),
+            "bc::loc=0:4:11,dist=1,findOne".to_string(),
+            "lk={l=TTTTT}".to_string(),
+            "lk::loc=0:11:16,minFindsPerGroup=1".to_string(),
+        ];
+        args.sample_from_group = Some("bc".to_string());
+        args.out = Some(dir.path().join("%sample.fq").display().to_string());
+        args.remove = vec![format!("bc::b={}", removed.display())];
+        args.unassigned = Some(unassigned.display().to_string());
+        args.qc_tag = Some("ZS".to_string());
+        run_demux(args).unwrap();
+        assert_eq!(read_names(&removed), ["tie"]);
+        assert_eq!(read_names(&unassigned), ["none"]);
+        assert_eq!(
+            string_tag(&first_bam_record(&removed), *b"ZS").as_deref(),
+            Some(
+                r#"{"v":1,"outcome":"removed","rule":"bc::b","group":"bc","tag":"GAACCC","groups":[{"g":"lk","tag":"TTTTT","loc":"0:11:16","obs":"TTTTT","sub":0,"ind":0}]}"#
+            )
+        );
+    }
+
+    #[test]
+    fn test_remove_reads_every_tag_within_delta_of_the_best() {
+        // AAAA holds tag a exactly, tag b with one substitution, and tag d with two.
+        let dir = tempfile::tempdir().unwrap();
+        let input = write_file(dir.path(), "in.fq", b"@r\nAAAACCCC\n+\nIIIIIIII\n");
+        for (delta, rule, removed) in [
+            (2, "bc::a", true),
+            (2, "bc::b", true),
+            (2, "bc::d", false),
+            (1, "bc::b", false),
+        ] {
+            let out = dir
+                .path()
+                .join(format!("{delta}-{}", rule.replace("::", "-")));
+            std::fs::create_dir_all(&out).unwrap();
+            let mut args = base_args();
+            args.inputs = vec![format!("0={}", input.display())];
+            args.groups = vec![
+                "bc={a=AAAA,b=AAAT,d=AATT}".to_string(),
+                format!("bc::loc=0:0:4,dist=2,delta={delta}"),
+            ];
+            args.out = Some(out.join("out.fq").display().to_string());
+            args.remove = vec![format!("{rule}={}/removed.fq", out.display())];
+            run_demux(args).unwrap();
+            let expected: &[&str] = if removed { &["r"] } else { &[] };
+            assert_eq!(
+                read_names(&out.join("removed.fq")),
+                expected,
+                "delta={delta} {rule}"
+            );
         }
     }
 

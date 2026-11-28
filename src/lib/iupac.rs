@@ -40,8 +40,8 @@ const UNASSIGNED: &str =
     "mode=nearest leaves ambiguous reads unassigned unless delta separates them";
 /// What an explicit `mode=all` does with a read that two tags match.
 const TIE_BREAK: &str = "with mode=all such a read goes to one of the tags by tie-break";
-/// The mode recommended for tags that one read can match only through an indel.
-const NEAREST: &str = "set mode=nearest to leave such reads unassigned (recommended)";
+/// The advice for `mode=all` tags that one read can match only through an indel.
+const NEAREST: &str = "remove mode=all to leave such reads unassigned (recommended)";
 /// The most cells a table of one tag's alignments within another may hold; a
 /// pair that needs a larger one is taken to collide through an indel.
 const TABLE_CELLS: usize = 1 << 20;
@@ -100,7 +100,7 @@ pub struct Search {
     /// The error budget each tag is matched within.
     pub dist: Dist,
     /// How matches within the budget are accepted, or `None` when the group
-    /// leaves it to the default, `mode=all`.
+    /// leaves it to the default, `mode=nearest`.
     pub mode: Option<MatchMode>,
     /// The window edge each tag is pinned to, or `None` to let tags slide.
     pub anchor: Option<Anchor>,
@@ -126,12 +126,12 @@ pub struct Search {
 /// instead.
 /// A collision with zero errors always fails, before any other refusal, and
 /// points at `bothStrands` when only opposite strands match.
-/// One that needs no indel fails under `mode=all`, written or not, which would
-/// assign such reads by tie-break; one that needs an indel fails only when no
-/// mode is written, asking for one. The rest are warnings: the first pairs are
-/// listed and the rest counted up to a limit, past which only collisions that
-/// would fail are looked for, and under `mode=all` a last warning recommends
-/// `mode=nearest`. Truncated matches (`partial5`/`partial3`) are not considered.
+/// One that needs no indel fails under `mode=all`, which would assign such
+/// reads by tie-break. The rest are warnings, under `mode=nearest`, the
+/// default, or `mode=all`: the first pairs are listed and the rest counted up
+/// to a limit, past which only collisions that would fail are looked for, and
+/// under `mode=all` a last warning recommends removing it. Truncated matches
+/// (`partial5`/`partial3`) are not considered.
 /// Pairs of plain tags of one length that fail the first bounds of [`collision`] are not compared.
 pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
@@ -216,7 +216,6 @@ struct Tally<'a> {
     budget: String,
     colliding: usize,
     compared: usize,
-    example: Option<String>,
     warnings: Vec<String>,
     found: Vec<(usize, usize)>,
 }
@@ -246,14 +245,13 @@ impl<'a> Tally<'a> {
             budget: dist_spec(&search.dist),
             colliding: 0,
             compared: 0,
-            example: None,
             warnings,
             found: Vec::new(),
         }
     }
 
     fn nearest(&self) -> bool {
-        self.search.mode == Some(MatchMode::Nearest)
+        self.search.mode != Some(MatchMode::All)
     }
 
     /// The search a pair is compared under: the group's own until [`COUNTED_PAIRS`] pairs collide.
@@ -348,16 +346,11 @@ impl<'a> Tally<'a> {
             if let Some((i, j, found)) = exact {
                 bail!("{}", indistinguishable(name, &seqs[i], &seqs[j], &found));
             }
-            bail!("{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or use mode=nearest, which only warns and lists the colliding pairs");
+            bail!("{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs");
         }
         self.colliding += 1;
         self.compared += usize::from(found.bases.is_some());
-        if self.search.mode.is_none() {
-            let first_compared = found.bases.is_some() && self.compared == 1;
-            if self.example.is_none() || first_compared {
-                self.example = Some(format!("`{a_s}` and `{b_s}` {witness}"));
-            }
-        } else if self.colliding <= LISTED_PAIRS {
+        if self.colliding <= LISTED_PAIRS {
             let consequence = self.consequence();
             self.warnings.push(format!("{overlap}; {consequence}"));
         }
@@ -372,7 +365,7 @@ impl<'a> Tally<'a> {
         }
     }
 
-    /// The warnings once every pair is compared, or the refusal of pairs that need an indel.
+    /// The warnings once every pair is compared.
     fn finish(self) -> Result<Vec<String>> {
         let (nearest, consequence) = (self.nearest(), self.consequence());
         let Tally {
@@ -380,7 +373,6 @@ impl<'a> Tally<'a> {
             budget,
             colliding,
             compared,
-            example,
             mut warnings,
             ..
         } = self;
@@ -391,12 +383,6 @@ impl<'a> Tally<'a> {
             format!("{at_least}{count} {kind}{noun}")
         };
         let verb = if compared == colliding { "can" } else { "may" };
-        if let Some(pair) = example {
-            bail!(
-                "group `{name}`: {} of tags {verb} both match one read within dist={budget} only through an indel, such as {pair}; {NEAREST}, or write mode=all to keep assigning each to one of the tags by tie-break",
-                pairs(colliding, "")
-            );
-        }
         if colliding > LISTED_PAIRS {
             let stopped = match complete {
                 true => String::new(),
@@ -1971,7 +1957,7 @@ mod tests {
         assert_eq!(w.len(), 2, "a pair and a count: {w:?}");
         let tie_break = "with mode=all such a read goes to one of the tags by tie-break";
         assert!(w[0].contains(pair) && w[0].ends_with(tie_break), "{w:?}");
-        let count = "group `g`: 1 pair of tags can match one read only through an indel; set mode=nearest to leave such reads unassigned (recommended)";
+        let count = "group `g`: 1 pair of tags can match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)";
         assert_eq!(w[1], count);
         let w = check(&tags, budget(0, 1), MatchMode::Nearest).unwrap();
         assert_eq!(w.len(), 1, "a pair: {w:?}");
@@ -1979,34 +1965,34 @@ mod tests {
         assert!(w[0].contains(pair) && w[0].contains(unassigned), "{w:?}");
     }
 
-    #[test]
-    fn test_indel_budget_overlap_without_a_mode_asks_for_one() {
-        let err = validate_group("g", &seqs(&["ACGTAC", "ACGTAG"]), &unset(budget(0, 1)))
-            .unwrap_err()
-            .to_string();
-        let pair = "group `g`: 1 pair of tags can both match one read within dist=0:1 only through an indel, such as `ACGTAC` and `ACGTAG` (the bases `ACGTA` match both)";
-        let hint = "set mode=nearest to leave such reads unassigned (recommended), or write mode=all to keep assigning each to one of the tags by tie-break";
-        assert_eq!(err, format!("{pair}; {hint}"));
+    /// The warnings of `tags` under `dist` with no mode written, checked to equal those under `mode=nearest`.
+    fn as_under_nearest(tags: &[Vec<u8>], dist: Dist) -> Vec<String> {
+        let by_default = validate_group("g", tags, &unset(dist)).unwrap();
+        let nearest = validate_group("g", tags, &search(dist, MatchMode::Nearest)).unwrap();
+        assert_eq!(by_default, nearest);
+        by_default
     }
 
     #[test]
-    fn test_without_a_mode_the_refusal_counts_the_pairs_that_need_an_indel() {
-        let tags = spread_barcodes(96, 8, 3);
-        let err = validate_group("g", &tags, &unset(budget(1, 1)))
-            .unwrap_err()
-            .to_string();
-        let count = "group `g`: at least 1000 pairs of tags can both match one read within dist=1:1 only through an indel, such as";
-        assert!(err.starts_with(count), "{err}");
+    fn test_indel_budget_overlap_without_a_mode_is_warned_as_under_mode_nearest() {
+        let w = as_under_nearest(&seqs(&["ACGTAC", "ACGTAG"]), budget(0, 1));
+        let pair = "group `g`: tags `ACGTAC` and `ACGTAG` can both match one read within dist=0:1 (the bases `ACGTA` match both)";
+        assert!(w.len() == 1 && w[0].starts_with(pair), "{w:?}");
     }
 
     #[test]
-    fn test_without_a_mode_substitutions_alone_refuse_a_pair_as_under_mode_all() {
-        let err = validate_group("g", &seqs(&["AAAACCCC", "AAAAGGCC"]), &unset(budget(1, 1)))
-            .unwrap_err()
-            .to_string();
-        let refusal =
-            "(the bases `AAAAGCCC` match both); with mode=all this silently mis-assigns reads";
-        assert!(err.contains(refusal), "{err}");
+    fn test_without_a_mode_pairs_that_need_an_indel_are_warned_as_under_mode_nearest() {
+        let w = as_under_nearest(&spread_barcodes(96, 8, 3), budget(1, 1));
+        let more = "at least 990 more pairs (counting stopped at 1000)";
+        assert!(w.len() == 11 && w[10].contains(more), "{w:?}");
+    }
+
+    #[test]
+    fn test_without_a_mode_substitutions_alone_warn_as_under_mode_nearest() {
+        let w = as_under_nearest(&seqs(&["AAAACCCC", "AAAAGGCC"]), budget(1, 1));
+        let pair =
+            "(the bases `AAAAGCCC` match both); mode=nearest leaves ambiguous reads unassigned";
+        assert!(w.len() == 1 && w[0].contains(pair), "{w:?}");
     }
 
     #[test]
@@ -2048,7 +2034,7 @@ mod tests {
         assert!(w[..10].iter().all(|w| w.ends_with(tie_break)), "{w:?}");
         let more = "group `g`: 5 more pairs of tags can both match one read within dist=0:1;";
         assert!(w[10].starts_with(more), "{w:?}");
-        let count = "group `g`: 15 pairs of tags can match one read only through an indel; set mode=nearest to leave such reads unassigned (recommended)";
+        let count = "group `g`: 15 pairs of tags can match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)";
         assert_eq!(w[11], count);
     }
 
@@ -2217,11 +2203,13 @@ mod tests {
         let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::Nearest)).unwrap();
         let unchecked = "may both match one read within dist=0:8 (too costly to compare exactly under this indel budget)";
         assert!(w.len() == 1 && w[0].contains(unchecked), "{w:?}");
-        let err = validate_group("g", &tags, &unset(budget(0, 8)))
-            .unwrap_err()
-            .to_string();
-        let refusal = "group `g`: 1 pair of tags may both match one read within dist=0:8 only through an indel, such as";
-        assert!(err.starts_with(refusal), "{err}");
+        assert_eq!(as_under_nearest(&tags, budget(0, 8)), w);
+        let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::All)).unwrap();
+        let count = "group `g`: 1 pair of tags may match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)";
+        assert!(
+            w.len() == 2 && w[0].contains(unchecked) && w[1] == count,
+            "{w:?}"
+        );
     }
 
     #[test]
@@ -2331,7 +2319,7 @@ mod tests {
         let long = Rng(0x7a11).sample(16, b"ACGT");
         tags.extend([long.clone(), long[..12].to_vec()]);
         assert!(tags.len() * (tags.len() - 1) / 2 > 1 << 20);
-        let err = validate_group("g", &tags, &unset(dist(1)))
+        let err = validate_group("g", &tags, &search(dist(1), MatchMode::All))
             .unwrap_err()
             .to_string();
         let plain =
@@ -2440,14 +2428,12 @@ mod tests {
     }
 
     #[test]
-    fn test_mode_all_points_at_mode_nearest_to_list_the_pairs() {
+    fn test_mode_all_points_at_removing_it_to_list_the_pairs() {
         let err = check(&["AAAA", "AATT"], dist(1), MatchMode::All)
             .unwrap_err()
             .to_string();
-        assert!(
-            err.contains("or use mode=nearest, which only warns and lists the colliding pairs"),
-            "{err}"
-        );
+        let advice = "or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs";
+        assert!(err.ends_with(advice), "{err}");
     }
 
     #[test]

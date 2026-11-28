@@ -545,7 +545,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-from-group bc --out %sample.bam --unassigned un.bam --qc-tag {METRICS}"
 )]
 #[case::anywhere_on_both_strands_with_indels_apart(
-    "b33e26e12be76b5f7a3fe6420ea9d3cf",
+    "dbcb6b5c9e2776c130b42978cc33b235",
     "{in}/any.fq \
     --group bc={a=AACCGGTT,b=ACGTACGT,c=AGTCAGTC,d=ATATCGCG,e=CAGTTGAC,f=CCAATTGG,g=GGTTAACC,h=TACGCATG,i=TTGGCCAA} \
     --group bc::dist=0:1 --group bc::bothStrands=true --group bc::maxFindsPerTag=1 \
@@ -553,7 +553,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-from-group bc --out %sample.bam --unassigned un.bam --qc-tag {METRICS}"
 )]
 #[case::anywhere_exact_and_unique(
-    "14e0f61dc6b46800628b3fe995adbda7",
+    "b3e1510310bbbee03c3cce8f015e6d4b",
     "{in}/any.fq \
     --group bc={in}/bc.tsv --group bc::findOne --extract r=0:0:end --template r \
     --sample-from-group bc --out %sample.fq --unassigned un.fq {METRICS}"
@@ -674,6 +674,20 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --extract s=@bc --tag BC=s --sample-from-group bc --out all.bam --unassigned un.fq.gz \
     {METRICS}"
 )]
+#[case::anywhere_on_both_strands_with_indels_apart_under_mode_all(
+    "b33e26e12be76b5f7a3fe6420ea9d3cf",
+    "{in}/any.fq \
+    --group bc={a=AACCGGTT,b=ACGTACGT,c=AGTCAGTC,d=ATATCGCG,e=CAGTTGAC,f=CCAATTGG,g=GGTTAACC,h=TACGCATG,i=TTGGCCAA} \
+    --group bc::dist=0:1 --group bc::bothStrands=true --group bc::maxFindsPerTag=1 --group bc::mode=all \
+    --extract s=@bc --extract r=0:0:end --template r --tag CB=s \
+    --sample-from-group bc --out %sample.bam --unassigned un.bam --qc-tag {METRICS}"
+)]
+#[case::anywhere_exact_and_unique_under_mode_all(
+    "14e0f61dc6b46800628b3fe995adbda7",
+    "{in}/any.fq \
+    --group bc={in}/bc.tsv --group bc::findOne --group bc::mode=all --extract r=0:0:end --template r \
+    --sample-from-group bc --out %sample.fq --unassigned un.fq {METRICS}"
+)]
 fn outputs_are_pinned_at_every_thread_count(#[case] expected: &str, #[case] args: &str) {
     let args = args
         .replace("{BC}", BC)
@@ -727,7 +741,7 @@ fn errors_leave_no_output_at_every_thread_count(#[case] expected: &str, #[case] 
         let (dir, output) = unmux(
             &format!(
                 "{args} --group x={{GGGGGGGG}} --group x::loc=0:0:8 --group x::dist=8 \
-                 --group x::minFindsPerGroup={finds} --out out.R%ordinal.fq.gz",
+                 --group x::mode=all --group x::minFindsPerGroup={finds} --out out.R%ordinal.fq.gz",
                 finds = if args.contains("un.bam") { 2 } else { 1 }
             ),
             threads,

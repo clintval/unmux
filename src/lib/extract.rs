@@ -86,6 +86,9 @@ pub struct GroupHit {
 /// its `span`.
 pub type GroupHits = [Option<GroupHit>];
 
+/// The contenders of each group a `--remove` rule reads that `mode=nearest` left unsettled.
+pub type Unsettled = [(usize, Box<[usize]>)];
+
 /// The error-corrected form of a matched `@grp` stream: the canonical tag bases
 /// with the observed qualities length-fitted. Carried alongside the observed
 /// bases so a `--tag`/`--template` can emit the corrected sequence (the

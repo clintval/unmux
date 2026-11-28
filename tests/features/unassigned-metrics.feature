@@ -36,7 +36,7 @@ Feature: unassigned records counted by reason
     # r1 is assigned. r2 matches bc1::s2, which no sample claims. r3 has no bc1 tag and r4 has both,
     # failing minFindsPerGroup and maxFindsPerGroup. r5 has no bc2 tag. r6 has no bc3 tag, which no
     # bound requires, but the template needs its umi stream.
-    When I run `unmux reads.fq --pool lib01 --group bc1={s1=AAAA,s2=CCCC} --group bc1::loc=0:0:8,dist=0,minFindsPerGroup=1,maxFindsPerGroup=1 --group bc2={x=GGGG} --group bc2::loc=0:8:12,dist=0,minFindsPerGroup=1 --group bc3={u=ACAC} --group bc3::loc=0:12:16,dist=0 --extract body=0:0:8 --extract umi=@bc3 --template body+umi --sample dna01=bc1::s1 --out out/%sample.fq --metrics-summary lib01.summary.tsv --metrics-unassigned lib01.unassigned.tsv`
+    When I run `unmux reads.fq --pool lib01 --group bc1={s1=AAAA,s2=CCCC} --group bc1::loc=0:0:8,dist=0,minFindsPerGroup=1,maxFindsPerGroup=1,mode=all --group bc2={x=GGGG} --group bc2::loc=0:8:12,dist=0,minFindsPerGroup=1 --group bc3={u=ACAC} --group bc3::loc=0:12:16,dist=0 --extract body=0:0:8 --extract umi=@bc3 --template body+umi --sample dna01=bc1::s1 --out out/%sample.fq --metrics-summary lib01.summary.tsv --metrics-unassigned lib01.unassigned.tsv`
     Then the exit code is 0
     And the file "lib01.summary.tsv" contains "lib01	6	1	0	5	0"
     And the file "lib01.unassigned.tsv" is:
