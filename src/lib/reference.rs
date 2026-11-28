@@ -404,6 +404,11 @@ impl CramDecoder {
         header: &sam::Header,
         raw: &[u8],
     ) -> Result<Vec<RecordBuf>> {
+        let declared = declare_absent_series(container, raw)?;
+        let (container, raw) = match &declared {
+            Some((container, raw)) => (container, raw.as_slice()),
+            None => (container, raw),
+        };
         let compression_header = container
             .compression_header()
             .context("failed to read CRAM compression header")?;
@@ -720,6 +725,28 @@ pub(crate) fn read_container<R: io::Read>(
 ) -> io::Result<bool> {
     reader.get_mut().clear();
     Ok(reader.read_container(container)? != 0)
+}
+
+/// Container `raw` reread, if it holds no bases, with the base and quality series it lacks declared.
+fn declare_absent_series(
+    container: &cram::io::reader::Container,
+    raw: &[u8],
+) -> Result<Option<(cram::io::reader::Container, Vec<u8>)>> {
+    let header = container.header();
+    if header.base_count() > 0 || header.landmarks().is_empty() {
+        return Ok(None);
+    }
+    // noodles reads bases and qualities even for records without any, which writers then omit.
+    let Some(rebuilt) = cram_raw::declaring(raw, header.landmarks(), &[*b"BA", *b"QS"])
+        .context("failed to read CRAM compression header")?
+    else {
+        return Ok(None);
+    };
+    let mut container = cram::io::reader::Container::default();
+    cram::io::Reader::new(&rebuilt[..])
+        .read_container(&mut container)
+        .context("failed to read CRAM container")?;
+    Ok(Some((container, rebuilt)))
 }
 
 /// The external blocks of a slice, with an empty block for each one of `ids` it lacks.
