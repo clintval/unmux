@@ -163,7 +163,7 @@ async fn given_prefixed_random_tags(
     write_random_tags(world, &name, count, len, &prefix);
 }
 
-/// Write a tag file of `count` distinct tags, each `prefix` and then `len` random bases from a fixed seed.
+/// Write `count` distinct tags, each `prefix` and then `len` random bases from a fixed seed.
 fn write_random_tags(world: &mut SassWorld, name: &str, count: usize, len: usize, prefix: &str) {
     assert!(len <= 32, "one draw holds at most 32 bases");
     let mut state: u64 = 0x5eed_ce11;

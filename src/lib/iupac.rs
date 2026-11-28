@@ -131,8 +131,7 @@ pub struct Search {
 /// listed and the rest counted up to a limit, past which only collisions that
 /// would fail are looked for, and under `mode=all` a last warning recommends
 /// `mode=nearest`. Truncated matches (`partial5`/`partial3`) are not considered.
-/// Pairs of plain ACGT tags of one length are compared only when they share a
-/// block of bases, as every pair that one read can match does.
+/// Pairs of plain tags of one length that fail the first bounds of [`collision`] are not compared.
 pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
 
@@ -182,9 +181,7 @@ pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<V
     .0
 }
 
-/// Compare the pairs of a group's tags in order, every pair or else the pairs
-/// that `likely` finds could collide, with `cells` left for the group's tables.
-/// Gives the warnings or refusal and the pairs found to collide.
+/// Compare a group's pairs in order, all of them or those `likely` picks, with `cells` for its tables.
 fn compare(
     name: &str,
     seqs: &[Vec<u8>],
@@ -254,9 +251,7 @@ impl<'a> Tally<'a> {
         self.search.mode == Some(MatchMode::Nearest)
     }
 
-    /// The search a pair is compared under: the group's own until
-    /// [`COUNTED_PAIRS`] pairs collide, then the one whose collisions would
-    /// still be refused.
+    /// The search a pair is compared under: the group's own until [`COUNTED_PAIRS`] pairs collide.
     fn checked(&self) -> &Search {
         match (self.colliding < COUNTED_PAIRS, self.nearest()) {
             (true, _) => self.search,
@@ -300,8 +295,7 @@ impl<'a> Tally<'a> {
         Ok(())
     }
 
-    /// Compare one pair, counting it when one read can match both tags and
-    /// failing when that is refused.
+    /// Compare one pair, counting it when one read can match both and failing when that is refused.
     fn pair(
         &mut self,
         (i, j): (usize, usize),
@@ -373,8 +367,7 @@ impl<'a> Tally<'a> {
         }
     }
 
-    /// The warnings once every pair is compared, or the refusal of pairs that
-    /// need an indel when the group sets no mode.
+    /// The warnings once every pair is compared, or the refusal of pairs that need an indel.
     fn finish(self) -> Result<Vec<String>> {
         let (nearest, consequence) = (self.nearest(), self.consequence());
         let Tally {
@@ -422,8 +415,7 @@ impl<'a> Tally<'a> {
 /// One tag and, under `bothStrands`, its reverse complement.
 type Strands<'a> = (Cow<'a, Tag>, Option<Cow<'a, Tag>>);
 
-/// A group's tags as compared, with their reverse complements under
-/// `bothStrands`, built up front or else for each pair as it is compared.
+/// A group's tags and their reverse complements, built up front or for each pair compared.
 struct Tags<'a> {
     seqs: &'a [Vec<u8>],
     both_strands: bool,
@@ -920,8 +912,7 @@ impl Grams {
     }
 }
 
-/// Plain tags by the `q` bases they hold from one position, sorted by those
-/// bases, with where each value of their leading bits starts.
+/// Plain tags sorted by the `q` bases they hold from one position, indexed by their leading bits.
 struct Column {
     from: usize,
     q: usize,
@@ -1540,9 +1531,7 @@ fn edits_within(outer: &Tag, inner: &Tag, shape: Shape, budget: usize) -> bool {
     myers_within(met, inner.len(), shape, budget)
 }
 
-/// Whether an alignment of an inner tag of `len` bases, at most 64, within an
-/// outer one has at most `budget` disjoint pairs and unpaired bases, given the
-/// inner positions each outer base meets as bits, by Myers' algorithm.
+/// Whether an inner tag of up to 64 bases aligns in an outer one in `budget` edits, by Myers' method.
 fn myers_within(met: impl Iterator<Item = u64>, len: usize, shape: Shape, budget: usize) -> bool {
     let last = 1u64 << (len - 1);
     let (mut pv, mut mv, mut score) = (u64::MAX, 0u64, len);
@@ -2796,8 +2785,7 @@ mod tests {
         assert!(collided > 100, "the trials exercise collisions: {collided}");
     }
 
-    /// A random search over every attribute the check reads, with or without a
-    /// mode, including attributes the grammar refuses together.
+    /// A random search over every attribute the check reads, some the grammar refuses together.
     fn any_search(rng: &mut Rng, len: usize) -> Search {
         let (mismatch, indel, total) = [
             (0, 0, 0),
@@ -2828,8 +2816,7 @@ mod tests {
         }
     }
 
-    /// Random plain tags of one length near one another: a few seeds with some
-    /// bases substituted, shifted by a base, or reverse-complemented.
+    /// Random plain tags of one length made from a few seeds by substitution, shift or flip.
     fn near_tags(rng: &mut Rng, len: usize, count: usize) -> Vec<Vec<u8>> {
         let seeds: Vec<Vec<u8>> = (0..1 + rng.below(3))
             .map(|_| rng.sample(len, b"ACGT"))
@@ -2855,9 +2842,7 @@ mod tests {
             .collect()
     }
 
-    /// `tags` with a few other tags put among them: shorter or longer tags
-    /// nested in them, tags with an ambiguity code, and repeats in lowercase or
-    /// with U.
+    /// The tags with a few others put among them: nested, ambiguous, lowercase or with U.
     fn with_others(rng: &mut Rng, mut tags: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
         for _ in 0..1 + rng.below(4) {
             let tag = tags[rng.below(tags.len())].clone();
@@ -2888,8 +2873,7 @@ mod tests {
     /// A group's warnings or refusal, the pairs found to collide, and the cells left.
     type Verdict = (Result<Vec<String>, String>, Vec<(usize, usize)>, usize);
 
-    /// The verdict on the pairs of `seqs`, every one compared or only those
-    /// the index picks.
+    /// The verdict on the pairs of `seqs`, comparing every pair or only those the index picks.
     fn verdict(seqs: &[Vec<u8>], search: &Search, cells: usize, indexed: bool) -> Verdict {
         let likely = indexed.then(|| Likely::new(seqs, search)).flatten();
         let (result, found) = compare("g", seqs, search, Vec::new(), cells, likely);
