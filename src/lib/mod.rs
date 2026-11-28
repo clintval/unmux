@@ -25,6 +25,7 @@ pub mod readgroup;
 pub mod reference;
 mod reference_check;
 mod sink;
+mod tag_index;
 pub mod tags;
 pub mod writer;
 

@@ -184,6 +184,35 @@ fn write_random_tags(world: &mut SassWorld, name: &str, count: usize, len: usize
     fs::write(world.work_dir().join(name), content).expect("write tag file");
 }
 
+#[given(
+    regex = r#"^a file "([^"]+)" of (\d+) reads, each a tag of "([^"]+)" with one base changed$"#
+)]
+async fn given_reads_from_tags(world: &mut SassWorld, name: String, count: usize, tags: String) {
+    let dir = world.work_dir();
+    let table = fs::read_to_string(dir.join(&tags)).expect("read tag file");
+    let seqs: Vec<&str> = table
+        .lines()
+        .skip(1)
+        .map(|line| line.split('\t').nth(1).expect("a seq column"))
+        .collect();
+    let mut content = String::new();
+    for read in 0..count {
+        // Read i is tag i with its base at i modulo the tag length changed to the next of ACGT.
+        let mut bases = seqs[read % seqs.len()].as_bytes().to_vec();
+        let at = read % bases.len();
+        bases[at] = match bases[at] {
+            b'A' => b'C',
+            b'C' => b'G',
+            b'G' => b'T',
+            _ => b'A',
+        };
+        let quals = "I".repeat(bases.len());
+        let bases = String::from_utf8(bases).expect("ASCII bases");
+        content.push_str(&format!("@r{read}\n{bases}\n+\n{quals}\n"));
+    }
+    fs::write(dir.join(&name), content).expect("write reads");
+}
+
 #[given(regex = r#"^the test file "([^"]+)"$"#)]
 async fn given_test_file(world: &mut SassWorld, name: String) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
