@@ -17,6 +17,9 @@ use noodles::sam;
 use noodles::sam::alignment::record::data::field::Tag;
 use noodles::sam::alignment::record_buf::data::field::Value;
 use noodles::sam::alignment::record_buf::Data;
+use noodles::sam::header::record::value::map::header::{
+    group_order, sort_order, tag as header_tag,
+};
 use noodles::sam::header::record::value::map::{
     self, program::tag as program_tag, read_group::tag as rg_tag, Program, ReadGroup,
 };
@@ -284,16 +287,27 @@ fn program_record(command_line: Option<&str>) -> Map<Program> {
 
 /// A SAM header builder seeded with `@HD` and the unmux `@PG` provenance record
 /// (mandatory on every SAM/BAM output).
-fn provenance_header_builder(command_line: Option<&str>) -> sam::header::Builder {
+fn provenance_header_builder(command_line: Option<&str>, grouped: bool) -> sam::header::Builder {
     sam::Header::builder()
-        .set_header(Map::<map::Header>::default())
+        .set_header(unsorted_header(grouped))
         .add_program("unmux", program_record(command_line))
+}
+
+/// The `@HD` of records unmux writes in input order: unsorted, and grouped by read name when `grouped`.
+fn unsorted_header(grouped: bool) -> Map<map::Header> {
+    let mut header = Map::<map::Header>::default();
+    let fields = header.other_fields_mut();
+    fields.insert(header_tag::SORT_ORDER, sort_order::UNSORTED.into());
+    if grouped {
+        fields.insert(header_tag::GROUP_ORDER, group_order::QUERY.into());
+    }
+    header
 }
 
 /// A minimal SAM/BAM header carrying just `@HD` + the `@PG` provenance, for the
 /// raw `--unassigned`/`--remove` bins and non-demux output (no `@RG`).
-pub fn provenance_header(command_line: Option<&str>) -> sam::Header {
-    provenance_header_builder(command_line).build()
+pub fn provenance_header(command_line: Option<&str>, grouped: bool) -> sam::Header {
+    provenance_header_builder(command_line, grouped).build()
 }
 
 /// A `Target -> constituent original @RG maps` table: for each fan-out target,
@@ -320,8 +334,9 @@ pub fn read_group_header(
     rg_tags: &[(String, String)],
     command_line: Option<&str>,
     constituent: Option<&ConstituentReadGroups>,
+    grouped: bool,
 ) -> Result<sam::Header> {
-    let mut builder = provenance_header_builder(command_line);
+    let mut builder = provenance_header_builder(command_line, grouped);
     if let Some(constituent) = constituent {
         for (id, map) in file_read_groups(targets, constituent) {
             builder = builder.add_read_group(id, map);
@@ -442,8 +457,9 @@ pub fn default_read_group_header(
     pool: &str,
     rg_tags: &[(String, String)],
     command_line: Option<&str>,
+    grouped: bool,
 ) -> Result<sam::Header> {
-    let mut builder = provenance_header_builder(command_line);
+    let mut builder = provenance_header_builder(command_line, grouped);
     let mut read_group = Map::<ReadGroup>::builder()
         .insert(rg_tag::SAMPLE, pool)
         .insert(rg_tag::LIBRARY, pool);
@@ -1205,6 +1221,7 @@ mod tests {
             &[("PL".to_string(), "ILLUMINA".to_string())],
             Some("unmux --in 0=r.fq"),
             None,
+            true,
         )
         .unwrap();
         // The @PG provenance record is present alongside the @RG lines.
@@ -1254,7 +1271,7 @@ mod tests {
         );
         constituent.insert(sample_b.clone(), vec![(b"rg2".to_vec(), rg_map("sampleB"))]);
 
-        let header = read_group_header(&[&sample_a], &[], None, Some(&constituent)).unwrap();
+        let header = read_group_header(&[&sample_a], &[], None, Some(&constituent), true).unwrap();
         let read_groups = header.read_groups();
         assert!(read_groups.contains_key(&b"rg1"[..]), "carries rg1");
         assert!(read_groups.contains_key(&b"rg3"[..]), "carries rg3");
@@ -1299,7 +1316,7 @@ mod tests {
             ],
         );
 
-        let header = read_group_header(&[&sample_a], &[], None, Some(&constituent)).unwrap();
+        let header = read_group_header(&[&sample_a], &[], None, Some(&constituent), true).unwrap();
         let mut writer = sam::io::Writer::new(Vec::new());
         writer.write_header(&header).unwrap();
         let text = String::from_utf8(writer.into_inner()).unwrap();
@@ -1327,9 +1344,13 @@ mod tests {
         // The fallback header carries one @RG whose ID/SM/LB are all the pool
         // id, alongside the @PG provenance; shared --rg-tag fields validate
         // through the same path as `read_group_header`.
-        let header =
-            default_read_group_header("lib01", &[("PL".to_string(), "ILLUMINA".to_string())], None)
-                .unwrap();
+        let header = default_read_group_header(
+            "lib01",
+            &[("PL".to_string(), "ILLUMINA".to_string())],
+            None,
+            true,
+        )
+        .unwrap();
         let rg = header
             .read_groups()
             .get(&b"lib01"[..])

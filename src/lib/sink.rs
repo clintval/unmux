@@ -399,7 +399,7 @@ mod tests {
 
     /// Destinations at `paths`, read as FASTQ.
     fn destinations(paths: &[&Path]) -> Arc<[Destination]> {
-        let header = provenance_header(None);
+        let header = provenance_header(None, true);
         let none = HashMap::new();
         paths
             .iter()
