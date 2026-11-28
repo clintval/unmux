@@ -226,7 +226,7 @@ Feature: Read routing, removal, and fan-out primitives
       w2	GGGG
       w3	TTTT
       """
-    # Rounds b and c share one whitelist. @r2 misses round b and @r3 misses round c, so joining only
+    # Rounds b and c share one keeplist. @r2 misses round b and @r3 misses round c, so joining only
     # their present streams would give both the same AAAA-TTTT; each tag that uses a missing stream is
     # left out instead, along with its quality tag, while @r1 matches every round.
     When I run `unmux reads.fq --pool p --group a={AAAA} --group a::loc=0:0:4 --group b=rounds.tsv --group b::loc=0:4:8 --group c=rounds.tsv --group c::loc=0:8:12 --extract a=@a --extract b=@b --extract c=@c --extract cid=@c::id <tag> --out out.sam`
