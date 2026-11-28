@@ -49,7 +49,7 @@ Feature: BAM/CRAM provenance headers and demux statistics
       """
     # Files are eagerly created, so existence alone does not prove routing; the per-sample metric
     # (each sample = half the pool) proves the two reads actually fanned out into the two CRAMs.
-    When I run `unmux reads.fq --group bc={s1=AAAA,s2=CCCC} --sample dna01=bc::s1 --sample dna02=bc::s2 --out output/%sample.cram --metrics-per-sample m.tsv`
+    When I run `unmux reads.fq --group bc={s1=AAAA,s2=CCCC} --group bc::mode=all --sample dna01=bc::s1 --sample dna02=bc::s2 --out output/%sample.cram --metrics-per-sample m.tsv`
     Then the exit code is 0
     And a file "output/dna01.cram" exists
     And a file "output/dna02.cram" exists
@@ -67,7 +67,7 @@ Feature: BAM/CRAM provenance headers and demux statistics
       +
       IIIIIIIIIIIIIIII
       """
-    When I run `unmux reads.fq --pool lib01 --group bc={s1=AAAA,s2=CCCC} --sample dna01=bc::s1 --sample dna02=bc::s2 --out output/%sample.bam --metrics-per-sample lib01.per_sample.tsv --metrics-summary lib01.summary.tsv`
+    When I run `unmux reads.fq --pool lib01 --group bc={s1=AAAA,s2=CCCC} --group bc::mode=all --sample dna01=bc::s1 --sample dna02=bc::s2 --out output/%sample.bam --metrics-per-sample lib01.per_sample.tsv --metrics-summary lib01.summary.tsv`
     Then the exit code is 0
     And a file "lib01.per_sample.tsv" exists
     And a file "lib01.summary.tsv" exists
@@ -97,7 +97,7 @@ Feature: BAM/CRAM provenance headers and demux statistics
       +
       IIIIIIIIIIIIIIII
       """
-    When I run `unmux reads.fq --group bc={s1=AAAA,s2=CCCC} --sample dna01=bc::s1 --sample dna02=bc::s2 --out output/%sample.raw.unmapped.bam --metrics-per-sample m.tsv`
+    When I run `unmux reads.fq --group bc={s1=AAAA,s2=CCCC} --group bc::mode=all --sample dna01=bc::s1 --sample dna02=bc::s2 --out output/%sample.raw.unmapped.bam --metrics-per-sample m.tsv`
     Then the exit code is 0
     And a file "output/dna01.raw.unmapped.bam" exists
     And a file "output/dna02.raw.unmapped.bam" exists

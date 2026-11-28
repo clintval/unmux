@@ -485,7 +485,7 @@ Feature: Tag matching with distance tolerance and error handling
       +
       IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII
       """
-    When I run `unmux reads.fq --group vlen={s1=GGGGGG,s2=TTTTTTT} --group vlen::loc=0:1:end,dist=0 --extract pay=@vlen+19:9 --tag PY=pay --template pay`
+    When I run `unmux reads.fq --group vlen={s1=GGGGGG,s2=TTTTTTT} --group vlen::loc=0:1:end,dist=0,mode=all --extract pay=@vlen+19:9 --tag PY=pay --template pay`
     Then the exit code is 0
     And stdout contains "PY:Z:ACGTACGTA"
 

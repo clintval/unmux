@@ -1,18 +1,17 @@
 Feature: Tags that one read can match together are refused or warned about
-  When one read can match two tags of a group, the tag it is assigned to rests on a tie-break such
-  as the order the tags were declared in (mode=all), or it is left unassigned (mode=nearest).
-  Before a run, unmux compares every pair of tags under the group's search: the substitution,
-  indel, and total caps of its dist, a shorter tag within a longer one (at its start under
-  anchor=5p and at its end under anchor=3p), and, with bothStrands=true, each tag against the
-  reverse complement of the other. A pair that one read matches with zero errors is refused under
-  either mode, and is reported before any other pair. A pair that one read can match without an
-  indel is refused under mode=all and warned about under mode=nearest. A pair that one read can
-  match only through an indel is refused when the group gives no mode, asking for one, and warned
-  about under mode=all or mode=nearest written out, where mode=all also counts such pairs and
-  recommends mode=nearest. Each message gives bases that match both tags, unless the tags are too
-  costly to compare exactly under the indel budget. Tags with no anchor slide along a whole record
-  or a window wider than they are, and two of them can then also both match one read at shifted
-  positions, which the check does not look for.
+  When one read can match two tags of a group, it is left unassigned under mode=nearest, the
+  default, or the tag it is assigned to rests on a tie-break such as the order the tags were
+  declared in under mode=all. Before a run, unmux compares every pair of tags under the group's
+  search: the substitution, indel, and total caps of its dist, a shorter tag within a longer one (at
+  its start under anchor=5p and at its end under anchor=3p), and, with bothStrands=true, each tag
+  against the reverse complement of the other. A pair that one read matches with zero errors is
+  refused under either mode, and is reported before any other pair. Any other pair is warned about
+  under mode=nearest, written out or not. Under mode=all a pair that one read can match without an
+  indel is refused, and one it can match only through an indel is warned about, counted, and met
+  with advice to remove mode=all. Each message gives bases that match both tags, unless the tags
+  are too costly to compare exactly under the indel budget. Tags with no anchor slide along a whole
+  record or a window wider than they are, and two of them can then also both match one read at
+  shifted positions, which the check does not look for.
 
   Background:
     Given a file "reads.fq" containing:
@@ -23,13 +22,13 @@ Feature: Tags that one read can match together are refused or warned about
       IIIIIIIIIIIIIIII
       """
 
-  Scenario Outline: a pair that one read can match only through an indel is refused until the group gives a mode
+  Scenario Outline: a pair that one read can match only through an indel is warned about by default and the read is left unassigned
     # Deleting the last base of either tag leaves ACGTA, so r1 is one deletion from both tags.
     When I run `unmux reads.fq --group bc=<set> --group bc::dist=0:1,loc=0:0:8 --sample-from-group bc --out %sample.fq --unassigned un.fq`
-    Then the exit code is 1
-    And stderr contains "1 pair of tags can both match one read within dist=0:1 only through an indel, such as"
-    And stderr contains "(the bases `ACGTA` match both)"
-    And stderr contains "set mode=nearest to leave such reads unassigned (recommended), or write mode=all to keep assigning each to one of the tags by tie-break"
+    Then the exit code is 0
+    And stderr contains "can both match one read within dist=0:1 (the bases `ACGTA` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them"
+    And stderr does not contain "only through an indel"
+    And the file "un.fq" contains "@r1"
 
     Examples:
       | set                 |
@@ -40,20 +39,20 @@ Feature: Tags that one read can match together are refused or warned about
     When I run `unmux reads.fq --group bc={a=ACGTAC,b=ACGTAG} --group bc::dist=0:1,loc=0:0:8,mode=all --sample-from-group bc --out %sample.fq --unassigned un.fq`
     Then the exit code is 0
     And stderr contains "tags `ACGTAC` and `ACGTAG` can both match one read within dist=0:1 (the bases `ACGTA` match both); with mode=all such a read goes to one of the tags by tie-break"
-    And stderr contains "1 pair of tags can match one read only through an indel; set mode=nearest to leave such reads unassigned (recommended)"
+    And stderr contains "1 pair of tags can match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)"
     And the file "a.fq" contains "@r1"
 
-  Scenario Outline: a pair that one read can match without an indel is refused under mode=all despite an indel budget
+  Scenario: a pair that one read can match without an indel is refused under mode=all despite an indel budget
     # AAAAGCCC is one substitution from each tag, so the read needs no indel.
-    When I run `unmux reads.fq --group bc={a=AAAACCCC,b=AAAAGGCC} --group bc::<attrs> --sample-from-group bc --out %sample.fq`
+    When I run `unmux reads.fq --group bc={a=AAAACCCC,b=AAAAGGCC} --group bc::dist=1:1,mode=all --sample-from-group bc --out %sample.fq`
     Then the exit code is 1
     And stderr contains "tags `AAAACCCC` and `AAAAGGCC` can both match one read within dist=1:1 (the bases `AAAAGCCC` match both)"
-    And stderr contains "with mode=all this silently mis-assigns reads"
+    And stderr contains "with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs"
 
-    Examples:
-      | attrs             |
-      | dist=1:1          |
-      | dist=1:1,mode=all |
+  Scenario: by default the same pair is only warned about
+    When I run `unmux reads.fq --group bc={a=AAAACCCC,b=AAAAGGCC} --group bc::dist=1:1 --sample-from-group bc --out %sample.fq`
+    Then the exit code is 0
+    And stderr contains "tags `AAAACCCC` and `AAAAGGCC` can both match one read within dist=1:1 (the bases `AAAAGCCC` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them"
 
   Scenario Outline: bases one indel longer than either tag can match both, so such a pair is caught
     # ACTGTACGT is ACGTACGT with one base inserted, and ACTGTACA with its last base deleted.
@@ -65,9 +64,8 @@ Feature: Tags that one read can match together are refused or warned about
       IIIIIIIIIIIIIIIII
       """
     When I run `unmux shift.fq --group bc=<set> --group bc::dist=0:1,loc=0:0:12,anchor=5p --sample-from-group bc --out %sample.fq`
-    Then the exit code is 1
-    And stderr contains "1 pair of tags can both match one read within dist=0:1 only through an indel"
-    And stderr contains "(the bases `ACTGTACGT` match both)"
+    Then the exit code is 0
+    And stderr contains "can both match one read within dist=0:1 (the bases `ACTGTACGT` match both); mode=nearest leaves ambiguous reads unassigned"
 
     Examples:
       | set                     |
@@ -87,7 +85,7 @@ Feature: Tags that one read can match together are refused or warned about
     Then the exit code is 0
     And stderr contains "tags `AAAAA` and `AAAAC` can both match one read within dist=0:1"
     And stderr contains "5 more pairs of tags can both match one read within dist=0:1; with mode=all such a read goes to one of the tags by tie-break"
-    And stderr contains "15 pairs of tags can match one read only through an indel; set mode=nearest to leave such reads unassigned (recommended)"
+    And stderr contains "15 pairs of tags can match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)"
 
   Scenario: the same indel budget under mode=nearest is a warning and the read is left unassigned
     When I run `unmux reads.fq --group bc={a=ACGTAC,b=ACGTAG} --group bc::dist=0:1,loc=0:0:8,mode=nearest --sample-from-group bc --out %sample.fq --unassigned un.fq`
@@ -208,16 +206,16 @@ Feature: Tags that one read can match together are refused or warned about
 
   Scenario: a pair that one read matches with zero errors is reported before one that needs substitutions
     # AAAA and AATT differ by two substitutions, and every read holding GGGGCC holds GGGG.
-    When I run `unmux reads.fq --group bc={a=AAAA,b=AATT,c=GGGGCC,d=GGGG} --group bc::dist=1 --sample-from-group bc --out %sample.fq`
+    When I run `unmux reads.fq --group bc={a=AAAA,b=AATT,c=GGGGCC,d=GGGG} --group bc::dist=1,mode=all --sample-from-group bc --out %sample.fq`
     Then the exit code is 1
     And stderr contains "tags `GGGGCC` and `GGGG` are indistinguishable (the bases `GGGGCC` match both with zero errors)"
-    And stderr does not contain "use mode=nearest"
+    And stderr does not contain "remove mode=all"
 
   Scenario: reverse complements are reported before a pair one substitution apart on opposite strands
-    When I run `unmux reads.fq --group bc={a=AAACCCGG,b=CCGGGTTA,c=ATACCAACGC,d=GCGTTGGTAT} --group bc::dist=1,bothStrands=true --sample-from-group bc --out %sample.fq`
+    When I run `unmux reads.fq --group bc={a=AAACCCGG,b=CCGGGTTA,c=ATACCAACGC,d=GCGTTGGTAT} --group bc::dist=1,bothStrands=true,mode=all --sample-from-group bc --out %sample.fq`
     Then the exit code is 1
     And stderr contains "tags `ATACCAACGC` and `GCGTTGGTAT` are reverse complements of each other"
-    And stderr does not contain "use mode=nearest"
+    And stderr does not contain "remove mode=all"
 
   Scenario: without bothStrands the same two tags are told apart
     Given a file "strands.fq" containing:
@@ -238,7 +236,7 @@ Feature: Tags that one read can match together are refused or warned about
 
   Scenario: a tag within dist of the reverse complement of another is refused under mode=all
     # The reverse complement of CCGGGTTA is TAACCCGG, one substitution from AAACCCGG.
-    When I run `unmux reads.fq --group bc={a=AAACCCGG,b=CCGGGTTA} --group bc::bothStrands=true,dist=1 --sample-from-group bc --out %sample.fq`
+    When I run `unmux reads.fq --group bc={a=AAACCCGG,b=CCGGGTTA} --group bc::bothStrands=true,dist=1,mode=all --sample-from-group bc --out %sample.fq`
     Then the exit code is 1
     And stderr contains "can both match one read within dist=1 (the bases `AAACCCGG` match both, one on each strand)"
     And stderr contains "with mode=all this silently mis-assigns reads"

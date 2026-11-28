@@ -154,7 +154,7 @@ Feature: A --remove rule takes precedence over another group's find bounds
       IIIIIIIIIIIIIIIIIIIIIIII
       """
     # The i7 window [8,24) of each read holds tag s1 twice.
-    When I run `unmux reads.fq --pool p --group i7={s1=AAAACCCC,s2=GGGGTTTT} --group i7::loc=0:8:24,<bound> --group phix={p=GATCGATC} --group phix::loc=0:0:8 --out out.sam --remove phix=out.sam --unassigned out.sam --qc-tag`
+    When I run `unmux reads.fq --pool p --group i7={s1=AAAACCCC,s2=GGGGTTTT} --group i7::loc=0:8:24,mode=all,<bound> --group phix={p=GATCGATC} --group phix::loc=0:0:8 --out out.sam --remove phix=out.sam --unassigned out.sam --qc-tag`
     Then the exit code is 0
     And the records of "out.sam" are:
       """
@@ -178,7 +178,7 @@ Feature: A --remove rule takes precedence over another group's find bounds
       IIIIIIIIIIIIIIIIIIIIIIII
       """
     # Tag p matches [0,8), [4,12) and [8,16), three finds where phix allows one.
-    When I run `unmux own.fq --pool p --group i7={s1=AAAAAAAA} --group i7::loc=0:16:24,minFindsPerGroup=1 --group phix={p=GATCGATC} --group phix::loc=0:0:16,maxFindsPerGroup=1 --sample S1=i7::s1 --out all.sam --remove phix=all.sam --unassigned all.sam --qc-tag`
+    When I run `unmux own.fq --pool p --group i7={s1=AAAAAAAA} --group i7::loc=0:16:24,minFindsPerGroup=1 --group phix={p=GATCGATC} --group phix::loc=0:0:16,maxFindsPerGroup=1,mode=all --sample S1=i7::s1 --out all.sam --remove phix=all.sam --unassigned all.sam --qc-tag`
     Then the exit code is 0
     And the records of "all.sam" are:
       """

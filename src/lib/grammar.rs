@@ -3866,6 +3866,12 @@ mod tests {
         );
         assert!(parse(&["mode=nearest"]).is_ok());
         assert!(parse(&["mode=nearest,delta=1"]).is_ok());
+        let err = parse(&["delta=0"]).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "group `g` sets delta=0, but under mode=nearest, the default, delta must be at least 1 (its default), as mode=nearest leaves a tie unassigned; set mode=all to break ties instead"
+        );
+        assert!(parse(&["mode=all,delta=0"]).is_ok());
     }
 
     #[test]
@@ -3876,11 +3882,13 @@ mod tests {
             parse_demux(&a)
         };
         for bound in ["minFindsPerGroup=2", "minFindsPerTag=3"] {
-            let err = parse(&format!("mode=nearest,{bound}")).unwrap_err();
-            assert_eq!(
-                err.to_string(),
-                format!("group `g`: {bound} can never be met under mode=nearest, which settles on one match per group")
-            );
+            for attrs in [format!("mode=nearest,{bound}"), bound.to_string()] {
+                let err = parse(&attrs).unwrap_err();
+                assert_eq!(
+                    err.to_string(),
+                    format!("group `g`: {bound} can never be met under mode=nearest, the default, which settles on one match per group; set mode=all to count every match")
+                );
+            }
             assert!(parse(&format!("mode=all,{bound}")).is_ok(), "{bound}");
         }
         for bound in ["minFindsPerGroup=1", "minFindsPerTag=1", "findOne"] {

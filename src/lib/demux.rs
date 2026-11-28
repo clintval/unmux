@@ -5439,6 +5439,31 @@ mod tests {
     }
 
     #[test]
+    fn test_compile_groups_defaults_to_mode_nearest_with_a_delta_of_one() {
+        // Tags one substitution apart, which the collision check refuses only under mode=all.
+        let mut args = base_args();
+        args.inputs = vec!["0=/dev/null".to_string()];
+        args.groups = vec![
+            "g={s1=TGAGC,s2=TGAGA}".to_string(),
+            "g::loc=0:0:5,dist=1".to_string(),
+            "h={s1=TGAGC}".to_string(),
+            "h::loc=0:0:5,dist=1,mode=all".to_string(),
+        ];
+        let plan = crate::grammar::parse_demux(&args).unwrap();
+        let resolved = HashMap::new();
+        let (tag_sets, _) = load_tag_sets(&plan, &resolved).unwrap();
+        let (compiled, _index) = compile_groups(&plan, &tag_sets, &resolved).unwrap();
+        let modes: Vec<_> = compiled
+            .iter()
+            .map(|group| (group.name.as_str(), group.mode, group.delta))
+            .collect();
+        assert_eq!(
+            modes,
+            [("g", MatchMode::Nearest, 1), ("h", MatchMode::All, 1)]
+        );
+    }
+
+    #[test]
     fn test_anchor5p_relative_next_window() {
         // anchor5p as a relative next= window target (no own loc): grp_a
         // matches AAAA at [0,4], its next=grp_b:0-4 window starts at grp_a's
@@ -5484,7 +5509,7 @@ mod tests {
             args.inputs = vec![format!("0={}", input.display())];
             args.groups = vec![
                 "grp={dna01=AGTACTC,dna02=TACTCA}".to_string(),
-                format!("grp::loc=0:0:8,dist=1,maxFindsPerGroup=1{place_attr}"),
+                format!("grp::loc=0:0:8,dist=1,maxFindsPerGroup=1,mode=all{place_attr}"),
             ];
             args.sample_from_group = Some("grp".to_string());
             args.out = Some(format!("{}/%sample.fq", dir.path().display()));
