@@ -1,4 +1,4 @@
-//! The raw bytes of CRAM 3 containers, for the slice header fields noodles keeps private.
+//! The raw bytes of CRAM 3 containers, for the header fields noodles keeps private.
 
 use std::io::{self, Read};
 
@@ -38,7 +38,12 @@ impl<R: Read> Read for Recorder<R> {
 }
 
 const RAW: u8 = 0;
+const COMPRESSION_HEADER: u8 = 1;
 const EXTERNAL_DATA: u8 = 4;
+
+const EXTERNAL_ENCODING: i32 = 1;
+const BYTE_ARRAY_LEN_ENCODING: i32 = 4;
+const BYTE_ARRAY_STOP_ENCODING: i32 = 5;
 
 /// The reference bases a slice embeds: the external block that holds them and the first position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,6 +143,91 @@ fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = flate2::Crc::new();
     crc.update(bytes);
     crc.sum()
+}
+
+/// The bytes an ITF8 size counts, read past the size.
+fn sized<'a>(src: &mut &'a [u8]) -> io::Result<&'a [u8]> {
+    let size = usize::try_from(read_itf8(src)?).map_err(|_| invalid("a negative CRAM size"))?;
+    bytes(src, size)
+}
+
+/// The bytes of one encoding: its codec id and its parameters.
+fn encoding<'a>(src: &mut &'a [u8]) -> io::Result<&'a [u8]> {
+    let start = *src;
+    read_itf8(src)?;
+    sized(src)?;
+    Ok(&start[..start.len() - src.len()])
+}
+
+/// Add the external blocks that encoding `src` reads to `ids`.
+fn add_external_ids(mut src: &[u8], ids: &mut Vec<i32>) -> io::Result<()> {
+    let codec = read_itf8(&mut src)?;
+    let mut parameters = sized(&mut src)?;
+    match codec {
+        EXTERNAL_ENCODING => ids.push(read_itf8(&mut parameters)?),
+        BYTE_ARRAY_LEN_ENCODING => {
+            for _ in 0..2 {
+                add_external_ids(encoding(&mut parameters)?, ids)?;
+            }
+        }
+        BYTE_ARRAY_STOP_ENCODING => {
+            byte(&mut parameters)?;
+            ids.push(read_itf8(&mut parameters)?);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// An uncompressed compression header, its data series and tag encodings by key.
+struct CompressionHeader<'a> {
+    data_series: Vec<([u8; 2], &'a [u8])>,
+    tags: Vec<(i32, &'a [u8])>,
+}
+
+impl<'a> CompressionHeader<'a> {
+    /// The compression header that opens container body `body`, unless it is compressed.
+    fn read(body: &'a [u8]) -> io::Result<Option<Self>> {
+        let mut src = body;
+        let block = read_block(&mut src)?;
+        if block.method != RAW || block.content_type != COMPRESSION_HEADER {
+            return Ok(None);
+        }
+        let mut data = block.data;
+        sized(&mut data)?;
+        let mut map = sized(&mut data)?;
+        let mut data_series = Vec::new();
+        for _ in 0..read_itf8(&mut map)? {
+            let key = bytes(&mut map, 2)?;
+            data_series.push(([key[0], key[1]], encoding(&mut map)?));
+        }
+        let mut map = sized(&mut data)?;
+        let mut tags = Vec::new();
+        for _ in 0..read_itf8(&mut map)? {
+            let key = read_itf8(&mut map)?;
+            tags.push((key, encoding(&mut map)?));
+        }
+        Ok(Some(Self { data_series, tags }))
+    }
+
+    /// The external blocks this header reads its data series and tags from.
+    fn external_ids(&self) -> io::Result<Vec<i32>> {
+        let mut ids = Vec::new();
+        let series = self.data_series.iter().map(|&(_, encoding)| encoding);
+        for encoding in series.chain(self.tags.iter().map(|&(_, encoding)| encoding)) {
+            add_external_ids(encoding, &mut ids)?;
+        }
+        Ok(ids)
+    }
+}
+
+/// The external blocks the compression header of container `raw` reads, none if it is compressed.
+pub(crate) fn external_ids(raw: &[u8]) -> io::Result<Vec<i32>> {
+    let (_, body) = split(raw)?;
+    match CompressionHeader::read(body)? {
+        Some(header) => header.external_ids(),
+        None => Ok(Vec::new()),
+    }
 }
 
 /// The reference a slice embeds, read from its raw bytes, if it embeds one in a raw slice header.
@@ -302,5 +392,28 @@ mod tests {
             skip_ltf8(&mut src).unwrap();
             assert_eq!(bytes.len() - src.len(), len);
         }
+    }
+
+    /// The first data container of test CRAM `name`: its raw bytes and the container noodles reads.
+    fn first_container(name: &str) -> (Vec<u8>, noodles::cram::io::reader::Container) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(name);
+        let file = std::fs::File::open(path).unwrap();
+        let mut reader = noodles::cram::io::Reader::new(Recorder::new(file));
+        reader.read_header().unwrap();
+        reader.get_mut().clear();
+        let mut container = noodles::cram::io::reader::Container::default();
+        reader.read_container(&mut container).unwrap();
+        (reader.get_mut().take(), container)
+    }
+
+    #[test]
+    fn test_external_ids_follow_every_encoding_of_the_compression_header() {
+        let (raw, _) = first_container("aligned.htslib-3.1.cram");
+        let mut ids = external_ids(&raw).unwrap();
+        ids.sort();
+        let mc = i32::from_be_bytes([0, b'M', b'C', b'Z']);
+        assert_eq!(ids, [11, 12, 13, 14, 17, 18, 22, 23, 28, 31, 37, 42, mc]);
     }
 }

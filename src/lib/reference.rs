@@ -412,11 +412,14 @@ impl CramDecoder {
         let sorted = is_coordinate_sorted(header);
         let mut out = Vec::new();
         let landmarks = container.header().landmarks();
+        let referenced =
+            cram_raw::external_ids(raw).context("failed to read CRAM compression header")?;
         for (index, slice) in container.slices().enumerate() {
             let slice = slice.context("failed to read CRAM slice")?;
             let (core, external) = slice
                 .decode_blocks()
                 .context("failed to decode CRAM slice blocks")?;
+            let external = with_absent_blocks(external, &referenced);
             let embedded = embedded_bases(raw, landmarks, index, &external)?;
             let decode = |repository: fasta::Repository| {
                 slice.records(repository, header, &compression_header, &core, &external)
@@ -456,7 +459,7 @@ impl CramDecoder {
                         if end >= embedded.start + bases.len() {
                             drop(records);
                             out.extend(self.decode_past_embedded(
-                                (raw, landmarks),
+                                (raw, landmarks, &referenced),
                                 (header, &compression_header),
                                 index,
                                 (embedded, bases),
@@ -535,7 +538,7 @@ impl CramDecoder {
     /// Decode slice `index` of container `raw` with its embedded reference padded with N to `end`.
     fn decode_past_embedded(
         &self,
-        (raw, landmarks): (&[u8], &[usize]),
+        (raw, landmarks, referenced): (&[u8], &[usize], &[i32]),
         (header, compression_header): (&sam::Header, &cram::container::CompressionHeader),
         index: usize,
         (embedded, bases): (EmbeddedReference, &[u8]),
@@ -557,6 +560,7 @@ impl CramDecoder {
         let (core, external) = slice
             .decode_blocks()
             .context("failed to decode CRAM slice blocks")?;
+        let external = with_absent_blocks(external, referenced);
         let repository = fasta::Repository::default();
         let records = slice
             .records(repository, header, compression_header, &core, &external)
@@ -716,6 +720,20 @@ pub(crate) fn read_container<R: io::Read>(
 ) -> io::Result<bool> {
     reader.get_mut().clear();
     Ok(reader.read_container(container)? != 0)
+}
+
+/// The external blocks of a slice, with an empty block for each one of `ids` it lacks.
+fn with_absent_blocks<'c>(
+    mut external: Vec<(i32, std::borrow::Cow<'c, [u8]>)>,
+    ids: &[i32],
+) -> Vec<(i32, std::borrow::Cow<'c, [u8]>)> {
+    // noodles reads even zero bytes only from a block a slice holds; writers drop empty blocks.
+    for &id in ids {
+        if external.iter().all(|&(held, _)| held != id) {
+            external.push((id, std::borrow::Cow::Borrowed(&[])));
+        }
+    }
+    external
 }
 
 /// The reference the slice at `index` of container `raw` embeds, with its bases from `external`.
