@@ -163,6 +163,28 @@ async fn given_prefixed_random_tags(
     write_random_tags(world, &name, count, len, &prefix);
 }
 
+#[given(
+    regex = r#"^a tag file "([^"]+)" of (\d+) distinct random (\d+) bp tags and then tag (\d+) again$"#
+)]
+async fn given_random_tags_and_a_repeat(
+    world: &mut SassWorld,
+    name: String,
+    count: usize,
+    len: usize,
+    again: usize,
+) {
+    write_random_tags(world, &name, count, len, "");
+    let path = world.work_dir().join(&name);
+    let table = fs::read_to_string(&path).expect("read tag file");
+    let seq = table
+        .lines()
+        .nth(again + 1)
+        .and_then(|line| line.split('\t').nth(1))
+        .expect("a tag to repeat")
+        .to_string();
+    fs::write(&path, format!("{table}c{count}\t{seq}\n")).expect("write tag file");
+}
+
 /// Write `count` distinct tags, each `prefix` and then `len` random bases from a fixed seed.
 fn write_random_tags(world: &mut SassWorld, name: &str, count: usize, len: usize, prefix: &str) {
     assert!(len <= 32, "one draw holds at most 32 bases");

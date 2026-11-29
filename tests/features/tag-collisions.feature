@@ -314,3 +314,32 @@ Feature: Tags that one read can match together are refused or warned about
     And the exit code is 0
     And stderr contains "tags `AAAAAAAAAAAAAAAAGGCAATAACGTCCAGC` and `AAAAAAAAAAAAAAAAGGCATAACGTTCCAGC` can both match one read within dist=0:1 (the bases `AAAAAAAAAAAAAAAAGGCATAACGTCCAGC` match both)"
     And stderr contains "335 more pairs of tags can both match one read within dist=0:1"
+
+  Scenario Outline: a keeplist's colliding pairs are listed and counted alike at any thread count
+    # Random 10 bp tags are crowded, so pairs that one read can match turn up in the first rows.
+    Given a tag file "cells.tsv" of 20000 distinct random 10 bp tags
+    When I run `unmux reads.fq --group cb=cells.tsv --group cb::loc=0:0:10,dist=1 --extract cell=@cb --tag CB=cell --out out.sam --threads <threads>`
+    Then the exit code is 0
+    And stderr contains "tags `ATGGCCACGA` and `ATGGCTACCA` can both match one read within dist=1 (the bases `ATGGCTACGA` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them"
+    And stderr contains "tags `ATGGCCACGA` and `GTGACCACGA` can both match one read within dist=1 (the bases `GTGGCCACGA` match both)"
+    And stderr contains "tags `GAGGCACTAA` and `GAGGCAATAG` can both match one read within dist=1 (the bases `GAGGCAATAA` match both)"
+    And stderr contains "at least 990 more pairs (counting stopped at 1000) of tags can both match one read within dist=1"
+
+    Examples:
+      | threads |
+      | 1       |
+      | 2       |
+      | 8       |
+
+  Scenario Outline: a tag repeated far down a keeplist is refused alike at any thread count
+    # The repeat's pair turns up at row 17,000, long after a thousand colliding pairs are counted.
+    Given a tag file "cells.tsv" of 20000 distinct random 10 bp tags and then tag 17000 again
+    When I run `unmux reads.fq --group cb=cells.tsv --group cb::loc=0:0:10,dist=1 --extract cell=@cb --tag CB=cell --out out.sam --threads <threads>`
+    Then the exit code is 1
+    And stderr contains "tags `GAGCCTTTCC` and `GAGCCTTTCC` are indistinguishable (the bases `GAGCCTTTCC` match both with zero errors); remove one or make them distinct"
+
+    Examples:
+      | threads |
+      | 1       |
+      | 2       |
+      | 8       |

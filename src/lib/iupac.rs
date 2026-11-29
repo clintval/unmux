@@ -3383,4 +3383,161 @@ mod tests {
         let per_tag = w.iter().filter(|w| w.contains("highly degenerate"));
         assert_eq!(per_tag.count(), 11, "{w:?}");
     }
+
+    /// `count` random plain tags of `len` bases, each drawn once when `distinct`.
+    fn drawn(rng: &mut Rng, count: usize, len: usize, distinct: bool) -> Vec<Vec<u8>> {
+        let mut seen = std::collections::HashSet::new();
+        let mut tags = Vec::with_capacity(count);
+        while tags.len() < count {
+            let tag = rng.sample(len, b"ACGT");
+            if !distinct || seen.insert(tag.clone()) {
+                tags.push(tag);
+            }
+        }
+        tags
+    }
+
+    /// Large groups, each with its search and cell budget, whose verdicts are pinned.
+    fn large_groups() -> Vec<(&'static str, Vec<Vec<u8>>, Search, usize)> {
+        let mut rng = Rng(0x1a29e);
+        let nearest = |dist: Dist| search(dist, MatchMode::Nearest);
+        let mut groups = vec![
+            (
+                "dense",
+                drawn(&mut rng, 20_000, 10, true),
+                nearest(dist(1)),
+                GROUP_CELLS,
+            ),
+            (
+                "repeats",
+                drawn(&mut rng, 20_000, 10, false),
+                nearest(dist(1)),
+                GROUP_CELLS,
+            ),
+            (
+                "spread",
+                spread_from(&mut rng, 2_000, 12, 4),
+                nearest(dist(1)),
+                GROUP_CELLS,
+            ),
+            (
+                "indels",
+                drawn(&mut rng, 6_000, 9, true),
+                nearest(budget(0, 1)),
+                GROUP_CELLS,
+            ),
+            (
+                "ties",
+                drawn(&mut rng, 6_000, 9, true),
+                search(budget(1, 1), MatchMode::All),
+                GROUP_CELLS,
+            ),
+            (
+                "cells",
+                drawn(&mut rng, 3_000, 12, true),
+                nearest(budget(0, 2)),
+                300_000,
+            ),
+            (
+                "unset",
+                drawn(&mut rng, 8_000, 11, true),
+                unset(dist(2)),
+                GROUP_CELLS,
+            ),
+        ];
+        let mut flipped = drawn(&mut rng, 10_000, 14, true);
+        flipped.push(flip(&flipped[1234]));
+        let both = Search {
+            both_strands: true,
+            ..nearest(dist(1))
+        };
+        groups.push(("flipped", flipped, both, GROUP_CELLS));
+        let mut mixed = drawn(&mut rng, 8_000, 12, true);
+        for (at, tag) in [
+            (100, "ACGTNACGTACG"),
+            (4_000, "ACGTACGTACGTA"),
+            (7_000, "GATTACA"),
+        ] {
+            mixed.insert(at, tag.as_bytes().to_vec());
+        }
+        groups.push(("mixed", mixed, nearest(dist(1)), GROUP_CELLS));
+        let mut loose = drawn(&mut rng, 8_000, 12, true);
+        for (at, tag) in [
+            (10, "ACGTNACGTACG"),
+            (3_000, "ACGTACGTACGTA"),
+            (6_000, "GATTACAGATTACA"),
+        ] {
+            loose.insert(at, tag.as_bytes().to_vec());
+        }
+        groups.push(("loose", loose, nearest(dist(1)), GROUP_CELLS));
+        let mut late = drawn(&mut rng, 20_000, 10, true);
+        late.push(late[17_000].clone());
+        groups.push(("late", late, nearest(dist(1)), GROUP_CELLS));
+        let mut anchored = drawn(&mut rng, 5_000, 10, true);
+        anchored.push(anchored[17][..8].to_vec());
+        let five = Search {
+            anchor: Some(Anchor::FivePrime),
+            ..nearest(budget(1, 1))
+        };
+        groups.push(("anchored", anchored, five, GROUP_CELLS));
+        let every: Vec<Vec<u8>> = drawn(&mut rng, 300, 6, true)
+            .into_iter()
+            .map(|tag| [&b"N"[..], &tag].concat())
+            .collect();
+        groups.push(("every", every.clone(), nearest(dist(1)), GROUP_CELLS));
+        let all = search(dist(1), MatchMode::All);
+        groups.push(("every-all", every, all, GROUP_CELLS));
+        groups
+    }
+
+    /// An FNV-1a digest of a verdict's every message, pair and cell count.
+    fn digest(verdict: &Verdict) -> u64 {
+        format!("{verdict:?}")
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    /// A verdict in one line: its kind, pairs found, cells left, digest and first message.
+    fn summary(label: &str, verdict: &Verdict) -> String {
+        let (kind, first) = match &verdict.0 {
+            Ok(w) if w.is_empty() => ("passed", ""),
+            Ok(w) => ("warned", w[0].as_str()),
+            Err(e) => ("refused", e.as_str()),
+        };
+        let opening = first.trim_start_matches("group `g`: ").split(" (").next();
+        let (found, left, digest) = (verdict.1.len(), verdict.2, digest(verdict));
+        format!(
+            "{label}: {kind}, {found} pairs, {left} cells left, {digest:016x}, {}",
+            opening.unwrap_or("")
+        )
+    }
+
+    #[test]
+    fn test_large_groups_keep_their_verdicts() {
+        let pinned = [
+            "dense: warned, 1000 pairs, 134217728 cells left, 9f42251af8b3c80f, tags `TGGTGATAGG` and `TGCTGTTAGG` can both match one read within dist=1",
+            "repeats: refused, 667 pairs, 134217728 cells left, 5115ce2cccb6c6c1, tags `TCTCTCTTTA` and `TCTCTCTTTA` are indistinguishable",
+            "spread: passed, 0 pairs, 134217728 cells left, 8598f60b3216f04a, ",
+            "indels: warned, 1000 pairs, 133311428 cells left, 71035787efc2f98b, tags `CCCTAGGTC` and `CCCCTCAGG` can both match one read within dist=0:1",
+            "ties: refused, 1001 pairs, 133300628 cells left, 07ab57306de1cab7, tags `CAGACGCCT` and `GAGACGCCA` can both match one read within dist=1:1",
+            "cells: warned, 1000 pairs, 1650 cells left, 28ccbc4a026fb32a, tags `CCCCGGGGCAGT` and `TCGGGCGGGCAG` can both match one read within dist=0:2",
+            "unset: warned, 1000 pairs, 134217728 cells left, b4ae532c20016796, tags `CGAATACGGAA` and `AGGATTGGGAA` can both match one read within dist=2",
+            "flipped: refused, 64 pairs, 134217728 cells left, be8dcf89a3b7f25b, tags `CAATATCTCCCCGG` and `CCGGGGAGATATTG` are reverse complements of each other",
+            "mixed: refused, 865 pairs, 134217728 cells left, 840c47d85ffcbc76, tags `GATTACAAGTAT` and `GATTACA` are indistinguishable",
+            "loose: warned, 1000 pairs, 134217728 cells left, c54f222fe67b817d, tags `TTTTCCCATCCG` and `GTTTTCCATCCG` can both match one read within dist=1",
+            "late: refused, 1001 pairs, 134217728 cells left, 61e34dd79370b92f, tags `CCGCATGCAC` and `CCGCATGCAC` are indistinguishable",
+            "anchored: refused, 1001 pairs, 133119908 cells left, 04f0cdbec1126625, tags `AGCGTCCGGC` and `AGCGTCCG` are indistinguishable",
+            "every: warned, 1000 pairs, 134217728 cells left, 91a417bba0c4bfe5, tags `NCTTAGA` and `NTTGAGA` can both match one read within dist=1",
+            "every-all: refused, 1 pairs, 134217728 cells left, 4e213492ef9f2d7f, tags `NCTTAGA` and `NTTGAGA` can both match one read within dist=1",
+        ];
+        let verdicts: Vec<String> = large_groups()
+            .into_iter()
+            .map(|(label, seqs, search, cells)| {
+                summary(label, &verdict(&seqs, &search, cells, true))
+            })
+            .collect();
+        assert_eq!(verdicts, pinned);
+    }
 }
