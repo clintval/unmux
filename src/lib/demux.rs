@@ -498,7 +498,7 @@ fn compile_groups(
                 both_strands: attrs.revcomp.unwrap_or(false),
                 window: widest_window(group, &plan.groups),
             };
-            let warnings = crate::iupac::validate_group(&group.name, &tags, &search)?;
+            let warnings = crate::iupac::validate_group(&group.name, &tags, &search, plan.threads)?;
             collisions.push((group.name.clone(), warnings));
         }
         let mut compiled_group = CompiledGroup {

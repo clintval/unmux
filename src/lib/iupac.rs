@@ -13,8 +13,12 @@ use std::cell::Cell;
 use std::cmp::{Ordering, Reverse};
 use std::collections::HashMap;
 use std::iter::once;
+use std::ops::Range;
+use std::sync::atomic::{self, AtomicUsize};
 
 use anyhow::{bail, Result};
+use rayon::prelude::*;
+use rayon::{ThreadPool, ThreadPoolBuilder};
 use smallvec::SmallVec;
 
 use crate::grammar::{Anchor, Dist, MatchMode};
@@ -59,11 +63,15 @@ thread_local! {
 /// The most pairs compared one by one for two tags that one read matches with
 /// zero errors before a refusal; plain tags of one length are looked up instead.
 const EXACT_PAIRS: usize = 1 << 20;
+/// The fewest tags a group needs for its check to be spread across threads.
+const PARALLEL_TAGS: usize = 1 << 12;
+/// The rows compared together ahead of the count while it may still stop, doubling each batch.
+const FIRST_BATCH: usize = 1 << 8;
 
 /// The 4-bit ACGT membership mask for an IUPAC code (A=1, C=2, G=4, T=8). A
 /// byte that is not a recognized code maps to 0, so it matches nothing and
 /// never overlaps another tag.
-pub(crate) fn mask(base: u8) -> u8 {
+pub(crate) const fn mask(base: u8) -> u8 {
     match base.to_ascii_uppercase() {
         b'A' => 0b0001,
         b'C' => 0b0010,
@@ -91,6 +99,23 @@ pub fn degeneracy(seq: &[u8]) -> u64 {
     seq.iter().fold(1u64, |acc, &b| {
         acc.saturating_mul(mask(b).count_ones().max(1) as u64)
     })
+}
+
+/// The [`mask`] of every byte.
+const SETS: [u8; 256] = {
+    let mut sets = [0; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        sets[byte] = mask(byte as u8);
+        byte += 1;
+    }
+    sets
+};
+
+/// Whether each base of `seq` stands for one base at most, so that it adds no sequences.
+fn unambiguous(seq: &[u8]) -> bool {
+    seq.iter()
+        .all(|&base| SETS[usize::from(base)].count_ones() <= 1)
 }
 
 /// How a group searches records for its tags, which decides whether one read
@@ -133,11 +158,57 @@ pub struct Search {
 /// under `mode=all` a last warning recommends removing it. Truncated matches
 /// (`partial5`/`partial3`) are not considered.
 /// Pairs of plain tags of one length that fail the first bounds of [`collision`] are not compared.
-pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<Vec<String>> {
-    let mut warnings = Vec::new();
+/// A group of thousands of tags is checked across `threads`, with the verdict of one thread.
+pub fn validate_group(
+    name: &str,
+    seqs: &[Vec<u8>],
+    search: &Search,
+    threads: usize,
+) -> Result<Vec<String>> {
+    let pool = (threads > 1 && seqs.len() >= PARALLEL_TAGS)
+        .then(|| ThreadPoolBuilder::new().num_threads(threads).build().ok())
+        .flatten();
+    let pool = pool.as_ref();
+    let (mut warnings, added) = match pool {
+        Some(pool) => {
+            let size = seqs.len().div_ceil(8 * pool.current_num_threads());
+            let chunks: Vec<Result<(Vec<String>, u64)>> = pool.install(|| {
+                seqs.par_chunks(size)
+                    .map(|chunk| expansions(name, chunk))
+                    .collect()
+            });
+            let mut merged = (Vec::new(), 0u64);
+            for chunk in chunks {
+                let (warnings, added) = chunk?;
+                merged.0.extend(warnings);
+                merged.1 = merged.1.saturating_add(added);
+            }
+            merged
+        }
+        None => expansions(name, seqs)?,
+    };
+    let tags = match seqs.len() {
+        1 => "1 tag".to_string(),
+        count => format!("{count} tags"),
+    };
+    if added > GROUP_DEGEN_CAP {
+        bail!("group `{name}`: ambiguity codes add {added} sequences to its {tags}, over the {GROUP_DEGEN_CAP} cap");
+    }
+    if added > GROUP_DEGEN_WARN {
+        warnings.push(format!(
+            "group `{name}`: ambiguity codes add {added} sequences to its {tags} (consider tightening the degenerate positions)"
+        ));
+    }
 
+    let likely = Likely::new(seqs, search, pool);
+    compare(name, seqs, search, warnings, GROUP_CELLS, likely, pool).0
+}
+
+/// The warnings for highly degenerate tags and the sequences they add, failing on an all-N tag or one past the cap.
+fn expansions(name: &str, seqs: &[Vec<u8>]) -> Result<(Vec<String>, u64)> {
+    let mut warnings = Vec::new();
     let mut added: u64 = 0;
-    for seq in seqs {
+    for seq in seqs.iter().filter(|seq| !unambiguous(seq)) {
         let d = degeneracy(seq);
         added = added.saturating_add(d - 1);
         let shown = String::from_utf8_lossy(seq);
@@ -162,31 +233,10 @@ pub fn validate_group(name: &str, seqs: &[Vec<u8>], search: &Search) -> Result<V
             ));
         }
     }
-    let tags = match seqs.len() {
-        1 => "1 tag".to_string(),
-        count => format!("{count} tags"),
-    };
-    if added > GROUP_DEGEN_CAP {
-        bail!("group `{name}`: ambiguity codes add {added} sequences to its {tags}, over the {GROUP_DEGEN_CAP} cap");
-    }
-    if added > GROUP_DEGEN_WARN {
-        warnings.push(format!(
-            "group `{name}`: ambiguity codes add {added} sequences to its {tags} (consider tightening the degenerate positions)"
-        ));
-    }
-
-    compare(
-        name,
-        seqs,
-        search,
-        warnings,
-        GROUP_CELLS,
-        Likely::new(seqs, search),
-    )
-    .0
+    Ok((warnings, added))
 }
 
-/// Compare a group's pairs in order, all of them or those `likely` picks, with `cells` for its tables.
+/// Compare a group's pairs in order, all or those `likely` picks, with `cells` for its tables, across any `pool`.
 fn compare(
     name: &str,
     seqs: &[Vec<u8>],
@@ -194,12 +244,22 @@ fn compare(
     warnings: Vec<String>,
     cells: usize,
     likely: Option<Likely>,
+    pool: Option<&ThreadPool>,
 ) -> (Result<Vec<String>>, Vec<(usize, usize)>) {
     let mut tally = Tally::new(name, seqs, search, warnings);
     CELLS_LEFT.set(cells);
-    let visited = match likely {
-        Some(likely) => tally.likely(likely),
-        None => tally.every(),
+    let visited = match pool {
+        Some(pool) => tally.across(likely, pool),
+        None => {
+            let mut tags = Tags::new(seqs, search.both_strands);
+            if likely
+                .as_ref()
+                .is_none_or(|likely| !likely.loose.is_empty())
+            {
+                tags.fill(None);
+            }
+            tally.serially(0, likely, &mut tags, &mut 0)
+        }
     };
     let found = std::mem::take(&mut tally.found);
     (visited.and_then(|()| tally.finish()), found)
@@ -254,65 +314,249 @@ impl<'a> Tally<'a> {
         self.search.mode != Some(MatchMode::All)
     }
 
-    /// The search a pair is compared under: the group's own until [`COUNTED_PAIRS`] pairs collide.
-    fn checked(&self) -> &Search {
-        match (self.colliding < COUNTED_PAIRS, self.nearest()) {
+    /// The search a pair is compared under once `colliding` pairs collide: the group's own until [`COUNTED_PAIRS`] do.
+    fn checked_at(&self, colliding: usize) -> &Search {
+        match (colliding < COUNTED_PAIRS, self.nearest()) {
             (true, _) => self.search,
             (false, true) => &self.exact_only,
             (false, false) => &self.substitutions,
         }
     }
 
-    /// Compare every pair.
-    fn every(&mut self) -> Result<()> {
-        let tags = Tags::new(self.seqs, self.search.both_strands, true);
-        for i in 0..self.seqs.len() {
-            let row = tags.get(i);
-            for j in i + 1..self.seqs.len() {
-                self.pair((i, j), &row, &tags.get(j), &tags)?;
-            }
-        }
-        Ok(())
+    fn checked(&self) -> &Search {
+        self.checked_at(self.colliding)
     }
 
-    /// Compare the pairs that `likely` finds could collide.
-    fn likely(&mut self, mut likely: Likely) -> Result<()> {
+    /// Whether pairs are still compared under the group's own search.
+    fn counting(&self) -> bool {
+        self.colliding < COUNTED_PAIRS
+    }
+
+    /// Compare each row's pairs from `from` on in order, building every tag once pairs outnumber the tags.
+    fn serially(
+        &mut self,
+        from: usize,
+        mut likely: Option<Likely>,
+        tags: &mut Tags,
+        paired: &mut usize,
+    ) -> Result<()> {
         let rows = self.seqs.len();
-        let up_front = !likely.loose.is_empty();
-        let mut tags = Tags::new(self.seqs, self.search.both_strands, up_front);
-        let mut compared = 0;
-        for i in 0..rows {
-            let partners = likely.partners(i, Reach::of(self.checked()));
+        let mut seen = Seen::default();
+        for i in from..rows {
+            let at = likely
+                .as_mut()
+                .map(|likely| likely.plan(Reach::of(self.checked()), None));
+            let partners = Partners::of(i, likely.as_ref().zip(at), &mut seen, rows);
             if partners.is_empty() {
                 continue;
             }
-            compared += partners.len();
-            if compared > rows {
-                tags.fill();
+            *paired += partners.len();
+            if *paired > rows {
+                tags.fill(None);
             }
-            let row = tags.get(i);
-            for j in partners {
-                self.pair((i, j), &row, &tags.get(j), &tags)?;
-            }
+            let row = self.row(i, self.colliding, partners, tags);
+            self.apply(i, row, tags)?;
         }
         Ok(())
     }
 
-    /// Compare one pair, counting it when one read can match both and failing when that is refused.
-    fn pair(
-        &mut self,
+    /// Compare rows ahead across `pool`, then apply them in order, comparing again any row whose pairs could differ.
+    fn across(&mut self, mut likely: Option<Likely>, pool: &ThreadPool) -> Result<()> {
+        let rows = self.seqs.len();
+        let mut tags = Tags::new(self.seqs, self.search.both_strands);
+        if likely
+            .as_ref()
+            .is_none_or(|likely| !likely.loose.is_empty())
+        {
+            tags.fill(Some(pool));
+        }
+        let (mut next, mut batch, mut paired) = (0, FIRST_BATCH, 0);
+        let mut left = CELLS_LEFT.get();
+        let mut seen = Seen::default();
+        while next < rows {
+            let counting = self.counting();
+            let colliding = self.colliding;
+            let at = likely
+                .as_mut()
+                .map(|likely| likely.plan(Reach::of(self.checked()), Some(pool)));
+            let pairs = likely.as_ref().zip(at);
+            let end = match counting {
+                true => rows.min(next.saturating_add(batch)),
+                false => rows,
+            };
+            batch = batch.saturating_mul(2);
+            let pieces = self.ahead(next..end, colliding, pairs, &tags, pool);
+            next = end;
+            for piece in pieces {
+                let (i, row) = match piece {
+                    Piece::Quiet {
+                        partners, cells, ..
+                    } if cells <= left => {
+                        left -= cells;
+                        paired += partners;
+                        continue;
+                    }
+                    Piece::Quiet { from, .. } => {
+                        CELLS_LEFT.set(left);
+                        return self.serially(from, likely, &mut tags, &mut paired);
+                    }
+                    Piece::Loud(i, row) if row.cells > left => {
+                        CELLS_LEFT.set(left);
+                        return self.serially(i, likely, &mut tags, &mut paired);
+                    }
+                    Piece::Loud(i, row) => (i, row),
+                    Piece::Skipped(from) => {
+                        next = from;
+                        break;
+                    }
+                };
+                let settled = !counting
+                    || colliding == self.colliding
+                    || self.colliding + row.collided() < COUNTED_PAIRS;
+                let row = match settled {
+                    true => {
+                        left -= row.cells;
+                        row
+                    }
+                    false => {
+                        CELLS_LEFT.set(left);
+                        let partners = Partners::of(i, pairs, &mut seen, rows);
+                        let row = self.row(i, self.colliding, partners, &tags);
+                        left = CELLS_LEFT.get();
+                        row
+                    }
+                };
+                paired += row.partners;
+                if let Err(refusal) = self.apply(i, row, &tags) {
+                    CELLS_LEFT.set(left);
+                    return Err(refusal);
+                }
+                if self.counting() != counting {
+                    next = i + 1;
+                    break;
+                }
+            }
+            if paired > rows {
+                tags.fill(Some(pool));
+            }
+        }
+        CELLS_LEFT.set(left);
+        Ok(())
+    }
+
+    /// The rows compared across `pool` as if `colliding` pairs collided before each, with cells to spare.
+    fn ahead(
+        &self,
+        rows: Range<usize>,
+        colliding: usize,
+        pairs: Option<(&Likely, usize)>,
+        tags: &Tags,
+        pool: &ThreadPool,
+    ) -> Vec<Piece> {
+        let refused = AtomicUsize::new(usize::MAX);
+        let size = rows.len().div_ceil(8 * pool.current_num_threads()).max(1);
+        let chunks: Vec<Range<usize>> = rows
+            .clone()
+            .step_by(size)
+            .map(|from| from..rows.end.min(from + size))
+            .collect();
+        let pieces: Vec<Vec<Piece>> = pool.install(|| {
+            chunks
+                .into_par_iter()
+                .map(|chunk| self.chunk(chunk, colliding, pairs, tags, &refused))
+                .collect()
+        });
+        pieces.into_iter().flatten().collect()
+    }
+
+    /// The rows of one chunk compared as [`Tally::ahead`] compares them.
+    fn chunk(
+        &self,
+        rows: Range<usize>,
+        colliding: usize,
+        pairs: Option<(&Likely, usize)>,
+        tags: &Tags,
+        refused: &AtomicUsize,
+    ) -> Vec<Piece> {
+        let mut pieces = Vec::new();
+        let mut seen = Seen::default();
+        let (mut from, mut partners, mut cells) = (rows.start, 0, 0);
+        for i in rows {
+            if i > refused.load(atomic::Ordering::Relaxed) {
+                pieces.push(Piece::Quiet {
+                    from,
+                    partners,
+                    cells,
+                });
+                pieces.push(Piece::Skipped(i));
+                return pieces;
+            }
+            CELLS_LEFT.set(usize::MAX);
+            let listed = Partners::of(i, pairs, &mut seen, self.seqs.len());
+            let mut row = self.row(i, colliding, listed, tags);
+            row.cells = usize::MAX - CELLS_LEFT.get();
+            if row.found.is_empty() {
+                partners += row.partners;
+                cells += row.cells;
+                continue;
+            }
+            if row.collided() < row.found.len() {
+                refused.fetch_min(i, atomic::Ordering::Relaxed);
+            }
+            pieces.push(Piece::Quiet {
+                from,
+                partners,
+                cells,
+            });
+            pieces.push(Piece::Loud(i, row));
+            (from, partners, cells) = (i + 1, 0, 0);
+        }
+        pieces.push(Piece::Quiet {
+            from,
+            partners,
+            cells,
+        });
+        pieces
+    }
+
+    /// Compare row `i` with its partners as if `colliding` pairs collided before it, stopping at a refused pair.
+    fn row(&self, i: usize, colliding: usize, partners: Partners, tags: &Tags) -> Row {
+        let mut row = Row {
+            partners: partners.len(),
+            ..Row::default()
+        };
+        if row.partners == 0 {
+            return row;
+        }
+        let strands = tags.get(i);
+        let mut collided = 0;
+        for j in partners.iter() {
+            let checked = self.checked_at(colliding + collided);
+            let Some(judged) = self.judge((i, j), &strands, &tags.get(j), checked) else {
+                continue;
+            };
+            let refused = !matches!(judged, Judged::Collides { .. });
+            collided += usize::from(!refused);
+            row.found.push((j, judged));
+            if refused {
+                break;
+            }
+        }
+        row
+    }
+
+    /// What one read matching both tags of a pair under `checked` gives, or `None` if none can.
+    fn judge(
+        &self,
         (i, j): (usize, usize),
         a: &Strands,
         b: &Strands,
-        tags: &Tags,
-    ) -> Result<()> {
+        checked: &Search,
+    ) -> Option<Judged> {
         let (name, seqs, shape) = (self.name, self.seqs, self.shape);
         let strands = a.1.as_deref().zip(b.1.as_deref());
         let (a, b) = (&*a.0, &*b.0);
-        let Some(found) = collision(a, b, strands, self.checked(), shape) else {
-            return Ok(());
-        };
-        self.found.push((i, j));
+        let found = collision(a, b, strands, checked, shape)?;
         let plain = match self.search.dist.indel {
             0 => None,
             _ => collision(a, b, strands, &self.substitutions, shape),
@@ -331,7 +575,9 @@ impl<'a> Tally<'a> {
         };
         if found.exact {
             let found = collision(a, b, None, &self.exact_only, shape).unwrap_or(found);
-            bail!("{}", indistinguishable(name, &seqs[i], &seqs[j], &found));
+            return Some(Judged::Exact(indistinguishable(
+                name, &seqs[i], &seqs[j], &found,
+            )));
         }
         let (verb, witness) = match bases {
             Some(bases) => ("can", format!("(the bases `{bases}` match both{strand})")),
@@ -342,17 +588,37 @@ impl<'a> Tally<'a> {
             "group `{name}`: tags `{a_s}` and `{b_s}` {verb} both match one read within dist={budget} {witness}"
         );
         if !self.nearest() && !needs_indel {
-            let exact = exact_pair(seqs, tags, &self.exact_only, shape, EXACT_PAIRS);
-            if let Some((i, j, found)) = exact {
-                bail!("{}", indistinguishable(name, &seqs[i], &seqs[j], &found));
-            }
-            bail!("{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs");
+            return Some(Judged::Tie(overlap));
         }
-        self.colliding += 1;
-        self.compared += usize::from(found.bases.is_some());
-        if self.colliding <= LISTED_PAIRS {
-            let consequence = self.consequence();
-            self.warnings.push(format!("{overlap}; {consequence}"));
+        Some(Judged::Collides {
+            overlap,
+            compared: found.bases.is_some(),
+        })
+    }
+
+    /// Count the pairs of row `i` that collide, in order, failing at one that is refused.
+    fn apply(&mut self, i: usize, row: Row, tags: &Tags) -> Result<()> {
+        for (j, judged) in row.found {
+            self.found.push((i, j));
+            match judged {
+                Judged::Collides { overlap, compared } => {
+                    self.colliding += 1;
+                    self.compared += usize::from(compared);
+                    if self.colliding <= LISTED_PAIRS {
+                        let consequence = self.consequence();
+                        self.warnings.push(format!("{overlap}; {consequence}"));
+                    }
+                }
+                Judged::Exact(refusal) => bail!("{refusal}"),
+                Judged::Tie(overlap) => {
+                    let (name, seqs) = (self.name, self.seqs);
+                    let exact = exact_pair(seqs, tags, &self.exact_only, self.shape, EXACT_PAIRS);
+                    if let Some((i, j, found)) = exact {
+                        bail!("{}", indistinguishable(name, &seqs[i], &seqs[j], &found));
+                    }
+                    bail!("{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs");
+                }
+            }
         }
         Ok(())
     }
@@ -415,23 +681,30 @@ struct Tags<'a> {
 }
 
 impl<'a> Tags<'a> {
-    fn new(seqs: &'a [Vec<u8>], both_strands: bool, up_front: bool) -> Self {
-        let built = |build: fn(&[u8]) -> Tag, wanted: bool| match up_front && wanted {
-            true => seqs.iter().map(|seq| build(seq)).collect(),
-            false => Vec::new(),
-        };
+    fn new(seqs: &'a [Vec<u8>], both_strands: bool) -> Self {
         Tags {
             seqs,
             both_strands,
-            forward: built(Tag::new, true),
-            flipped: built(Tag::flipped, both_strands),
+            forward: Vec::new(),
+            flipped: Vec::new(),
         }
     }
 
-    /// Build every tag now, once more pairs are compared than there are tags.
-    fn fill(&mut self) {
-        if self.forward.is_empty() {
-            *self = Tags::new(self.seqs, self.both_strands, true);
+    /// Build every tag now, across `pool` when there is one.
+    fn fill(&mut self, pool: Option<&ThreadPool>) {
+        if !self.forward.is_empty() {
+            return;
+        }
+        let seqs = self.seqs;
+        let built = |build: fn(&[u8]) -> Tag| -> Vec<Tag> {
+            match pool {
+                Some(pool) => pool.install(|| seqs.par_iter().map(|seq| build(seq)).collect()),
+                None => seqs.iter().map(|seq| build(seq)).collect(),
+            }
+        };
+        self.forward = built(Tag::new);
+        if self.both_strands {
+            self.flipped = built(Tag::flipped);
         }
     }
 
@@ -449,6 +722,102 @@ fn held(built: &[Tag], i: usize, build: impl FnOnce() -> Tag) -> Cow<'_, Tag> {
     built
         .get(i)
         .map_or_else(|| Cow::Owned(build()), Cow::Borrowed)
+}
+
+/// The tags after a row that it is compared with, in order.
+enum Partners {
+    Later(Range<usize>),
+    Listed(Vec<usize>),
+}
+
+impl Partners {
+    /// The partners of row `i` of `rows`: those that `pairs` finds, or every later tag.
+    fn of(i: usize, pairs: Option<(&Likely, usize)>, seen: &mut Seen, rows: usize) -> Self {
+        match pairs {
+            Some((likely, at)) => Partners::Listed(likely.partners(i, at, seen)),
+            None => Partners::Later(i + 1..rows),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Partners::Later(later) => later.len(),
+            Partners::Listed(listed) => listed.len(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        let (later, listed) = match self {
+            Partners::Later(later) => (later.clone(), &[][..]),
+            Partners::Listed(listed) => (0..0, listed.as_slice()),
+        };
+        later.chain(listed.iter().copied())
+    }
+}
+
+/// The pairs of one row that one read can match, up to one refused, with its partners and the table cells it drew.
+#[derive(Default)]
+struct Row {
+    partners: usize,
+    cells: usize,
+    found: Vec<(usize, Judged)>,
+}
+
+impl Row {
+    /// The pairs found that are counted rather than refused.
+    fn collided(&self) -> usize {
+        let counted = |(_, judged): &&(usize, Judged)| matches!(judged, Judged::Collides { .. });
+        self.found.iter().filter(counted).count()
+    }
+}
+
+/// What one pair that one read can match gives.
+enum Judged {
+    /// A pair warned about, with its warning and whether bases matching both were found.
+    Collides { overlap: String, compared: bool },
+    /// The refusal of a pair that one read matches with zero errors.
+    Exact(String),
+    /// A pair that one read matches without an indel under `mode=all`, which is refused.
+    Tie(String),
+}
+
+/// What comparing a chunk of rows ahead gives, in order.
+enum Piece {
+    /// Rows from `from` on whose pairs no read can match, with the partners and cells they drew.
+    Quiet {
+        from: usize,
+        partners: usize,
+        cells: usize,
+    },
+    /// A row with pairs that one read can match.
+    Loud(usize, Row),
+    /// The rows from here on, skipped after a row with a refused pair.
+    Skipped(usize),
+}
+
+/// The tags met while gathering one row's partners, as bits that are cleared after each row.
+#[derive(Default)]
+struct Seen(Vec<u64>);
+
+impl Seen {
+    /// Whether tag `j` of `count` is met for the first time, marking it met.
+    fn meet(&mut self, j: u32, count: usize) -> bool {
+        if self.0.is_empty() {
+            self.0 = vec![0; count.div_ceil(64)];
+        }
+        let (word, bit) = (j as usize / 64, 1u64 << (j % 64));
+        let first = self.0[word] & bit == 0;
+        self.0[word] |= bit;
+        first
+    }
+
+    fn forget(&mut self, j: u32) {
+        self.0[j as usize / 64] &= !(1u64 << (j % 64));
+    }
 }
 
 /// What two plain tags of one length share when [`collision`] finds them a read or fills a table.
@@ -475,7 +844,7 @@ impl Reach {
     }
 
     /// Whether the plain tag of probe `other` is within reach of the row tag `row`.
-    fn admits(self, row: &Row, other: &Probe, len: usize, shape: Shape) -> bool {
+    fn admits(self, row: &Sides, other: &Probe, len: usize, shape: Shape) -> bool {
         match self {
             Reach::Substitutions(most) => {
                 let within = |code| differ(code, other.code) <= most;
@@ -507,7 +876,7 @@ fn packed(seq: &[u8]) -> Option<u64> {
         return None;
     }
     seq.iter().rev().try_fold(0, |code, &base| {
-        let set = mask(base);
+        let set = SETS[usize::from(base)];
         (set.count_ones() == 1).then(|| code << 2 | u64::from(set.trailing_zeros()))
     })
 }
@@ -539,14 +908,6 @@ struct Probe {
 }
 
 impl Probe {
-    /// A cache entry not built yet, which no built probe equals.
-    const UNBUILT: Probe = Probe {
-        code: 0,
-        grams: 0,
-        counts: [0; 4],
-        loose: u8::MAX,
-    };
-
     fn new(code: u64, len: usize) -> Self {
         let mut probe = Probe {
             code,
@@ -611,7 +972,7 @@ impl Probe {
 }
 
 /// The probe of a row tag and, under `bothStrands`, of its reverse complement.
-struct Row {
+struct Sides {
     forward: Probe,
     flipped: Option<Probe>,
 }
@@ -624,18 +985,20 @@ struct Likely {
     codes: Vec<u64>,
     members: Vec<u32>,
     loose: Vec<usize>,
-    seen: Vec<u32>,
     probes: Vec<Probe>,
     plans: Vec<(Reach, Option<Grams>)>,
 }
 
 impl Likely {
     /// The pairs worth comparing, or `None` when fewer than two tags are plain ACGT of one length.
-    fn new(seqs: &[Vec<u8>], search: &Search) -> Option<Self> {
+    fn new(seqs: &[Vec<u8>], search: &Search, pool: Option<&ThreadPool>) -> Option<Self> {
         if u32::try_from(seqs.len()).is_err() {
             return None;
         }
-        let codes: Vec<Option<u64>> = seqs.iter().map(|seq| packed(seq)).collect();
+        let codes: Vec<Option<u64>> = match pool {
+            Some(pool) => pool.install(|| seqs.par_iter().map(|seq| packed(seq)).collect()),
+            None => seqs.iter().map(|seq| packed(seq)).collect(),
+        };
         let mut lengths = [0usize; 33];
         for (seq, code) in seqs.iter().zip(&codes) {
             lengths[seq.len().min(32)] += usize::from(code.is_some());
@@ -644,41 +1007,61 @@ impl Likely {
         if lengths[len] < 2 {
             return None;
         }
-        let (members, loose): (Vec<usize>, Vec<usize>) =
-            (0..seqs.len()).partition(|&i| codes[i].is_some() && seqs[i].len() == len);
+        let plain = |&i: &usize| codes[i].is_some() && seqs[i].len() == len;
+        let (members, loose, codes) = match pool {
+            Some(pool) => pool.install(|| {
+                let tags = 0..seqs.len();
+                let members = tags.clone().into_par_iter().filter(plain);
+                let loose = tags.into_par_iter().filter(|i| !plain(i)).collect();
+                let codes = codes.par_iter().map(|code| code.unwrap_or_default());
+                (members.map(|i| i as u32).collect(), loose, codes.collect())
+            }),
+            None => {
+                let (members, loose): (Vec<usize>, Vec<usize>) = (0..seqs.len()).partition(plain);
+                let codes = codes.iter().map(|code| code.unwrap_or_default()).collect();
+                (
+                    members.into_iter().map(|i| i as u32).collect(),
+                    loose,
+                    codes,
+                )
+            }
+        };
         Some(Likely {
             len,
             both_strands: search.both_strands,
             shape: Shape::of(search.anchor),
-            codes: codes.into_iter().map(Option::unwrap_or_default).collect(),
-            members: members.into_iter().map(|i| i as u32).collect(),
+            codes,
+            members,
             loose,
-            seen: vec![u32::MAX; seqs.len()],
             probes: Vec::new(),
             plans: Vec::new(),
         })
     }
 
-    /// The tags after `i` that might collide with it under `reach`, in order.
-    fn partners(&mut self, i: usize, reach: Reach) -> Vec<usize> {
+    /// The tags after `i` that might collide with it under the reach of plan `at`, in order.
+    fn partners(&self, i: usize, at: usize, seen: &mut Seen) -> Vec<usize> {
         if self.loose.binary_search(&i).is_ok() {
             return (i + 1..self.codes.len()).collect();
         }
-        let at = self.plan(reach);
-        let mut partners = self.near(i, reach, at);
+        let mut partners = self.near(i, at, seen);
         let after = self.loose.partition_point(|&j| j <= i);
         partners.extend_from_slice(&self.loose[after..]);
         partners.sort();
         partners
     }
 
-    /// Where the plan for `reach` is kept, made the first time it is needed.
-    fn plan(&mut self, reach: Reach) -> usize {
+    /// Where the plan for `reach` is kept, made across any `pool` the first time it is needed.
+    fn plan(&mut self, reach: Reach, pool: Option<&ThreadPool>) -> usize {
         if let Some(at) = self.plans.iter().position(|&(seen, _)| seen == reach) {
             return at;
         }
         if matches!(reach, Reach::Edits(..)) && self.probes.is_empty() {
-            self.probes = vec![Probe::UNBUILT; self.codes.len()];
+            let len = self.len;
+            let probe = |&code: &u64| Probe::new(code, len);
+            self.probes = match pool {
+                Some(pool) => pool.install(|| self.codes.par_iter().map(probe).collect()),
+                None => self.codes.iter().map(probe).collect(),
+            };
         }
         let grams = Grams::plan(
             reach,
@@ -686,26 +1069,16 @@ impl Likely {
             &self.codes,
             &self.members,
             self.both_strands,
+            pool,
         );
         self.plans.push((reach, grams));
         self.plans.len() - 1
     }
 
-    /// The plain tags after `i` within `reach`, found by shared blocks when those narrow them enough.
-    fn near(&mut self, i: usize, reach: Reach, at: usize) -> Vec<usize> {
-        let Likely {
-            len,
-            both_strands,
-            shape,
-            codes,
-            members,
-            loose,
-            seen,
-            probes,
-            plans,
-            ..
-        } = self;
-        let (len, shape, codes, row) = (*len, *shape, &*codes, i as u32);
+    /// The plain tags after `i` within the reach of plan `at`, found by shared blocks when those narrow them enough.
+    fn near(&self, i: usize, at: usize, seen: &mut Seen) -> Vec<usize> {
+        let (reach, plan) = (self.plans[at].0, &self.plans[at].1);
+        let (len, shape, codes, row) = (self.len, self.shape, &self.codes, i as u32);
         let side = |code| match reach {
             Reach::Edits(..) => Probe::new(code, len),
             Reach::Substitutions(_) => Probe {
@@ -713,24 +1086,19 @@ impl Likely {
                 ..Probe::default()
             },
         };
-        let sides = Row {
+        let sides = Sides {
             forward: side(codes[i]),
-            flipped: both_strands.then(|| side(flipped_code(codes[i], len))),
+            flipped: self.both_strands.then(|| side(flipped_code(codes[i], len))),
         };
-        let mut admits = |j: usize| {
+        let admits = |j: usize| {
             let other = match reach {
-                Reach::Edits(..) => {
-                    if probes[j].loose == Probe::UNBUILT.loose {
-                        probes[j] = Probe::new(codes[j], len);
-                    }
-                    probes[j]
-                }
+                Reach::Edits(..) => self.probes[j],
                 Reach::Substitutions(_) => side(codes[j]),
             };
             reach.admits(&sides, &other, len, shape)
         };
-        let later = &members[i - loose.partition_point(|&j| j < i) + 1..];
-        if let Some(grams) = &plans[at].1 {
+        let later = &self.members[i - self.loose.partition_point(|&j| j < i) + 1..];
+        if let Some(grams) = plan {
             let keys = once(sides.forward).chain(sides.flipped);
             let runs: SmallVec<[&[u32]; 8]> = keys
                 .flat_map(|side| grams.lookups(side.code))
@@ -738,11 +1106,21 @@ impl Likely {
                 .map(|tags| &tags[tags.partition_point(|&j| j <= row)..])
                 .collect();
             if 2 * runs.iter().map(|run| run.len()).sum::<usize>() <= later.len() {
+                if let [run] = runs.as_slice() {
+                    return run
+                        .iter()
+                        .map(|&j| j as usize)
+                        .filter(|&j| admits(j))
+                        .collect();
+                }
                 let mut near = Vec::new();
                 for &j in runs.iter().flat_map(|run| run.iter()) {
-                    if std::mem::replace(&mut seen[j as usize], row) != row && admits(j as usize) {
+                    if seen.meet(j, codes.len()) && admits(j as usize) {
                         near.push(j as usize);
                     }
+                }
+                for &j in runs.iter().flat_map(|run| run.iter()) {
+                    seen.forget(j);
                 }
                 near.sort_unstable();
                 return near;
@@ -815,6 +1193,7 @@ impl Grams {
         codes: &[u64],
         members: &[u32],
         both_strands: bool,
+        pool: Option<&ThreadPool>,
     ) -> Option<Self> {
         let blocks = reach.most().checked_add(1)?;
         let shares = base_shares(codes, members, len);
@@ -853,30 +1232,31 @@ impl Grams {
             }
         }
         let (total, q, starts) = best?;
-        (4.0 * total <= count).then(|| Grams::new(reach, len, q, starts, codes, members))
-    }
-
-    fn new(
-        reach: Reach,
-        len: usize,
-        q: usize,
-        starts: Vec<usize>,
-        codes: &[u64],
-        members: &[u32],
-    ) -> Self {
-        let mut grams = Grams {
+        let grams = Grams {
             reach,
             len,
             q,
             starts,
             columns: (0..=len - q).map(|_| None).collect(),
         };
-        for (from, _) in grams.lookups(0) {
-            if grams.columns[from].is_none() {
-                grams.columns[from] = Some(Column::new(members, codes, from, q));
-            }
+        (4.0 * total <= count).then(|| grams.indexed(codes, members, pool))
+    }
+
+    /// These blocks with a column for each position they are looked up at, built across any `pool`.
+    fn indexed(mut self, codes: &[u64], members: &[u32], pool: Option<&ThreadPool>) -> Self {
+        let mut froms: Vec<usize> = self.lookups(0).iter().map(|&(from, _)| from).collect();
+        froms.sort_unstable();
+        froms.dedup();
+        let q = self.q;
+        let column = |&from: &usize| (from, Column::new(members, codes, from, q, pool));
+        let columns: Vec<(usize, Column)> = match pool {
+            Some(pool) => pool.install(|| froms.par_iter().map(column).collect()),
+            None => froms.iter().map(column).collect(),
+        };
+        for (from, column) in columns {
+            self.columns[from] = Some(column);
         }
-        grams
+        self
     }
 
     /// The positions and bases looked up for the tags within reach of the tag of bases `code`.
@@ -913,30 +1293,76 @@ struct Column {
 }
 
 impl Column {
-    fn new(members: &[u32], codes: &[u64], from: usize, q: usize) -> Self {
+    /// The members, which are in order, sorted across any `pool` by their bases here and then by position.
+    fn new(
+        members: &[u32],
+        codes: &[u64],
+        from: usize,
+        q: usize,
+        pool: Option<&ThreadPool>,
+    ) -> Self {
         let bits = 2 * q as u32;
         let shift = bits - bits.min(members.len().max(2).ilog2());
         let key = |tag: u32| bases(codes[tag as usize], from, q);
         let lead = |tag: u32| (key(tag) >> shift) as usize;
         let mut starts = vec![0u32; (1 << (bits - shift)) + 1];
-        for &tag in members {
-            starts[lead(tag) + 1] += 1;
-        }
-        for at in 1..starts.len() {
-            starts[at] += starts[at - 1];
-        }
-        let mut next = starts.clone();
-        let mut tags = vec![0u32; members.len()];
-        for &tag in members {
-            let slot = &mut next[lead(tag)];
-            tags[*slot as usize] = tag;
-            *slot += 1;
-        }
-        if shift > 0 {
-            for run in starts.windows(2) {
-                tags[run[0] as usize..run[1] as usize].sort_unstable_by_key(|&tag| (key(tag), tag));
+        // Sorting across threads pays where the serial scatter would fall across many leads.
+        let sorted = members.len() >= PARALLEL_TAGS && bits - shift > 16;
+        let summed = |starts: &mut [u32]| {
+            for at in 1..starts.len() {
+                starts[at] += starts[at - 1];
             }
-        }
+        };
+        let tags = match pool {
+            Some(pool) if sorted && bits <= 32 => {
+                let keyed = pool.install(|| {
+                    let mut keyed: Vec<u64> = members
+                        .par_iter()
+                        .map(|&tag| key(tag) << 32 | u64::from(tag))
+                        .collect();
+                    keyed.par_sort_unstable();
+                    keyed
+                });
+                for &keyed in &keyed {
+                    starts[(keyed >> 32 >> shift) as usize + 1] += 1;
+                }
+                summed(&mut starts);
+                pool.install(|| keyed.into_par_iter().map(|keyed| keyed as u32).collect())
+            }
+            Some(pool) if sorted => {
+                let keyed = pool.install(|| {
+                    let mut keyed: Vec<(u64, u32)> =
+                        members.par_iter().map(|&tag| (key(tag), tag)).collect();
+                    keyed.par_sort_unstable();
+                    keyed
+                });
+                for &(key, _) in &keyed {
+                    starts[(key >> shift) as usize + 1] += 1;
+                }
+                summed(&mut starts);
+                pool.install(|| keyed.into_par_iter().map(|(_, tag)| tag).collect())
+            }
+            _ => {
+                for &tag in members {
+                    starts[lead(tag) + 1] += 1;
+                }
+                summed(&mut starts);
+                let mut next = starts.clone();
+                let mut tags = vec![0u32; members.len()];
+                for &tag in members {
+                    let slot = &mut next[lead(tag)];
+                    tags[*slot as usize] = tag;
+                    *slot += 1;
+                }
+                if shift > 0 {
+                    for run in starts.windows(2) {
+                        let run = &mut tags[run[0] as usize..run[1] as usize];
+                        run.sort_unstable_by_key(|&tag| (key(tag), tag));
+                    }
+                }
+                tags
+            }
+        };
         Column {
             from,
             q,
@@ -1901,7 +2327,7 @@ mod tests {
     }
 
     fn check(tags: &[&str], dist: Dist, mode: MatchMode) -> Result<Vec<String>> {
-        validate_group("g", &seqs(tags), &search(dist, mode))
+        validate_group("g", &seqs(tags), &search(dist, mode), 1)
     }
 
     fn budget(mismatch: usize, indel: usize) -> Dist {
@@ -1967,8 +2393,8 @@ mod tests {
 
     /// The warnings of `tags` under `dist` with no mode written, checked to equal those under `mode=nearest`.
     fn as_under_nearest(tags: &[Vec<u8>], dist: Dist) -> Vec<String> {
-        let by_default = validate_group("g", tags, &unset(dist)).unwrap();
-        let nearest = validate_group("g", tags, &search(dist, MatchMode::Nearest)).unwrap();
+        let by_default = validate_group("g", tags, &unset(dist), 1).unwrap();
+        let nearest = validate_group("g", tags, &search(dist, MatchMode::Nearest), 1).unwrap();
         assert_eq!(by_default, nearest);
         by_default
     }
@@ -2042,7 +2468,7 @@ mod tests {
     fn test_mode_all_stops_counting_but_still_refuses_pairs_without_an_indel() {
         // Barcodes three substitutions apart collide only through an indel.
         let mut tags = spread_barcodes(96, 8, 3);
-        let w = validate_group("g", &tags, &search(budget(1, 1), MatchMode::All)).unwrap();
+        let w = validate_group("g", &tags, &search(budget(1, 1), MatchMode::All), 1).unwrap();
         assert_eq!(w.len(), 12, "ten pairs and two counts: {w:?}");
         let more = "at least 990 more pairs (counting stopped at 1000)";
         assert!(w[10].contains(more), "{w:?}");
@@ -2054,7 +2480,7 @@ mod tests {
         near[0] = other(near[0]);
         near[7] = other(near[7]);
         tags.push(near.clone());
-        let err = validate_group("g", &tags, &search(budget(1, 1), MatchMode::All))
+        let err = validate_group("g", &tags, &search(budget(1, 1), MatchMode::All), 1)
             .unwrap_err()
             .to_string();
         let pair = format!(
@@ -2110,7 +2536,7 @@ mod tests {
     fn test_well_separated_barcodes_pass() {
         // No read is within one substitution of two barcodes three substitutions apart.
         let tags = spread_barcodes(96, 8, 3);
-        let w = validate_group("g", &tags, &search(dist(1), MatchMode::All)).unwrap();
+        let w = validate_group("g", &tags, &search(dist(1), MatchMode::All), 1).unwrap();
         assert!(w.is_empty(), "well-separated barcodes are clean: {w:?}");
     }
 
@@ -2133,7 +2559,7 @@ mod tests {
             (["GTAC", "ACGTAC"], false, true),
         ] {
             let tags = seqs(&tags);
-            let refused = |search: Search| validate_group("g", &tags, &search).is_err();
+            let refused = |search: Search| validate_group("g", &tags, &search, 1).is_err();
             assert!(refused(shaped(None, false, None)), "{tags:?} slide");
             assert_eq!(refused(shaped(five, false, None)), at_five, "{tags:?} 5p");
             assert_eq!(
@@ -2147,10 +2573,10 @@ mod tests {
     #[test]
     fn test_both_strands_compares_each_tag_with_the_other_reverse_complemented() {
         let tags = seqs(&["ACGTACGG", "CCGTACGT"]);
-        assert!(validate_group("g", &tags, &shaped(None, false, None))
+        assert!(validate_group("g", &tags, &shaped(None, false, None), 1)
             .unwrap()
             .is_empty());
-        let err = validate_group("g", &tags, &shaped(None, true, None))
+        let err = validate_group("g", &tags, &shaped(None, true, None), 1)
             .unwrap_err()
             .to_string();
         assert!(err.contains("one on each strand"), "{err}");
@@ -2164,12 +2590,12 @@ mod tests {
             dist: dist(1),
             ..shaped(None, false, Some(6))
         };
-        assert!(validate_group("g", &tags, &narrow).unwrap().is_empty());
+        assert!(validate_group("g", &tags, &narrow, 1).unwrap().is_empty());
         let wide = Search {
             window: Some(8),
             ..narrow
         };
-        assert!(validate_group("g", &tags, &wide).is_err());
+        assert!(validate_group("g", &tags, &wide, 1).is_err());
     }
 
     #[test]
@@ -2180,7 +2606,7 @@ mod tests {
             dist: budget(0, 1),
             ..shaped(Some(Anchor::FivePrime), false, None)
         };
-        let w = validate_group("g", &tags, &five).unwrap();
+        let w = validate_group("g", &tags, &five, 1).unwrap();
         assert!(
             w[0].contains("within dist=0:1 (the bases `ACTGTACGT` match both)"),
             "{w:?}"
@@ -2200,11 +2626,11 @@ mod tests {
     #[test]
     fn test_long_tags_too_costly_to_compare_are_taken_to_collide() {
         let tags = long_pair();
-        let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::Nearest)).unwrap();
+        let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::Nearest), 1).unwrap();
         let unchecked = "may both match one read within dist=0:8 (too costly to compare exactly under this indel budget)";
         assert!(w.len() == 1 && w[0].contains(unchecked), "{w:?}");
         assert_eq!(as_under_nearest(&tags, budget(0, 8)), w);
-        let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::All)).unwrap();
+        let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::All), 1).unwrap();
         let count = "group `g`: 1 pair of tags may match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)";
         assert!(
             w.len() == 2 && w[0].contains(unchecked) && w[1] == count,
@@ -2214,7 +2640,12 @@ mod tests {
 
     #[test]
     fn test_long_tags_under_a_smaller_indel_budget_are_compared_exactly() {
-        let w = validate_group("g", &long_pair(), &search(budget(0, 7), MatchMode::Nearest));
+        let w = validate_group(
+            "g",
+            &long_pair(),
+            &search(budget(0, 7), MatchMode::Nearest),
+            1,
+        );
         let w = w.unwrap();
         let checked = "can both match one read within dist=0:7 (the bases `";
         assert!(w.len() == 1 && w[0].contains(checked), "{w:?}");
@@ -2229,7 +2660,9 @@ mod tests {
                 both_strands: true,
                 ..search(dist(0), mode)
             };
-            let err = validate_group("g", &tags, &both).unwrap_err().to_string();
+            let err = validate_group("g", &tags, &both, 1)
+                .unwrap_err()
+                .to_string();
             let reason = "tags `ATACCAACGC` and `GCGTTGGTAT` are reverse complements of each other (the bases `ATACCAACGC` match both with zero errors, one on each strand), so bothStrands=true cannot tell them apart; drop bothStrands to match each tag on the forward strand only, or remove one of them";
             assert!(err.ends_with(reason), "{err}");
         }
@@ -2238,7 +2671,7 @@ mod tests {
             both_strands: true,
             ..unset(dist(0))
         };
-        let err = validate_group("g", &seqs(&["ACGT", "ACGTAC"]), &both)
+        let err = validate_group("g", &seqs(&["ACGT", "ACGTAC"]), &both, 1)
             .unwrap_err()
             .to_string();
         let same = err.contains("are indistinguishable") && !err.contains("bothStrands");
@@ -2250,7 +2683,7 @@ mod tests {
         // AAAA and AATT differ by two substitutions, and every read holding GGGGCC holds GGGG.
         let tags = seqs(&["AAAA", "AATT", "GGGGCC", "GGGG"]);
         for checked in [unset(dist(1)), search(dist(1), MatchMode::All)] {
-            let err = validate_group("g", &tags, &checked)
+            let err = validate_group("g", &tags, &checked, 1)
                 .unwrap_err()
                 .to_string();
             let reason = "tags `GGGGCC` and `GGGG` are indistinguishable";
@@ -2261,7 +2694,9 @@ mod tests {
             both_strands: true,
             ..unset(dist(1))
         };
-        let err = validate_group("g", &tags, &both).unwrap_err().to_string();
+        let err = validate_group("g", &tags, &both, 1)
+            .unwrap_err()
+            .to_string();
         let reason = "tags `ATACCAACGC` and `GCGTTGGTAT` are reverse complements of each other";
         assert!(err.contains(reason), "{err}");
     }
@@ -2273,7 +2708,7 @@ mod tests {
             both_strands: true,
             ..unset(dist(0))
         };
-        let err = validate_group("g", &seqs(&["AAGG", "CCTY"]), &both)
+        let err = validate_group("g", &seqs(&["AAGG", "CCTY"]), &both, 1)
             .unwrap_err()
             .to_string();
         let reason = "tags `AAGG` and `CCTY` each match the other's reverse complement (the bases `AAGG` match both with zero errors, one on each strand)";
@@ -2293,7 +2728,7 @@ mod tests {
         let mut tags = after_a_close_pair(3_000);
         tags.push(tags[1_500].clone());
         let shown = String::from_utf8_lossy(&tags[1_500]).into_owned();
-        let err = validate_group("g", &tags, &unset(dist(1)))
+        let err = validate_group("g", &tags, &unset(dist(1)), 1)
             .unwrap_err()
             .to_string();
         let reason = format!("tags `{shown}` and `{shown}` are indistinguishable");
@@ -2307,7 +2742,9 @@ mod tests {
             both_strands: true,
             ..unset(dist(1))
         };
-        let err = validate_group("g", &tags, &both).unwrap_err().to_string();
+        let err = validate_group("g", &tags, &both, 1)
+            .unwrap_err()
+            .to_string();
         let reason = format!("tags `{shown}` and `{flipped_shown}` are reverse complements");
         assert!(err.contains(&reason), "{err}");
     }
@@ -2319,7 +2756,7 @@ mod tests {
         let long = Rng(0x7a11).sample(16, b"ACGT");
         tags.extend([long.clone(), long[..12].to_vec()]);
         assert!(tags.len() * (tags.len() - 1) / 2 > 1 << 20);
-        let err = validate_group("g", &tags, &search(dist(1), MatchMode::All))
+        let err = validate_group("g", &tags, &search(dist(1), MatchMode::All), 1)
             .unwrap_err()
             .to_string();
         let plain =
@@ -2332,7 +2769,8 @@ mod tests {
         let mut seqs = after_a_close_pair(3_000);
         seqs.push(seqs[1_500].to_ascii_lowercase());
         let pair = |seqs: &[Vec<u8>], search: &Search| {
-            let tags = Tags::new(seqs, search.both_strands, true);
+            let mut tags = Tags::new(seqs, search.both_strands);
+            tags.fill(None);
             exact_pair(seqs, &tags, search, Shape::of(None), 0).map(|(i, j, _)| (i, j))
         };
         assert_eq!(
@@ -2355,7 +2793,8 @@ mod tests {
     fn test_other_sets_are_compared_pair_by_pair_up_to_the_limit() {
         // ACGN and ACGT, the first and last tags, form the second pair compared.
         let seqs = seqs(&["ACGN", "TTTT", "ACGT"]);
-        let tags = Tags::new(&seqs, false, true);
+        let mut tags = Tags::new(&seqs, false);
+        tags.fill(None);
         let pair = |limit| {
             exact_pair(&seqs, &tags, &unset(dist(0)), Shape::of(None), limit)
                 .map(|(i, j, _)| (i, j))
@@ -2373,19 +2812,19 @@ mod tests {
             window: Some(141),
             ..search(budget(0, 8), MatchMode::Nearest)
         };
-        assert!(validate_group("g", &tags, &narrow).unwrap().is_empty());
+        assert!(validate_group("g", &tags, &narrow, 1).unwrap().is_empty());
         let narrow = Search {
             window: Some(141),
             ..unset(budget(0, 8))
         };
-        assert!(validate_group("g", &tags, &narrow).is_ok());
+        assert!(validate_group("g", &tags, &narrow, 1).is_ok());
     }
 
     #[test]
     fn test_totals_say_may_when_any_counted_pair_was_not_compared_exactly() {
         let mut tags = long_pair();
         tags.push(b"ACGTTGCAACGT".to_vec());
-        let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::All)).unwrap();
+        let w = validate_group("g", &tags, &search(budget(0, 8), MatchMode::All), 1).unwrap();
         let total = "group `g`: 3 pairs of tags may match one read only through an indel";
         assert!(w.last().is_some_and(|w| w.starts_with(total)), "{w:?}");
     }
@@ -2401,7 +2840,7 @@ mod tests {
     #[test]
     fn test_nearest_lists_the_first_colliding_pairs_and_counts_the_rest() {
         let tags = seqs(&["AAAAA", "AAAAC", "AAAAG", "AAAAT", "AAACA", "AAAGA"]);
-        let w = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest)).unwrap();
+        let w = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest), 1).unwrap();
         assert_eq!(w.len(), 11, "ten pairs and a count: {w:?}");
         assert!(w[..10]
             .iter()
@@ -2417,11 +2856,11 @@ mod tests {
     #[test]
     fn test_nearest_stops_counting_but_still_refuses_zero_error_pairs() {
         let mut tags = every_4mer();
-        let w = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest)).unwrap();
+        let w = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest), 1).unwrap();
         assert_eq!(w.len(), 11, "ten pairs and a count: {w:?}");
         assert!(w[10].contains("at least 990 more pairs"), "{}", w[10]);
         tags.push(tags[255].clone());
-        let err = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest))
+        let err = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest), 1)
             .unwrap_err()
             .to_string();
         assert!(err.contains("indistinguishable"), "{err}");
@@ -2440,9 +2879,9 @@ mod tests {
     fn test_base_matching_nothing_is_charged_to_its_own_tag() {
         // X matches no read base, so both tags pay for it and no read is within one of both.
         let tags = seqs(&["AXA", "CXA"]);
-        let w = validate_group("g", &tags, &search(dist(1), MatchMode::All)).unwrap();
+        let w = validate_group("g", &tags, &search(dist(1), MatchMode::All), 1).unwrap();
         assert!(w.is_empty(), "{w:?}");
-        assert!(validate_group("g", &tags, &search(dist(2), MatchMode::All)).is_err());
+        assert!(validate_group("g", &tags, &search(dist(2), MatchMode::All), 1).is_err());
     }
 
     #[test]
@@ -2703,7 +3142,7 @@ mod tests {
         assert!(found.bases.is_none());
         assert_eq!(CELLS_LEFT.get(), GROUP_CELLS, "no table was filled");
         let tags = vec![tag, other];
-        let w = validate_group("g", &tags, &checked).unwrap();
+        let w = validate_group("g", &tags, &checked, 1).unwrap();
         assert!(w.len() == 1 && w[0].contains(TOO_COSTLY), "{w:?}");
     }
 
@@ -2725,7 +3164,7 @@ mod tests {
         assert_eq!(found.bases.as_deref(), Some(&b"ACGTA"[..]));
         assert_eq!(CELLS_LEFT.get(), 2 * size, "both orders drew a table");
         let tags = seqs(&["ACGTAC", "ACGTAG"]);
-        assert!(validate_group("g", &tags, &checked).unwrap()[0].contains("can both match"));
+        assert!(validate_group("g", &tags, &checked, 1).unwrap()[0].contains("can both match"));
         assert_eq!(
             CELLS_LEFT.get(),
             GROUP_CELLS - 2 * size,
@@ -2864,10 +3303,21 @@ mod tests {
     /// A group's warnings or refusal, the pairs found to collide, and the cells left.
     type Verdict = (Result<Vec<String>, String>, Vec<(usize, usize)>, usize);
 
-    /// The verdict on the pairs of `seqs`, comparing every pair or only those the index picks.
-    fn verdict(seqs: &[Vec<u8>], search: &Search, cells: usize, indexed: bool) -> Verdict {
-        let likely = indexed.then(|| Likely::new(seqs, search)).flatten();
-        let (result, found) = compare("g", seqs, search, Vec::new(), cells, likely);
+    /// The verdict on every pair of `seqs`, or those the index picks, on this thread or across `threads`.
+    fn verdict(
+        seqs: &[Vec<u8>],
+        search: &Search,
+        cells: usize,
+        indexed: bool,
+        threads: usize,
+    ) -> Verdict {
+        let pool = (threads > 1).then(|| {
+            let pool = ThreadPoolBuilder::new().num_threads(threads).build();
+            pool.expect("a pool of threads")
+        });
+        let pool = pool.as_ref();
+        let likely = indexed.then(|| Likely::new(seqs, search, pool)).flatten();
+        let (result, found) = compare("g", seqs, search, Vec::new(), cells, likely, pool);
         (
             result.map_err(|err| err.to_string()),
             found,
@@ -2915,8 +3365,8 @@ mod tests {
                 (true, 0 | 1) | (false, 1..) => GROUP_CELLS,
                 _ => rng.below(4_000),
             };
-            let every = verdict(&seqs, &search, cells, false);
-            let likely = verdict(&seqs, &search, cells, true);
+            let every = verdict(&seqs, &search, cells, false, 1);
+            let likely = verdict(&seqs, &search, cells, true, 1);
             let shown: Vec<String> = seqs
                 .iter()
                 .map(|seq| String::from_utf8_lossy(seq).into_owned())
@@ -2926,7 +3376,7 @@ mod tests {
                 "{shown:?} under {search:?} with {cells} cells"
             );
             indexed += usize::from(
-                Likely::new(&seqs, &search)
+                Likely::new(&seqs, &search, None)
                     .is_some_and(|likely| planned(likely, Reach::of(&search))),
             );
             refused += usize::from(every.0.is_err());
@@ -2961,13 +3411,13 @@ mod tests {
 
     /// Whether `likely` looks up blocks for `reach` rather than checking every tag.
     fn planned(mut likely: Likely, reach: Reach) -> bool {
-        let at = likely.plan(reach);
+        let at = likely.plan(reach, None);
         likely.plans[at].1.is_some()
     }
 
     /// The probe of row tag `code` and, with `both_strands`, of its reverse complement.
-    fn row_of(code: u64, len: usize, both_strands: bool) -> Row {
-        Row {
+    fn row_of(code: u64, len: usize, both_strands: bool) -> Sides {
+        Sides {
             forward: Probe::new(code, len),
             flipped: both_strands.then(|| Probe::new(flipped_code(code, len), len)),
         }
@@ -2991,15 +3441,17 @@ mod tests {
             let codes: Vec<u64> = seqs.iter().map(|seq| packed(seq).unwrap()).collect();
             let probes: Vec<Probe> = codes.iter().map(|&code| Probe::new(code, len)).collect();
             let shape = Shape::of(search.anchor);
-            blocked += usize::from(planned(Likely::new(&seqs, &search).unwrap(), reach));
-            let mut likely = Likely::new(&seqs, &search).unwrap();
+            blocked += usize::from(planned(Likely::new(&seqs, &search, None).unwrap(), reach));
+            let mut likely = Likely::new(&seqs, &search, None).unwrap();
+            let at = likely.plan(reach, None);
+            let mut seen = Seen::default();
             for i in 0..seqs.len() {
                 let row = row_of(codes[i], len, search.both_strands);
                 let within = |&j: &usize| reach.admits(&row, &probes[j], len, shape);
                 let expected: Vec<usize> = (i + 1..seqs.len()).filter(within).collect();
                 let shown = seqs_shown(&[&seqs[i]]);
                 assert_eq!(
-                    likely.partners(i, reach),
+                    likely.partners(i, at, &mut seen),
                     expected,
                     "{shown:?} under {reach:?}"
                 );
@@ -3098,6 +3550,34 @@ mod tests {
     }
 
     #[test]
+    fn test_columns_built_across_threads_are_those_built_alone() {
+        let mut rng = Rng(0xc01);
+        let pool = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let mut wide = 0;
+        for _ in 0..10 {
+            let len = 9 + rng.below(24);
+            let count = (1 << 17) + rng.below(1 << 17);
+            let seqs: Vec<Vec<u8>> = match rng.below(3) {
+                0 => near_tags(&mut rng, len, count),
+                _ => (0..count).map(|_| rng.sample(len, b"ACGT")).collect(),
+            };
+            let codes: Vec<u64> = seqs.iter().map(|seq| packed(seq).unwrap()).collect();
+            let members: Vec<u32> = (0..count as u32).filter(|_| rng.below(8) != 0).collect();
+            let q = 9 + rng.below(len - 8);
+            let from = rng.below(len - q + 1);
+            wide += usize::from(q > 16);
+            let alone = Column::new(&members, &codes, from, q, None);
+            let across = Column::new(&members, &codes, from, q, Some(&pool));
+            assert_eq!(
+                (alone.shift, &alone.starts, &alone.tags),
+                (across.shift, &across.starts, &across.tags),
+                "{len} bp, {q} from {from}"
+            );
+        }
+        assert!(wide > 2, "columns of more than 16 bases: {wide}");
+    }
+
+    #[test]
     fn test_degeneracy_products() {
         assert_eq!(degeneracy(b"ACGT"), 1);
         assert_eq!(degeneracy(b"NNNNNNNN"), 65536); // 4^8
@@ -3111,6 +3591,7 @@ mod tests {
             "g",
             &seqs(&["AAAA", "CCCC", "GGGG"]),
             &search(dist(1), MatchMode::All),
+            1,
         )
         .unwrap();
         assert!(w.is_empty(), "well-separated barcodes are clean: {w:?}");
@@ -3121,7 +3602,7 @@ mod tests {
         // AAAW (W = A|T) covers AAAA at every position -> a read AAAA matches
         // both at dist 0.
         for mode in [MatchMode::All, MatchMode::Nearest] {
-            let err = validate_group("g", &seqs(&["AAAA", "AAAW"]), &search(dist(0), mode))
+            let err = validate_group("g", &seqs(&["AAAA", "AAAW"]), &search(dist(0), mode), 1)
                 .unwrap_err()
                 .to_string();
             assert!(err.contains("indistinguishable"), "{err}");
@@ -3134,12 +3615,12 @@ mod tests {
         // overlap.
         let tags = seqs(&["AAAA", "AATT"]);
         // mode=all: hard error.
-        let err = validate_group("g", &tags, &search(dist(1), MatchMode::All))
+        let err = validate_group("g", &tags, &search(dist(1), MatchMode::All), 1)
             .unwrap_err()
             .to_string();
         assert!(err.contains("mode=all"), "{err}");
         // mode=nearest: warning, not error.
-        let w = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest)).unwrap();
+        let w = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest), 1).unwrap();
         assert_eq!(w.len(), 1, "one collision warning: {w:?}");
         assert!(w[0].contains("within dist=1"));
     }
@@ -3151,7 +3632,8 @@ mod tests {
         assert!(validate_group(
             "g",
             &seqs(&["AAAA", "TTTT"]),
-            &search(dist(1), MatchMode::All)
+            &search(dist(1), MatchMode::All),
+            1
         )
         .unwrap()
         .is_empty());
@@ -3166,6 +3648,7 @@ mod tests {
             "g",
             &seqs(&["NNNNNNNNNNB"]),
             &search(dist(0), MatchMode::All),
+            1,
         )
         .unwrap_err()
         .to_string();
@@ -3177,7 +3660,7 @@ mod tests {
         // A short all-N tag (NNNN = 256, under the degeneracy cap) is still
         // rejected: it matches any 4 bases, so it is a positional span, not a
         // barcode. This is the gap the cap alone misses.
-        let err = validate_group("bc", &seqs(&["NNNN"]), &search(dist(0), MatchMode::All))
+        let err = validate_group("bc", &seqs(&["NNNN"]), &search(dist(0), MatchMode::All), 1)
             .unwrap_err()
             .to_string();
         assert!(err.contains("all-N"), "{err}");
@@ -3190,7 +3673,9 @@ mod tests {
     #[test]
     fn test_lowercase_all_n_tag_is_rejected() {
         // The mask is case-insensitive, so lowercase nnnn is caught too.
-        assert!(validate_group("bc", &seqs(&["nnnn"]), &search(dist(0), MatchMode::All)).is_err());
+        assert!(
+            validate_group("bc", &seqs(&["nnnn"]), &search(dist(0), MatchMode::All), 1).is_err()
+        );
     }
 
     #[test]
@@ -3198,9 +3683,13 @@ mod tests {
         // A tag with any non-N base is not all-N; NNNANNN (4^6 = 4096, at the
         // warn threshold, not over it) is accepted, so the all-N guard does not
         // fire on it.
-        assert!(
-            validate_group("bc", &seqs(&["NNNANNN"]), &search(dist(0), MatchMode::All)).is_ok()
-        );
+        assert!(validate_group(
+            "bc",
+            &seqs(&["NNNANNN"]),
+            &search(dist(0), MatchMode::All),
+            1
+        )
+        .is_ok());
     }
 
     #[test]
@@ -3306,8 +3795,13 @@ mod tests {
         // 4^7 = 16384 expansions: past the per-tag warn threshold (4096) but well
         // under the hard cap, and not all-N (the trailing A), so it is accepted
         // with a soft warning rather than rejected.
-        let w =
-            validate_group("g", &seqs(&["NNNNNNNA"]), &search(dist(0), MatchMode::All)).unwrap();
+        let w = validate_group(
+            "g",
+            &seqs(&["NNNNNNNA"]),
+            &search(dist(0), MatchMode::All),
+            1,
+        )
+        .unwrap();
         assert_eq!(w.len(), 1, "one per-tag degeneracy warning: {w:?}");
         assert!(w[0].contains("highly degenerate"), "{}", w[0]);
     }
@@ -3322,6 +3816,7 @@ mod tests {
             "g",
             &seqs(&["NNNNNNNNA", "NNNNNNNNC"]),
             &search(dist(0), MatchMode::All),
+            1,
         )
         .unwrap();
         let added = "group `g`: ambiguity codes add 131070 sequences to its 2 tags (consider tightening the degenerate positions)";
@@ -3333,7 +3828,7 @@ mod tests {
         // Ten tags of 4^10 = 1_048_576 each (exactly the per-tag cap, so none trips
         // it individually) add 10_485_750 past one per tag, over the 10_000_000 cap.
         let big = vec![b"NNNNNNNNNNA".to_vec(); 10];
-        let err = validate_group("g", &big, &search(dist(0), MatchMode::All))
+        let err = validate_group("g", &big, &search(dist(0), MatchMode::All), 1)
             .unwrap_err()
             .to_string();
         let over = "group `g`: ambiguity codes add 10485750 sequences to its 10 tags, over the 10000000 cap";
@@ -3350,7 +3845,7 @@ mod tests {
                 tags.push(tag);
             }
         }
-        let w = validate_group("g", &tags, &search(dist(0), MatchMode::Nearest)).unwrap();
+        let w = validate_group("g", &tags, &search(dist(0), MatchMode::Nearest), 1).unwrap();
         assert_eq!(w, Vec::<String>::new());
     }
 
@@ -3377,7 +3872,7 @@ mod tests {
                 tag
             })
             .collect();
-        let w = validate_group("g", &tags, &search(dist(0), MatchMode::All)).unwrap();
+        let w = validate_group("g", &tags, &search(dist(0), MatchMode::All), 1).unwrap();
         let added = "group `g`: ambiguity codes add 10000000 sequences to its 16 tags (consider tightening the degenerate positions)";
         assert_eq!(w.last().map(String::as_str), Some(added), "{w:?}");
         let per_tag = w.iter().filter(|w| w.contains("highly degenerate"));
@@ -3532,12 +4027,83 @@ mod tests {
             "every: warned, 1000 pairs, 134217728 cells left, 91a417bba0c4bfe5, tags `NCTTAGA` and `NTTGAGA` can both match one read within dist=1",
             "every-all: refused, 1 pairs, 134217728 cells left, 4e213492ef9f2d7f, tags `NCTTAGA` and `NTTGAGA` can both match one read within dist=1",
         ];
-        let verdicts: Vec<String> = large_groups()
-            .into_iter()
-            .map(|(label, seqs, search, cells)| {
-                summary(label, &verdict(&seqs, &search, cells, true))
-            })
-            .collect();
-        assert_eq!(verdicts, pinned);
+        let groups = large_groups();
+        for threads in [1, 2, 3, 8] {
+            let verdicts: Vec<String> = groups
+                .iter()
+                .map(|(label, seqs, search, cells)| {
+                    summary(label, &verdict(seqs, search, *cells, true, threads))
+                })
+                .collect();
+            assert_eq!(verdicts, pinned, "at {threads} threads");
+        }
+    }
+
+    /// A random group of up to a few thousand tags, with its search and cell budget, of many shapes.
+    fn random_group(rng: &mut Rng) -> (Vec<Vec<u8>>, Search, usize) {
+        let len = 4 + rng.below(9);
+        let mut search = any_search(rng, len);
+        let mut cells = match rng.below(3) {
+            0 => rng.below(4_000),
+            1 => rng.below(40_000),
+            _ => GROUP_CELLS,
+        };
+        let (count, width, distinct) = (rng.below(3_000), 6 + rng.below(5), rng.below(3) != 0);
+        let mut seqs = match rng.below(6) {
+            0 => spread_from(rng, 100 + count / 10, 10, 3),
+            1 | 2 => drawn(rng, 200 + count, width, distinct),
+            _ => near_tags(rng, len, 2 + count / 20),
+        };
+        if rng.below(4) == 0 {
+            seqs = with_stretch(rng, seqs);
+        }
+        if rng.below(3) == 0 {
+            seqs = with_others(rng, seqs);
+        }
+        for _ in 0..[0, 0, 1, 2][rng.below(4)] {
+            let (from, to) = (rng.below(seqs.len()), rng.below(seqs.len() + 1));
+            let copy = match rng.below(3) {
+                0 => flip(&seqs[from]),
+                _ => seqs[from].clone(),
+            };
+            seqs.insert(to, copy);
+        }
+        if seqs.len() > 160 {
+            search.dist = dist(rng.below(3));
+            cells = GROUP_CELLS;
+        }
+        (seqs, search, cells)
+    }
+
+    #[test]
+    fn test_checking_across_threads_gives_the_verdict_of_one_thread() {
+        let mut rng = Rng(0x7e4d);
+        let (mut refused, mut warned, mut past, mut costly, mut starved) = (0, 0, 0, 0, 0);
+        for trial in 0..240 {
+            let (seqs, search, cells) = random_group(&mut rng);
+            let indexed = trial % 5 != 4 || seqs.len() > 200;
+            let alone = verdict(&seqs, &search, cells, indexed, 1);
+            for threads in [2, 3, 8] {
+                let across = verdict(&seqs, &search, cells, indexed, threads);
+                let shown = seqs_shown(&seqs.iter().map(Vec::as_slice).collect::<Vec<_>>());
+                assert_eq!(
+                    across, alone,
+                    "{threads} threads, {shown:?} under {search:?} with {cells} cells"
+                );
+            }
+            refused += usize::from(alone.0.is_err());
+            warned += usize::from(alone.0.as_ref().is_ok_and(|w| !w.is_empty()));
+            past += usize::from(alone.1.len() >= COUNTED_PAIRS);
+            let message = |w: &[String]| w.iter().any(|w| w.contains(TOO_COSTLY));
+            costly += usize::from(
+                alone
+                    .0
+                    .as_ref()
+                    .map_or_else(|e| e.contains(" may "), |w| message(w)),
+            );
+            starved += usize::from(cells < GROUP_CELLS && alone.2 < 1_000);
+        }
+        let tallies = [refused, warned, past, costly, starved];
+        assert!(tallies.iter().all(|&n| n > 5), "{tallies:?}");
     }
 }
