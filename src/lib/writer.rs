@@ -1688,6 +1688,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_cram_output_is_the_same_bytes_every_time() {
+        use noodles::sam::header::record::value::Map;
+        let header = sam::Header::builder()
+            .set_header(Map::default())
+            .add_read_group("p", Map::default())
+            .build();
+        let mut tags = Data::default();
+        for (i, tag) in [*b"XA", *b"XB", *b"XC", *b"XD"].into_iter().enumerate() {
+            tags.insert(Tag::new(tag[0], tag[1]), Value::from(format!("v{i}")));
+        }
+        let read = OutputRead {
+            read_group: Some("p"),
+            ..output_read(b"r1", b"ACGTACGT", Some(&[30; 8]), Some(&tags))
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let written: Vec<Vec<u8>> = (0..8)
+            .map(|i| {
+                let out = dir.path().join(format!("out{i}.cram"));
+                let format = OutputFormat::Cram;
+                let mut writer =
+                    OutputWriter::create_with_header(Some(&out), format, 0, header.clone())
+                        .unwrap();
+                writer.write_fragment(std::slice::from_ref(&read)).unwrap();
+                writer.finish().unwrap();
+                std::fs::read(&out).unwrap()
+            })
+            .collect();
+        assert!(written.windows(2).all(|pair| pair[0] == pair[1]));
+    }
+
     /// Write `fragments` as BAM or CRAM and read back each record's name (`*` when it has none)
     /// and bases with noodles.
     fn names_and_bases(
