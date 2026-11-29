@@ -9,8 +9,17 @@
 //! bases there, and a tag looked up is kept only when it is within the budget
 //! over all of its bases. A read base other than A, C, G, T or U, such as an
 //! `N`, differs from every tag base.
+//!
+//! With an indel budget, an alignment holds at most as many indels as the
+//! budget allows, and an indel falls in at most one block. With more blocks
+//! than that, at least one block holds no indel, and so lies in the read bases
+//! with no more substitutions than the caps leave it, at an offset from the
+//! block's place in the tag of no more than the indels. The tags found there
+//! are the only ones that can align within the caps; the matcher checks them.
 
 use std::fmt;
+
+use crate::grammar::Dist;
 
 /// The two bits of a plain base, or this for a base that no tag holds.
 const MISSING: u64 = 4;
@@ -20,6 +29,11 @@ const LOW_BITS: u64 = 0x5555_5555_5555_5555;
 
 /// How much more a block lookup costs than checking one tag it finds.
 const LOOKUP_COST: f64 = 8.0;
+
+/// How much more checking a tag that a block finds under an indel budget costs
+/// than checking its substitutions: its shifted bases, and for the few that
+/// meet enough of them an alignment within the caps.
+const ALIGN_COST: f64 = 16.0;
 
 /// The two bits of a plain base, with U read as T, or [`MISSING`] for any other byte.
 fn code(base: u8) -> u64 {
@@ -89,6 +103,12 @@ impl Bases {
             missing: (self.missing << 2 | gap(base)) & kept,
         }
     }
+}
+
+/// The low bit of each base of packed tag bases that equals a read base there.
+fn meets(tag: u64, read: Bases) -> u64 {
+    let apart = tag ^ read.packed;
+    !(apart | apart >> 1) & !read.missing
 }
 
 /// Both bits set for a base that no tag holds, else none.
@@ -161,12 +181,15 @@ impl Block {
 }
 
 /// Plain ACGT tags of one length, indexed by blocks of their bases, that finds
-/// those within `budget` substitutions of some read bases.
+/// those within `budget` substitutions of some read bases, or, when an
+/// alignment may hold up to `indels` indels, those with a block near them.
 #[derive(Clone)]
 pub(crate) struct TagIndex {
     len: usize,
     budget: usize,
     radius: usize,
+    indels: usize,
+    edits: usize,
     blocks: Vec<Block>,
 }
 
@@ -175,10 +198,45 @@ impl fmt::Debug for TagIndex {
         f.debug_struct("TagIndex")
             .field("len", &self.len)
             .field("budget", &self.budget)
+            .field("indels", &self.indels)
             .field("blocks", &self.blocks.len())
             .field("tags", &self.blocks[0].tags.len())
             .finish()
     }
+}
+
+/// The most substitutions in the block of `blocks` that holds no indel and the
+/// fewest substitutions, over every count of substitutions and indels within
+/// the caps of `dist`, or `None` when the indels can fall in every block.
+fn indel_free_radius(dist: &Dist, blocks: usize) -> Option<usize> {
+    let indels = dist.indel.min(dist.total);
+    let radius = |indels: usize| dist.mismatch.min(dist.total - indels) / (blocks - indels);
+    (blocks > indels).then(|| (0..=indels).map(radius).max().unwrap_or(0))
+}
+
+/// The number of blocks of `len` bases, more than the indels within `dist`,
+/// whose lookups and alignment checks are expected to cost least over `count`
+/// tags, when that is less than checking a quarter of them at each offset an
+/// indel can shift a block to.
+fn cheapest_split_with_indels(len: usize, dist: &Dist, count: usize) -> Option<usize> {
+    if len == 0 || len > 32 {
+        return None;
+    }
+    let indels = dist.indel.min(dist.total);
+    let count = count as f64;
+    let cost = |blocks: usize| {
+        let radius = indel_free_radius(dist, blocks)?;
+        let block = |at| {
+            let bases = block_span(len, blocks, at).1;
+            let found = count / 4f64.powi(bases as i32) * ALIGN_COST;
+            variants(bases, radius) * (LOOKUP_COST + found)
+        };
+        Some((0..blocks).map(block).sum::<f64>())
+    };
+    let (blocks, least) = (indels + 1..=len)
+        .filter_map(|blocks| Some((blocks, cost(blocks)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    (least * (2 * indels + 1) as f64 <= count / 4.0).then_some(blocks)
 }
 
 /// The number of blocks of `len` bases whose lookups for the tags within
@@ -213,6 +271,36 @@ impl TagIndex {
     /// The index of `tags` within `budget` substitutions in `blocks` blocks,
     /// or `None` unless they are all plain ACGT of one length up to 32 bases.
     pub(crate) fn split(tags: &[Vec<u8>], budget: usize, blocks: usize) -> Option<Self> {
+        Self::build(tags, (budget, budget / blocks.max(1)), (0, budget), blocks)
+    }
+
+    /// The index of `tags` for alignments within the caps of `dist`, an indel
+    /// budget among them, or `None` unless they are all plain ACGT of one
+    /// length up to 32 bases and the lookups are expected to cost less than
+    /// checking a quarter of them.
+    pub(crate) fn with_indels(tags: &[Vec<u8>], dist: &Dist) -> Option<Self> {
+        let blocks = cheapest_split_with_indels(tags.first()?.len(), dist, tags.len())?;
+        Self::split_with_indels(tags, dist, blocks)
+    }
+
+    /// The index of `tags` for alignments within the caps of `dist` in
+    /// `blocks` blocks, or `None` unless they are all plain ACGT of one length
+    /// up to 32 bases and there are more blocks than the indels.
+    pub(crate) fn split_with_indels(tags: &[Vec<u8>], dist: &Dist, blocks: usize) -> Option<Self> {
+        let radius = indel_free_radius(dist, blocks)?;
+        let edits = dist.total.min(dist.mismatch + dist.indel);
+        let caps = (dist.indel.min(dist.total), edits);
+        Self::build(tags, (dist.mismatch.min(dist.total), radius), caps, blocks)
+    }
+
+    /// The index of `tags` in `blocks` blocks, for a substitution budget and a
+    /// block radius, and the most indels and edits an alignment holds.
+    fn build(
+        tags: &[Vec<u8>],
+        (budget, radius): (usize, usize),
+        (indels, edits): (usize, usize),
+        blocks: usize,
+    ) -> Option<Self> {
         let len = tags.first()?.len();
         if !(1..=32).contains(&len) || !(1..=len).contains(&blocks) {
             return None;
@@ -225,7 +313,9 @@ impl TagIndex {
         Some(TagIndex {
             len,
             budget,
-            radius: budget / blocks,
+            radius,
+            indels,
+            edits,
             blocks: (0..blocks)
                 .map(|at| {
                     let (from, bases) = block_span(len, blocks, at);
@@ -238,6 +328,92 @@ impl TagIndex {
     /// The length of the tags.
     pub(crate) fn len(&self) -> usize {
         self.len
+    }
+
+    /// The most indels an alignment that the index serves holds.
+    #[cfg(test)]
+    pub(crate) fn indels(&self) -> usize {
+        self.indels
+    }
+
+    /// Visit each tag with a block within the radius of the bases of `text` at
+    /// an offset where an alignment of the whole tag within `text`, holding no
+    /// more than the indels, can place it, an alignment that starts at the
+    /// first base when `anchored`; once for each block and offset that finds it.
+    /// A tag is visited only when enough of its bases meet the read bases, as
+    /// every base that no edit falls on does at its place shifted by no more
+    /// than the indels.
+    pub(crate) fn seeded(&self, text: &[u8], anchored: bool, visit: &mut impl FnMut(usize)) {
+        let pad = 2 * self.indels;
+        let placed = self.placements(text, pad);
+        let lanes = LOW_BITS >> (64 - 2 * self.len);
+        let needed = self.len.saturating_sub(self.edits);
+        for block in &self.blocks {
+            let Some(last) = text.len().checked_sub(block.bases) else {
+                continue;
+            };
+            let latest = match anchored {
+                true => Some(block.from + self.indels),
+                false => (text.len() + block.from + self.indels).checked_sub(self.len),
+            };
+            let Some(latest) = latest else {
+                continue;
+            };
+            for at in block.from.saturating_sub(self.indels)..=last.min(latest) {
+                let bases = text[at..at + block.bases]
+                    .iter()
+                    .fold(Bases::default(), |bases, &base| {
+                        bases.then(base, block.bases)
+                    });
+                let shifts =
+                    at + pad - block.from - self.indels..=at + pad - block.from + self.indels;
+                self.lookup(block, bases, &mut |tag_bases, tag| {
+                    let met = placed[shifts.clone()]
+                        .iter()
+                        .fold(0, |met, &read| met | meets(tag_bases, read));
+                    if (met & lanes).count_ones() as usize >= needed {
+                        visit(tag as usize);
+                    }
+                });
+            }
+        }
+    }
+
+    /// The `len` bases of `text` from each offset, starting `pad` bases before
+    /// its first, with the bases past either end of it missing.
+    fn placements(&self, text: &[u8], pad: usize) -> Vec<Bases> {
+        let after = std::iter::repeat_n(b'N', self.len + pad);
+        let padded = std::iter::repeat_n(b'N', pad)
+            .chain(text.iter().copied())
+            .chain(after);
+        let mut placed = Vec::with_capacity(text.len() + 2 * pad + 1);
+        let mut bases = Bases::default();
+        for (at, base) in padded.enumerate() {
+            bases = bases.then(base, self.len);
+            if at + 1 >= self.len {
+                placed.push(bases);
+            }
+        }
+        placed
+    }
+
+    /// Visit each tag, with its packed bases, whose bases in `block` are within
+    /// the radius of `bases`, the read bases there.
+    fn lookup(&self, block: &Block, bases: Bases, visit: &mut impl FnMut(u64, u32)) {
+        let gaps = bases.missing;
+        let Some(subs) = self
+            .radius
+            .checked_sub((gaps & LOW_BITS).count_ones() as usize)
+        else {
+            return;
+        };
+        let known = !gaps & LOW_BITS >> (64 - 2 * block.bases);
+        each_variant(bases.packed & !gaps, gaps, known, subs, &mut |key| {
+            let (packed, tags) = block.get(key);
+            for (&tag_bases, &tag) in packed.iter().zip(tags) {
+                visit(tag_bases, tag);
+            }
+        });
     }
 
     /// The tags within the budget of some `len` bases of `text`, on its forward
@@ -281,24 +457,16 @@ impl TagIndex {
             return;
         }
         for block in &self.blocks {
-            let gaps = span(at.missing, block.from, block.bases);
-            let Some(subs) = self
-                .radius
-                .checked_sub((gaps & LOW_BITS).count_ones() as usize)
-            else {
-                continue;
+            let bases = Bases {
+                packed: span(at.packed, block.from, block.bases),
+                missing: span(at.missing, block.from, block.bases),
             };
-            let key = span(at.packed, block.from, block.bases) & !gaps;
-            let known = !gaps & LOW_BITS >> (64 - 2 * block.bases);
-            each_variant(key, gaps, known, subs, &mut |key| {
-                let (packed, tags) = block.get(key);
-                for (&tag_bases, &tag) in packed.iter().zip(tags) {
-                    let apart = tag_bases ^ at.packed;
-                    let differ = (apart | apart >> 1) & lanes & !at.missing;
-                    let subs = differ.count_ones() as usize + missing;
-                    if subs <= self.budget {
-                        visit(tag as usize, subs);
-                    }
+            self.lookup(block, bases, &mut |tag_bases, tag| {
+                let apart = tag_bases ^ at.packed;
+                let differ = (apart | apart >> 1) & lanes & !at.missing;
+                let subs = differ.count_ones() as usize + missing;
+                if subs <= self.budget {
+                    visit(tag as usize, subs);
                 }
             });
         }
@@ -464,5 +632,148 @@ mod tests {
         assert_eq!(cheapest_split(16, 0, 737_280), Some(1));
         assert_eq!(cheapest_split(8, 1, 4), None);
         assert_eq!(cheapest_split(33, 1, 737_280), None);
+    }
+
+    /// Whether `tag` aligns within the caps of `dist`, of at most two of each
+    /// edit, to bases of `text`, bases that start at its first when `anchored`.
+    fn aligns(tag: &[u8], text: &[u8], dist: &Dist, anchored: bool) -> bool {
+        let within = |at: u16| {
+            let (subs, indels) = (usize::from(at / 3), usize::from(at % 3));
+            subs <= dist.mismatch && indels <= dist.indel && subs + indels <= dist.total
+        };
+        let allowed = (0..9u16)
+            .filter(|&at| within(at))
+            .fold(0, |set, at| set | 1 << at);
+        let most_indels = 0b100_100_100;
+        let indel = |set: u16| (set & !most_indels) << 1 & allowed;
+        let insert = |row: &mut Vec<u16>| {
+            for at in 1..row.len() {
+                row[at] |= indel(row[at - 1]);
+            }
+        };
+        let mut row: Vec<u16> = (0..=text.len())
+            .map(|at| u16::from(!anchored || at == 0))
+            .collect();
+        insert(&mut row);
+        for &base in tag {
+            let mut next = vec![0u16; text.len() + 1];
+            for at in 0..=text.len() {
+                next[at] |= indel(row[at]);
+                if at < text.len() {
+                    let differ = code(text[at]) == MISSING || code(text[at]) != code(base);
+                    next[at + 1] |= if differ {
+                        row[at] << 3 & allowed
+                    } else {
+                        row[at]
+                    };
+                }
+            }
+            insert(&mut next);
+            row = next;
+        }
+        row.iter().any(|&set| set != 0)
+    }
+
+    #[test]
+    fn test_seeded_lookups_find_every_tag_that_aligns_within_the_caps() {
+        let mut rng = Rng(0x5eed1);
+        let mut aligned = 0;
+        for trial in 0..800 {
+            let len: usize = [2, 3, 5, 8, 12, 16, 20, 31, 32][trial % 9];
+            let (mismatch, indel) = (rng.below(3), 1 + rng.below(2));
+            let total = mismatch.max(indel) + rng.below(mismatch.min(indel) + 1);
+            let dist = Dist {
+                mismatch,
+                indel,
+                total,
+            };
+            let small = |&blocks: &usize| {
+                let radius = indel_free_radius(&dist, blocks);
+                radius.is_some_and(|radius| variants(len.div_ceil(blocks), radius) < 2000.0)
+            };
+            let splits: Vec<usize> = (1..=len).filter(small).collect();
+            let Some(&blocks) = splits.get(rng.below(splits.len().max(1))) else {
+                continue;
+            };
+            let count = 1 + rng.below(40);
+            let tags: Vec<Vec<u8>> = (0..count).map(|_| rng.sample(len, b"ACGTacgtU")).collect();
+            let index = TagIndex::split_with_indels(&tags, &dist, blocks).expect("enough blocks");
+            for _ in 0..4 {
+                let mut read = tags[rng.below(count)].clone();
+                for _ in 0..rng.below(mismatch + indel + 2) {
+                    let at = rng.below(read.len() + 1);
+                    match rng.below(3) {
+                        0 if at < read.len() => read[at] = b"ACGTNacgu"[rng.below(9)],
+                        1 => read.insert(at, b"ACGTN"[rng.below(5)]),
+                        _ if at < read.len() && read.len() > 1 => drop(read.remove(at)),
+                        _ => {}
+                    }
+                }
+                let (left, right) = (rng.below(4), rng.below(4));
+                let left = rng.sample(left, b"ACGTN");
+                let read = [left, read, rng.sample(right, b"ACGTN")].concat();
+                for anchored in [false, true] {
+                    let mut seeded = Vec::new();
+                    index.seeded(&read, anchored, &mut |tag| seeded.push(tag));
+                    seeded.sort_unstable();
+                    for (at, tag) in tags.iter().enumerate() {
+                        if aligns(tag, &read, &dist, anchored) {
+                            let shown = String::from_utf8_lossy(tag);
+                            let context =
+                                format!("{shown} in {:?}", String::from_utf8_lossy(&read));
+                            assert!(
+                                seeded.binary_search(&at).is_ok(),
+                                "{context} {dist:?} in {blocks} blocks anchored={anchored}"
+                            );
+                            aligned += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(aligned > 2000, "{aligned} tags aligned");
+    }
+
+    #[test]
+    fn test_the_cheapest_split_with_indels_has_more_blocks_than_indels() {
+        let dist = |mismatch, indel, total| Dist {
+            mismatch,
+            indel,
+            total,
+        };
+        assert_eq!(indel_free_radius(&dist(1, 1, 2), 2), Some(1));
+        assert_eq!(indel_free_radius(&dist(1, 1, 2), 3), Some(0));
+        assert_eq!(indel_free_radius(&dist(1, 1, 1), 2), Some(0));
+        assert_eq!(indel_free_radius(&dist(0, 2, 2), 2), None);
+        assert_eq!(
+            cheapest_split_with_indels(16, &dist(0, 1, 1), 737_280),
+            Some(2)
+        );
+        assert_eq!(
+            cheapest_split_with_indels(16, &dist(1, 1, 2), 737_280),
+            Some(2)
+        );
+        assert_eq!(
+            cheapest_split_with_indels(16, &dist(1, 1, 2), 4096),
+            Some(3)
+        );
+        assert_eq!(
+            cheapest_split_with_indels(16, &dist(0, 2, 2), 16_384),
+            Some(3)
+        );
+        assert_eq!(cheapest_split_with_indels(1, &dist(0, 1, 1), 737_280), None);
+        assert_eq!(cheapest_split_with_indels(16, &dist(1, 1, 2), 96), None);
+        assert_eq!(cheapest_split_with_indels(16, &dist(1, 2, 3), 16_384), None);
+        assert_eq!(cheapest_split_with_indels(16, &dist(2, 2, 4), 16_384), None);
+        assert_eq!(cheapest_split_with_indels(16, &dist(2, 1, 3), 16_384), None);
+        assert_eq!(
+            cheapest_split_with_indels(16, &dist(2, 1, 3), 737_280),
+            None
+        );
+        assert_eq!(cheapest_split_with_indels(16, &dist(0, 2, 2), 1024), None);
+        assert_eq!(
+            cheapest_split_with_indels(16, &dist(0, 1, 1), 1024),
+            Some(2)
+        );
     }
 }

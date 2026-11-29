@@ -204,8 +204,8 @@ pub struct CompiledGroup {
     /// `RG:Z` instead of a sequence search. `None` for a normal group.
     pub read_group: Option<std::collections::HashMap<Vec<u8>, usize>>,
     /// The tags indexed by their bases, built by [`CompiledGroup::encode`] in
-    /// place of `encoded` for a large group of plain ACGT tags of one length
-    /// and no indel budget, so that a window searches only the tags near it.
+    /// place of `encoded` for a large group of plain ACGT tags of one length,
+    /// so that a window searches only the tags that can match it.
     pub(crate) index: Option<TagIndex>,
     /// Whether a `--remove` rule reads this group, so an unsettled verdict keeps its contenders.
     pub tracks_contenders: bool,
@@ -309,10 +309,12 @@ impl CompiledGroup {
     /// `sassy` paths agree. A small or over-long bucket also stays per-tag.
     ///
     /// A group of at least [`INDEXED_MIN_TAGS`] plain ACGT tags of one length,
-    /// with no indel budget and no partial policy, is instead indexed by its
-    /// bases ([`CompiledGroup::index`]) and builds no batch: each window then
-    /// searches, by the same path, only the tags within the substitution
-    /// budget of its bases at some offset, the only tags that can match it.
+    /// with no partial policy, is instead indexed by its bases
+    /// ([`CompiledGroup::index`]) and builds no batch: each window then
+    /// searches, by the same path, only the tags that can match it. With no
+    /// indel budget, those are the tags within the substitution budget of its
+    /// bases at some offset; with one, the tags with a block near its bases
+    /// that also align within the caps there.
     pub fn encode(&mut self) {
         self.encode_with(INDEXED_MIN_TAGS);
     }
@@ -323,9 +325,12 @@ impl CompiledGroup {
         self.encoded.clear();
         self.batched_tags.clear();
         let partial = self.partial5.is_some() || self.partial3.is_some();
-        let indexable = !partial && self.dist.indel == 0 && self.tags.len() >= indexed;
+        let indexable = !partial && self.tags.len() >= indexed;
         self.index = indexable
-            .then(|| TagIndex::new(&self.tags, self.substitutions()))
+            .then(|| match self.aligns_indels() {
+                false => TagIndex::new(&self.tags, self.substitutions()),
+                true => TagIndex::with_indels(&self.tags, &self.dist),
+            })
             .flatten();
         if self.index.is_some() {
             return;
@@ -381,6 +386,12 @@ impl CompiledGroup {
             Some(_) => self.dist.mismatch,
             None => self.dist.mismatch.min(self.dist.total),
         }
+    }
+
+    /// Whether a match may hold an indel: the group has an indel budget and
+    /// is not anchored at its 3' end, which is matched by substitutions only.
+    fn aligns_indels(&self) -> bool {
+        self.dist.indel > 0 && self.anchor != Some(Anchor::ThreePrime)
     }
 
     /// Whether `encode` would batch the tags of an indexed group, all of one
@@ -858,9 +869,12 @@ pub fn match_group_at(
         };
 
         match &group.index {
-            // With no indel budget, only a tag within the budget at some offset can match.
             Some(index) => {
-                index.sliding(text, group.revcomp, &mut near);
+                match group.aligns_indels() {
+                    // With no indel budget, only a tag within the budget at some offset can match.
+                    false => index.sliding(text, group.revcomp, &mut near),
+                    true => aligned_near(group, index, text, &mut near),
+                }
                 if group.batches() && !near.is_empty() {
                     let patterns: Vec<Vec<u8>> =
                         near.iter().map(|&i| group.patterns[i].clone()).collect();
@@ -963,10 +977,34 @@ impl Found<'_> {
     }
 }
 
-/// Match an anchored group of indexed tags: each tag, all of one length and
-/// held to the mismatch cap alone, is compared at the same anchored start as
-/// [`match_anchored`] compares it, so the matches are those of the tags the
-/// index finds within the cap there, in tag order.
+/// The tags with an alignment within the caps somewhere in `text`, or under
+/// `bothStrands` in its reverse complement, among those the index finds a
+/// block of there, each once and in order.
+fn aligned_near(group: &CompiledGroup, index: &TagIndex, text: &[u8], near: &mut Vec<usize>) {
+    near.clear();
+    let flipped = group.revcomp.then(|| {
+        let mut flipped = text.to_vec();
+        crate::iupac::reverse_complement(&mut flipped);
+        flipped
+    });
+    for strand in std::iter::once(text).chain(flipped.as_deref()) {
+        let sites = base_sites(strand);
+        let mut capped = EndSearch::new(&sites, strand.len(), capped_states(&group.dist));
+        index.seeded(strand, false, &mut |tag| {
+            if capped.reaches(&group.tags[tag]) {
+                near.push(tag);
+            }
+        });
+    }
+    near.sort_unstable();
+    near.dedup();
+}
+
+/// Match an anchored group of indexed tags at the same anchored start as
+/// [`match_anchored`] does: with no indel budget, each tag, all of one length
+/// and held to the mismatch cap alone, so the matches are those of the tags the
+/// index finds within the cap there; with one, by the same anchored alignment,
+/// of only the tags the index finds a block of there. Either way in tag order.
 fn match_anchored_indexed(
     group: &CompiledGroup,
     index: &TagIndex,
@@ -974,9 +1012,33 @@ fn match_anchored_indexed(
     loc: Option<&Location>,
 ) -> Vec<TagMatch> {
     let len = index.len();
-    let (mut accepted, mut near) = (Vec::new(), Vec::new());
+    let (mut accepted, mut near, mut seeded) = (Vec::new(), Vec::new(), Vec::new());
     for (file, win_start, win_end) in resolve_windows(loc, segments) {
         let segment = segments[file];
+        if group.aligns_indels() {
+            let avail = segment.len().saturating_sub(win_start);
+            let window = &segment[win_start..win_start + (len + group.dist.indel).min(avail)];
+            seeded.clear();
+            index.seeded(window, true, &mut |tag| seeded.push(tag));
+            seeded.sort_unstable();
+            seeded.dedup();
+            for &tag_idx in &seeded {
+                let Some(hit) = anchored_align(&group.tags[tag_idx], window, &group.dist) else {
+                    continue;
+                };
+                accepted.push(TagMatch {
+                    tag_idx,
+                    file,
+                    start: win_start,
+                    end: win_start + hit.end,
+                    cost: hit.subs + hit.indels,
+                    subs: hit.subs,
+                    indels: hit.indels,
+                    strand: MatchStrand::Forward,
+                });
+            }
+            continue;
+        }
         let start = match group.anchor {
             Some(Anchor::ThreePrime) => match win_end.checked_sub(len) {
                 Some(start) if start >= win_start => start,
@@ -1152,6 +1214,36 @@ impl<'a> EndSearch<'a> {
 
     /// The `(end, cost)` of the cheapest alignment at each end that has one, in end order.
     fn end_costs(&mut self, tag: &[u8]) -> Vec<(usize, usize)> {
+        let text_len = self.text_len;
+        self.search(tag, |states, row, words| {
+            let mut costs = Vec::new();
+            for w in 0..words {
+                let states = || states.iter().zip(row[w..].iter().step_by(words));
+                let mut ends = states().fold(0, |ends, (_, row)| ends | row) & in_text(text_len, w);
+                while ends != 0 {
+                    let bit = ends.trailing_zeros();
+                    ends &= ends - 1;
+                    let within = states().filter(|(_, row)| *row >> bit & 1 == 1);
+                    let cost = within.map(|(state, _)| state.cost).min();
+                    costs.extend(cost.map(|cost| (w * 64 + bit as usize, cost)));
+                }
+            }
+            costs
+        })
+    }
+
+    /// Whether the tag has an alignment within the states that ends in the text.
+    fn reaches(&mut self, tag: &[u8]) -> bool {
+        let text_len = self.text_len;
+        self.search(tag, |states, row, words| {
+            (0..words)
+                .any(|w| (0..states.len()).any(|i| row[i * words + w] & in_text(text_len, w) != 0))
+        })
+    }
+
+    /// Fill each state's ends of the alignments of `tag`, a word for each 64
+    /// text offsets, and give them to `read`.
+    fn search<R>(&mut self, tag: &[u8], read: impl FnOnce(&[EditState], &[u64], usize) -> R) -> R {
         let words = self.sites.len() / 16;
         let (none, rows) = self.rows.split_at_mut(words);
         let (mut row, mut next) = rows.split_at_mut(self.states.len() * words);
@@ -1183,22 +1275,13 @@ impl<'a> EndSearch<'a> {
             }
             std::mem::swap(&mut row, &mut next);
         }
-
-        let mut costs = Vec::new();
-        for w in 0..words {
-            let states = || self.states.iter().zip(row[w..].iter().step_by(words));
-            let in_text = !0 >> (64 - (self.text_len + 1 - w * 64).min(64));
-            let mut ends = states().fold(0, |ends, (_, row)| ends | row) & in_text;
-            while ends != 0 {
-                let bit = ends.trailing_zeros();
-                ends &= ends - 1;
-                let within = states().filter(|(_, row)| *row >> bit & 1 == 1);
-                let cost = within.map(|(state, _)| state.cost).min();
-                costs.extend(cost.map(|cost| (w * 64 + bit as usize, cost)));
-            }
-        }
-        costs
+        read(&self.states, row, words)
     }
+}
+
+/// The ends of word `w` that lie in a text of `text_len` bases.
+fn in_text(text_len: usize, w: usize) -> u64 {
+    !0 >> (64 - (text_len + 1 - w * 64).min(64))
 }
 
 /// Whether the edit cost, given in end order, has no peak between the ends `a` and `b`.
@@ -3580,28 +3663,194 @@ mod tests {
         let mut fewer = CompiledGroup::new("g", plain_tags(&mut rng, INDEXED_MIN_TAGS - 1, 16));
         fewer.encode();
         assert!(fewer.index.is_none() && !fewer.encoded.is_empty());
-        for (dist, partial) in [
-            (
-                Dist {
-                    mismatch: 0,
-                    indel: 1,
-                    total: 1,
-                },
+        let mut partial = big.clone();
+        partial.partial5 = Some(Partial {
+            min_match: 8,
+            max_mismatch_freq: None,
+        });
+        partial.encode();
+        assert!(partial.index.is_none());
+    }
+
+    /// A read holding one of the tags of `group` with up to one more edit than
+    /// its budget allows, each a substitution, insertion or deletion of a base
+    /// that may be N, U or lowercase, on either strand when the group searches
+    /// both, between random bases; or a random read, which may be shorter than
+    /// the tags. Gives where the tag starts.
+    fn read_with_edits(rng: &mut Rng, group: &CompiledGroup) -> (Vec<u8>, usize) {
+        let len = group.tags[0].len();
+        if rng.below(6) == 0 {
+            let random = rng.below(len + 6);
+            return (rng.sample(random, b"ACGTNacgt"), 0);
+        }
+        let mut planted = group.tags[rng.below(group.tags.len())].clone();
+        let edits = group.dist.total.min(group.dist.mismatch + group.dist.indel);
+        for _ in 0..rng.below(edits + 2) {
+            let at = rng.below(planted.len() + 1);
+            match rng.below(3) {
+                0 if at < planted.len() => planted[at] = b"ACGTNacgtU"[rng.below(10)],
+                1 => planted.insert(at, b"ACGTNacgt"[rng.below(9)]),
+                _ if at < planted.len() && planted.len() > 1 => drop(planted.remove(at)),
+                _ => {}
+            }
+        }
+        if group.revcomp && rng.below(2) == 0 {
+            crate::iupac::reverse_complement(&mut planted);
+        }
+        let (left, right) = (rng.below(6), rng.below(6));
+        let left_bases = rng.sample(left, b"ACGTN");
+        let read = [left_bases, planted, rng.sample(right, b"ACGTacgtN")].concat();
+        (read, left)
+    }
+
+    /// The most substitutions in the block of `blocks` that holds no indel and
+    /// the fewest substitutions, as the index takes it, or `None` when the
+    /// indels can fall in every block.
+    fn block_radius(dist: &Dist, blocks: usize) -> Option<usize> {
+        let indels = dist.indel.min(dist.total);
+        let radius = |indels: usize| dist.mismatch.min(dist.total - indels) / (blocks - indels);
+        (blocks > indels).then(|| (0..=indels).map(radius).max().unwrap_or(0))
+    }
+
+    #[test]
+    fn test_indexed_groups_with_an_indel_budget_match_as_searching_every_tag_does() {
+        let mut rng = Rng(0x1de1);
+        let (mut indexed_groups, mut matched, mut through_indels) = (0, 0, 0);
+        for trial in 0..500 {
+            let len: usize = [4, 6, 8, 10, 12, 16, 16, 20, 24, 32][trial % 10];
+            let count = [1, 3, 9, 12, 40, 120][rng.below(6)];
+            let mut whole = CompiledGroup::new("g", plain_tags(&mut rng, count, len));
+            let (mismatch, indel) = (rng.below(3), 1 + rng.below(2));
+            let total = mismatch.max(indel) + rng.below(mismatch.min(indel) + 1);
+            whole.dist = Dist {
+                mismatch,
+                indel,
+                total,
+            };
+            whole.mode = [MatchMode::All, MatchMode::Nearest][rng.below(2)];
+            whole.delta = rng.below(3);
+            whole.anchor = [
                 None,
-            ),
-            (
-                substitutions(1),
-                Some(Partial {
-                    min_match: 8,
-                    max_mismatch_freq: None,
-                }),
-            ),
+                None,
+                Some(Anchor::FivePrime),
+                Some(Anchor::ThreePrime),
+            ][rng.below(4)];
+            whole.revcomp = whole.anchor.is_none() && rng.below(3) == 0;
+            match rng.below(4) {
+                0 => whole.max_finds_per_tag = Some(1),
+                1 => whole.min_finds_per_group = Some(1),
+                2 => whole.max_finds_per_group = Some(1),
+                _ => {}
+            }
+            if whole.anchor.is_none() && rng.below(5) == 0 {
+                whole.match_streams = Some(vec!["i7".to_string()]);
+            }
+            whole.encode_with(usize::MAX);
+            let small = |blocks: usize, radius: usize| {
+                let longest = len.div_ceil(blocks);
+                let variants = |subs: usize| longest.pow(subs as u32) * 3usize.pow(subs as u32);
+                (0..=radius).map(variants).sum::<usize>() < 4000
+            };
+            let mut indexed = whole.clone();
+            indexed.index = match whole.aligns_indels() {
+                true => {
+                    let fit = |&blocks: &usize| {
+                        block_radius(&whole.dist, blocks).is_some_and(|r| small(blocks, r))
+                    };
+                    let splits: Vec<usize> = (1..=len).filter(fit).collect();
+                    let Some(&blocks) = splits.get(rng.below(splits.len().max(1))) else {
+                        continue;
+                    };
+                    TagIndex::split_with_indels(&whole.tags, &whole.dist, blocks)
+                }
+                false => {
+                    let budget = whole.substitutions();
+                    let fit = |&blocks: &usize| small(blocks, budget / blocks);
+                    let splits: Vec<usize> = (1..=len.min(budget + 1)).filter(fit).collect();
+                    let blocks = splits[rng.below(splits.len())];
+                    TagIndex::split(&whole.tags, budget, blocks)
+                }
+            };
+            assert!(indexed.index.is_some());
+            indexed_groups += 1;
+            let mut warm = Scratch::new();
+            for _ in 0..6 {
+                let (read, at) = read_with_edits(&mut rng, &whole);
+                let loc = windows_near(&mut rng, at, len);
+                let other_len = rng.below(30);
+                let other = rng.sample(other_len, b"ACGTN");
+                let segments: Vec<&[u8]> = match rng.below(4) {
+                    0 => vec![&read, &other],
+                    _ => vec![&read],
+                };
+                let context = format!(
+                    "{} in {loc:?} for {:?} {:?} {:?} rc={} {:?} delta={}",
+                    String::from_utf8_lossy(&read),
+                    whole
+                        .tags
+                        .iter()
+                        .take(3)
+                        .map(|t| String::from_utf8_lossy(t))
+                        .collect::<Vec<_>>(),
+                    whole.dist,
+                    whole.anchor,
+                    whole.revcomp,
+                    whole.mode,
+                    whole.delta,
+                );
+                let expected = match_group_at(&whole, &mut Scratch::new(), &segments, loc.as_ref());
+                let found = match_group_at(&indexed, &mut Scratch::new(), &segments, loc.as_ref());
+                if whole.anchor.is_some() {
+                    assert_eq!(found, expected, "{context}");
+                }
+                assert_same_outcome(&found, &expected);
+                let verdict = GroupVerdict::of(&whole, &expected);
+                assert_eq!(GroupVerdict::of(&indexed, &found), verdict, "{context}");
+                let cached = match_verdict(&indexed, &mut warm, &segments, loc.as_ref());
+                assert_eq!(cached, verdict, "{context}");
+                matched += usize::from(verdict.best.is_some());
+                through_indels += usize::from(verdict.best.is_some_and(|best| best.indels > 0));
+            }
+        }
+        assert!(
+            indexed_groups > 400 && matched > 700 && through_indels > 150,
+            "{indexed_groups} groups, {matched} matched, {through_indels} through an indel"
+        );
+    }
+
+    #[test]
+    fn test_encode_indexes_a_large_group_with_an_indel_budget() {
+        let mut rng = Rng(0x1de15);
+        for dist in [
+            Dist {
+                mismatch: 0,
+                indel: 1,
+                total: 1,
+            },
+            Dist {
+                mismatch: 1,
+                indel: 1,
+                total: 2,
+            },
         ] {
-            let mut skipped = big.clone();
-            skipped.dist = dist;
-            skipped.partial5 = partial;
-            skipped.encode();
-            assert!(skipped.index.is_none(), "{dist:?} {partial:?}");
+            let tags = plain_tags(&mut rng, 4 * INDEXED_MIN_TAGS, 16);
+            let mut big = CompiledGroup::new("g", tags);
+            big.dist = dist;
+            big.mode = MatchMode::Nearest;
+            let mut whole = big.clone();
+            whole.encode_with(usize::MAX);
+            big.encode();
+            let built = big.index.as_ref().map(TagIndex::indels);
+            assert_eq!(built, Some(1), "{dist:?}");
+            assert!(big.encoded.is_empty() && big.batched_tags.is_empty());
+            for _ in 0..40 {
+                let (read, at) = read_with_edits(&mut rng, &big);
+                let loc = windows_near(&mut rng, at, 16);
+                let segments = [read.as_slice()];
+                let expected = match_group_at(&whole, &mut Scratch::new(), &segments, loc.as_ref());
+                let found = match_group_at(&big, &mut Scratch::new(), &segments, loc.as_ref());
+                assert_same_outcome(&found, &expected);
+            }
         }
     }
 }
