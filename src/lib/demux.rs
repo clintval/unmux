@@ -285,7 +285,7 @@ fn load_tag_sets(
             .collect();
         let wanted: Vec<&str> = wanted.into_iter().collect();
         let (tag_set, columns) = match &group.source {
-            GroupSource::File(path) => load_tag_file_columns(path, &wanted)
+            GroupSource::File(path) => load_tag_file_columns(path, &wanted, plan.threads)
                 .with_context(|| format!("failed to load tag set for group `{}`", group.name))?,
             GroupSource::Inline(tags) => {
                 let ids: Vec<String> = tags
