@@ -1,0 +1,6 @@
+@HD	VN:1.6	SO:unsorted
+@RG	ID:rg1	SM:A
+@RG	ID:rg2	SM:B
+r1	4	*	0	0	*	*	0	0	ACGT	IIII	RG:Z:rg1	XY:Z:a
+r2	4	*	0	0	*	*	0	0	GGCC	IIII	XY:Z:b	RG:Z:rg2
+r3	4	*	0	0	*	*	0	0	TTAA	IIII	RG:Z:rg1
