@@ -285,7 +285,7 @@ fn load_tag_sets(
             .collect();
         let wanted: Vec<&str> = wanted.into_iter().collect();
         let (tag_set, columns) = match &group.source {
-            GroupSource::File(path) => load_tag_file_columns(path, &wanted)
+            GroupSource::File(path) => load_tag_file_columns(path, &wanted, plan.threads)
                 .with_context(|| format!("failed to load tag set for group `{}`", group.name))?,
             GroupSource::Inline(tags) => {
                 let ids: Vec<String> = tags
@@ -498,7 +498,7 @@ fn compile_groups(
                 both_strands: attrs.revcomp.unwrap_or(false),
                 window: widest_window(group, &plan.groups),
             };
-            let warnings = crate::iupac::validate_group(&group.name, &tags, &search)?;
+            let warnings = crate::iupac::validate_group(&group.name, &tags, &search, plan.threads)?;
             collisions.push((group.name.clone(), warnings));
         }
         let mut compiled_group = CompiledGroup {
