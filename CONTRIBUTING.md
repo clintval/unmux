@@ -47,3 +47,10 @@ pixi run test
 pixi run fmt-check
 pixi run lint
 ```
+
+The README holds a copy of `unmux --help`, which the tests compare with the binary's.
+After changing the help, refresh the copy:
+
+```bash
+UNMUX_UPDATE_README=1 cargo test --test readme_help
+```
