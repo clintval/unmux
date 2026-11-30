@@ -110,8 +110,8 @@ def page(order, results, versions, out):
               "`pixi run snakemake --cores 8 results/uditas.json` runs one recipe and what it depends on. "
               "Its commands are in `rules/`, its checks in `scripts/checks/`, and its prose in "
               "`templates/`; a failed check stops the run and gives the recipe."), "",
-              ("Writing or checking the page also fails if an unmux command in a code block of the README "
-               "is not on this page exactly as written."), ""]
+              ("Writing or checking the page also fails if an unmux command under the Quick Start or "
+               "Examples heading of the README is not on this page exactly as written."), ""]
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
     text = re.sub(r"\{\{ref:([a-z_]+)\}\}", lambda m: anchors.get(m.group(1), f"recipe {m.group(1)}"), text)
     Path(out).write_text(text)

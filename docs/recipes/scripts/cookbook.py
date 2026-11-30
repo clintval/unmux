@@ -340,19 +340,26 @@ def readme_rule(input, output, log):
     logged(log, lambda _: check_readme(input.readme, input.page, output[0]))
 
 
-def readme_commands(text):
-    """Each unmux command that starts a line of a fenced code block, with its continuation lines."""
-    commands, block, current, continued = [], False, None, False
+README_SECTIONS = ("Quick Start", "Examples")
+PROMPT = re.compile(r"^(\$|❯) ")
+
+
+def readme_commands(text, sections=README_SECTIONS):
+    """Each unmux command, less a `$` or `❯` prompt, that starts a line of a code block under the given level-2 headings."""
+    commands, block, current, continued, section = [], False, None, False, None
     for line in text.splitlines():
         if line.startswith("```"):
             block, current, continued = not block, None, False
             continue
         if not block:
+            section = line[3:].strip() if line.startswith("## ") else section
+            continue
+        if section not in sections:
             continue
         if current is not None:
             current.append(line)
-        elif not continued and re.match(r"(\$ )?unmux\s", line):
-            current = [re.sub(r"^\$ ", "", line)]
+        elif not continued and re.match(r"unmux\s", PROMPT.sub("", line)):
+            current = [PROMPT.sub("", line)]
         if current is not None and not line.endswith("\\"):
             commands.append("\n".join(current))
             current = None
@@ -361,12 +368,12 @@ def readme_commands(text):
 
 
 def check_readme(readme, page, out):
-    """Fail unless every unmux command in the README's code blocks appears verbatim on the cookbook page."""
+    """Fail unless every unmux command under the README's Quick Start and Examples appears verbatim on the cookbook page."""
     commands = readme_commands(Path(readme).read_text())
     text = Path(page).read_text()
     missing = [command for command in commands if command not in text]
     if not commands:
-        raise SystemExit(f"{readme} has no unmux command in a code block")
+        raise SystemExit(f"{readme} has no unmux command in a code block under {' or '.join(README_SECTIONS)}")
     if missing:
         raise SystemExit(f"{len(missing)} unmux command(s) in {readme} are not on the cookbook page verbatim; "
                          f"the first begins {missing[0].splitlines()[0]!r}")

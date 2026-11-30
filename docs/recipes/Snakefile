@@ -11,6 +11,7 @@ import cookbook  # noqa: E402
 
 CACHE = config["cache"]
 RESULTS = config.get("results", "results")
+README = config.get("readme", "../../README.md")
 SECTIONS = yaml.safe_load(open(f"{workflow.basedir}/config/recipes.yaml"))
 RECIPES = [recipe["key"] for section in SECTIONS for recipe in section["recipes"]]
 

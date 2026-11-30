@@ -81,7 +81,7 @@ rule assemble:
 
 rule readme:
     input:
-        readme="../../README.md",
+        readme=README,
         page=result("recipes.md"),
     output:
         result("readme.txt"),

@@ -2131,4 +2131,4 @@ make -C docs/recipes check CACHE=/tmp/cookbook   # the same, from an empty cache
 
 Each recipe has its own target, such as `results/uditas.json` for its checks, so `pixi run snakemake --cores 8 results/uditas.json` runs one recipe and what it depends on. Its commands are in `rules/`, its checks in `scripts/checks/`, and its prose in `templates/`; a failed check stops the run and gives the recipe.
 
-Writing or checking the page also fails if an unmux command in a code block of the README is not on this page exactly as written.
+Writing or checking the page also fails if an unmux command under the Quick Start or Examples heading of the README is not on this page exactly as written.
