@@ -641,7 +641,7 @@ MIT License 2026 · Clint Valentine
 
 Process a SPLiT-seq run, as in splitcode's [SPLiT-seq example](https://splitcode.readthedocs.io/en/latest/tutorials_splitseq.html), with the cDNA on R1 and a 10 bp UMI and three 8 bp cell barcodes on R2:
 
-![A SPLiT-seq read pair and the record unmux writes from it: R1 holds the cDNA, and R2 holds a 10 bp UMI and three 8 bp cell barcodes between fixed linkers. The record takes R1's bases, joins the barcodes as bc1-bc2-bc3 in CB with their qualities in CY, and writes the UMI to RX with its qualities in QX.](.github/img/splitseq-read-structure.svg)
+<img src=".github/img/splitseq-read-structure.svg" width="100%" alt="A SPLiT-seq read pair and the record unmux writes from it: R1 holds the cDNA, and R2 holds a 10 bp UMI and three 8 bp cell barcodes between fixed linkers. The record takes R1's bases, joins the barcodes as bc1-bc2-bc3 in CB with their qualities in CY, and writes the UMI to RX with its qualities in QX.">
 
 ```bash
 unmux "R1.fastq.gz" "R2.fastq.gz" \
@@ -800,7 +800,7 @@ The bases as read are in `OX`, with their qualities in `BZ`, and `RX::qual=none`
 Correct 10x Chromium cell barcodes to the 737,280-barcode v2 keeplist and tag each read with its UMI.
 Of 100,000 reads, 96,512 match a keeplist barcode exactly, 779 are corrected and 2,709 have no `CB`.
 
-![A 10x Chromium v2 read pair and the record unmux writes from it: R1 holds a 16 bp cell barcode and a 10 bp UMI, and R2 holds the cDNA. The record takes R2's bases, writes the barcode corrected to the keeplist to CB and the barcode as read to CR, and writes the UMI to UR and UB.](.github/img/10x-read-structure.svg)
+<img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair and the record unmux writes from it: R1 holds a 16 bp cell barcode and a 10 bp UMI, and R2 holds the cDNA. The record takes R2's bases, writes the barcode corrected to the keeplist to CB and the barcode as read to CR, and writes the UMI to UR and UB.">
 
 <details>
 <summary>Command and output</summary>
