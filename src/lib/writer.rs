@@ -30,6 +30,7 @@ use noodles::sam::alignment::record_buf::{Data, QualityScores, Sequence};
 use noodles::sam::alignment::RecordBuf;
 use noodles::{bam, bgzf, cram, fasta, sam};
 
+use crate::cram_raw;
 use crate::input::{Alignment, SniffedFormat, PHRED_OFFSET};
 
 /// One output record to emit: its name, bases, raw-Phred qualities,
@@ -238,8 +239,8 @@ enum Sink {
     /// Reference-free unmapped CRAM, plus the header (also needed to finalize
     /// the EOF container).
     Cram {
-        /// The record writer.
-        writer: cram::io::Writer<SinkWriter>,
+        /// The record writer, whose containers a rewriter passes through.
+        writer: cram::io::Writer<cram_raw::Rewriter<SinkWriter>>,
         /// The header.
         header: sam::Header,
     },
@@ -302,7 +303,8 @@ impl OutputWriter {
             OutputFormat::Cram => {
                 // Default (empty) reference repository: the output is
                 // reference-free unmapped CRAM.
-                let mut writer = cram::io::Writer::new(SinkWriter::Plain(buffered));
+                let sink = cram_raw::Rewriter::new(SinkWriter::Plain(buffered));
+                let mut writer = cram::io::Writer::new(sink);
                 writer
                     .write_header(&header)
                     .context("failed to write CRAM header")?;
@@ -381,7 +383,8 @@ impl OutputWriter {
                 writer
                     .try_finish(&header)
                     .context("failed to finalize the CRAM EOF container")?;
-                writer.into_inner().finish()
+                let sink = writer.into_inner().into_inner();
+                sink.context("failed to finalize the CRAM output")?.finish()
             }
         }
     }
