@@ -1706,11 +1706,22 @@ fn out_headers(
             (Some(input), Some(constituent)) => {
                 alignment_header(input, Some((&refs, constituent)), command_line)?
             }
-            _ => read_group_header(&refs, &plan.rg_tags, command_line, constituent)?,
+            _ => read_group_header(
+                &refs,
+                &plan.rg_tags,
+                command_line,
+                constituent,
+                keeps_reads_together(plan),
+            )?,
         };
         headers.insert(dest, header);
     }
     Ok(headers)
+}
+
+/// Whether every output holds each read's records next to each other, which only `--per-record` can break.
+fn keeps_reads_together(plan: &DemuxPlan) -> bool {
+    !plan.per_record
 }
 
 /// The SAM/BAM/CRAM formats among every destination a run can write: `--out`
@@ -2134,7 +2145,12 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     // bytes stay identical.
     let default_header = match &input_header {
         Some(input) => alignment_header(input, None, command_line)?,
-        None => default_read_group_header(read_group, &plan.rg_tags, command_line)?,
+        None => default_read_group_header(
+            read_group,
+            &plan.rg_tags,
+            command_line,
+            keeps_reads_together(plan),
+        )?,
     };
     // Declared first so it drops after every writer, removing what a failed run wrote.
     let mut staged = StagedOutputs::default();
