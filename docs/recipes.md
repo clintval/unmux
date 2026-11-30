@@ -1184,7 +1184,7 @@ bc1	AAACGATA
 ```
 
 ```bash
-unmux R1.fastq.gz R2.fastq.gz \
+unmux "R1.fastq.gz" "R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:86" \
   --group "round1::dist=1" \
@@ -1880,7 +1880,7 @@ The SPLiT-seq command with one indel allowed (`dist=1:1:2`) and `mode=all`. Its 
 <summary>The command</summary>
 
 ```bash
-unmux R1.fastq.gz R2.fastq.gz \
+unmux "R1.fastq.gz" "R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:86" \
   --group "round1::dist=1:1:2,mode=all" \
@@ -1925,7 +1925,7 @@ A window that no tag fits in is refused too, as its group could never match. The
 <summary>The command</summary>
 
 ```bash
-unmux R1.fastq.gz R2.fastq.gz \
+unmux "R1.fastq.gz" "R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:85" \
   --group "round1::dist=1" \
@@ -1973,7 +1973,7 @@ Widening a window lets a barcode that an insertion or deletion shifted still be 
 The README command with each window 1 bp wider on both sides, one indel allowed, and `mode=all`:
 
 ```bash
-unmux R1.fastq.gz R2.fastq.gz \
+unmux "R1.fastq.gz" "R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:77:87" \
   --group "round1::dist=1:1:2,mode=all" \
@@ -2013,7 +2013,7 @@ The run also prints 36 warnings about tag pairs that one read can match only thr
 <summary>The command</summary>
 
 ```bash
-unmux R1.fastq.gz R2.fastq.gz \
+unmux "R1.fastq.gz" "R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:77:87" \
   --group "round1::dist=1:1:2,mode=nearest" \
@@ -2130,3 +2130,5 @@ make -C docs/recipes check CACHE=/tmp/cookbook   # the same, from an empty cache
 ```
 
 Each recipe has its own target, such as `results/uditas.json` for its checks, so `pixi run snakemake --cores 8 results/uditas.json` runs one recipe and what it depends on. Its commands are in `rules/`, its checks in `scripts/checks/`, and its prose in `templates/`; a failed check stops the run and gives the recipe.
+
+Writing or checking the page also fails if an unmux command in a code block of the README is not on this page exactly as written.

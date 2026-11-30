@@ -79,9 +79,22 @@ rule assemble:
         cookbook.assemble_rule(input, output, log)
 
 
+rule readme:
+    input:
+        readme="../../README.md",
+        page=result("recipes.md"),
+    output:
+        result("readme.txt"),
+    log:
+        logfile("readme"),
+    run:
+        cookbook.readme_rule(input, output, log)
+
+
 rule page:
     input:
         result("recipes.md"),
+        result("readme.txt"),
     output:
         "../recipes.md",
     log:
@@ -93,6 +106,7 @@ rule page:
 rule check:
     input:
         result("recipes.md"),
+        result("readme.txt"),
     log:
         logfile("check"),
     run:

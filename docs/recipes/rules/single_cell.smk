@@ -64,7 +64,7 @@ SPLITSEQ_INPUTS = splitseq.INPUTS + [
     ("splitcode", "r1_T.txt", None),
     ("splitcode", "r2_r3.txt", None),
 ]
-SPLITSEQ_COMMAND = """unmux R1.fastq.gz R2.fastq.gz \\
+SPLITSEQ_COMMAND = """unmux "R1.fastq.gz" "R2.fastq.gz" \\
   --group "round1=round1.tags.txt" \\
   --group "round1::loc=1:78:86" \\
   --group "round1::dist=1" \\

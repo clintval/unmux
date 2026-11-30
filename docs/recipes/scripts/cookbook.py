@@ -336,6 +336,44 @@ def check_page_rule(input, log):
     logged(log, lambda _: compare_page(input[0], ROOT.parent / "recipes.md"))
 
 
+def readme_rule(input, output, log):
+    logged(log, lambda _: check_readme(input.readme, input.page, output[0]))
+
+
+def readme_commands(text):
+    """Each unmux command that starts a line of a fenced code block, with its continuation lines."""
+    commands, block, current, continued = [], False, None, False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            block, current, continued = not block, None, False
+            continue
+        if not block:
+            continue
+        if current is not None:
+            current.append(line)
+        elif not continued and re.match(r"(\$ )?unmux\s", line):
+            current = [re.sub(r"^\$ ", "", line)]
+        if current is not None and not line.endswith("\\"):
+            commands.append("\n".join(current))
+            current = None
+        continued = line.endswith("\\")
+    return commands
+
+
+def check_readme(readme, page, out):
+    """Fail unless every unmux command in the README's code blocks appears verbatim on the cookbook page."""
+    commands = readme_commands(Path(readme).read_text())
+    text = Path(page).read_text()
+    missing = [command for command in commands if command not in text]
+    if not commands:
+        raise SystemExit(f"{readme} has no unmux command in a code block")
+    if missing:
+        raise SystemExit(f"{len(missing)} unmux command(s) in {readme} are not on the cookbook page verbatim; "
+                         f"the first begins {missing[0].splitlines()[0]!r}")
+    Path(out).write_text("".join(f"{command.splitlines()[0]}\n" for command in commands))
+    print(f"all {len(commands)} unmux command(s) in {readme} are on the cookbook page", file=sys.stderr)
+
+
 def compare_page(rendered, committed):
     new = Path(rendered).read_text()
     old = Path(committed).read_text() if Path(committed).exists() else ""
