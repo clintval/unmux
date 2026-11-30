@@ -404,6 +404,11 @@ impl CramDecoder {
         header: &sam::Header,
         raw: &[u8],
     ) -> Result<Vec<RecordBuf>> {
+        let declared = declare_absent_series(container, raw)?;
+        let (container, raw) = match &declared {
+            Some((container, raw)) => (container, raw.as_slice()),
+            None => (container, raw),
+        };
         let compression_header = container
             .compression_header()
             .context("failed to read CRAM compression header")?;
@@ -412,11 +417,14 @@ impl CramDecoder {
         let sorted = is_coordinate_sorted(header);
         let mut out = Vec::new();
         let landmarks = container.header().landmarks();
+        let referenced =
+            cram_raw::external_ids(raw).context("failed to read CRAM compression header")?;
         for (index, slice) in container.slices().enumerate() {
             let slice = slice.context("failed to read CRAM slice")?;
             let (core, external) = slice
                 .decode_blocks()
                 .context("failed to decode CRAM slice blocks")?;
+            let external = with_absent_blocks(external, &referenced);
             let embedded = embedded_bases(raw, landmarks, index, &external)?;
             let decode = |repository: fasta::Repository| {
                 slice.records(repository, header, &compression_header, &core, &external)
@@ -456,7 +464,7 @@ impl CramDecoder {
                         if end >= embedded.start + bases.len() {
                             drop(records);
                             out.extend(self.decode_past_embedded(
-                                (raw, landmarks),
+                                (raw, landmarks, &referenced),
                                 (header, &compression_header),
                                 index,
                                 (embedded, bases),
@@ -535,7 +543,7 @@ impl CramDecoder {
     /// Decode slice `index` of container `raw` with its embedded reference padded with N to `end`.
     fn decode_past_embedded(
         &self,
-        (raw, landmarks): (&[u8], &[usize]),
+        (raw, landmarks, referenced): (&[u8], &[usize], &[i32]),
         (header, compression_header): (&sam::Header, &cram::container::CompressionHeader),
         index: usize,
         (embedded, bases): (EmbeddedReference, &[u8]),
@@ -557,6 +565,7 @@ impl CramDecoder {
         let (core, external) = slice
             .decode_blocks()
             .context("failed to decode CRAM slice blocks")?;
+        let external = with_absent_blocks(external, referenced);
         let repository = fasta::Repository::default();
         let records = slice
             .records(repository, header, compression_header, &core, &external)
@@ -716,6 +725,42 @@ pub(crate) fn read_container<R: io::Read>(
 ) -> io::Result<bool> {
     reader.get_mut().clear();
     Ok(reader.read_container(container)? != 0)
+}
+
+/// Container `raw` reread, if it holds no bases, with the base and quality series it lacks declared.
+fn declare_absent_series(
+    container: &cram::io::reader::Container,
+    raw: &[u8],
+) -> Result<Option<(cram::io::reader::Container, Vec<u8>)>> {
+    let header = container.header();
+    if header.base_count() > 0 || header.landmarks().is_empty() {
+        return Ok(None);
+    }
+    // noodles reads bases and qualities even for records without any, which writers then omit.
+    let Some(rebuilt) = cram_raw::declaring(raw, header.landmarks(), &[*b"BA", *b"QS"])
+        .context("failed to read CRAM compression header")?
+    else {
+        return Ok(None);
+    };
+    let mut container = cram::io::reader::Container::default();
+    cram::io::Reader::new(&rebuilt[..])
+        .read_container(&mut container)
+        .context("failed to read CRAM container")?;
+    Ok(Some((container, rebuilt)))
+}
+
+/// The external blocks of a slice, with an empty block for each one of `ids` it lacks.
+fn with_absent_blocks<'c>(
+    mut external: Vec<(i32, std::borrow::Cow<'c, [u8]>)>,
+    ids: &[i32],
+) -> Vec<(i32, std::borrow::Cow<'c, [u8]>)> {
+    // noodles reads even zero bytes only from a block a slice holds; writers drop empty blocks.
+    for &id in ids {
+        if external.iter().all(|&(held, _)| held != id) {
+            external.push((id, std::borrow::Cow::Borrowed(&[])));
+        }
+    }
+    external
 }
 
 /// The reference the slice at `index` of container `raw` embeds, with its bases from `external`.
@@ -1056,6 +1101,47 @@ mod tests {
             names,
             [Some("n1".to_string()), None, Some("n3".to_string())]
         );
+    }
+
+    /// Assert that the CRAM at `path` decodes to the records `e1` and `e2`, both without bases.
+    fn assert_decodes_without_bases(path: &Path) {
+        let (records, _) = decode_file(path, None);
+        let names: Vec<String> = records
+            .iter()
+            .map(|record| record.name().unwrap().to_string())
+            .collect();
+        assert_eq!(names, ["e1", "e2"], "{path:?}");
+        assert!(records
+            .iter()
+            .all(|record| record.sequence().is_empty() && record.quality_scores().is_empty()));
+    }
+
+    #[test]
+    fn test_records_without_bases_decode_from_a_noodles_cram() {
+        use noodles::sam::alignment::io::Write as _;
+        use noodles::sam::alignment::record::Flags;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.cram");
+        let header = sam::Header::default();
+        let mut writer = cram::io::Writer::new(File::create(&path).unwrap());
+        writer.write_header(&header).unwrap();
+        for name in ["e1", "e2"] {
+            let record = RecordBuf::builder()
+                .set_name(name)
+                .set_flags(Flags::UNMAPPED)
+                .build();
+            writer.write_alignment_record(&header, &record).unwrap();
+        }
+        writer.try_finish(&header).unwrap();
+        assert_decodes_without_bases(&path);
+    }
+
+    #[test]
+    fn test_records_without_bases_decode_from_htslib_crams() {
+        for name in ["empty.htslib-3.0.cram", "empty.htslib-3.1.cram"] {
+            assert_decodes_without_bases(&test_data(name));
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
-//! The raw bytes of CRAM 3 containers, for the slice header fields noodles keeps private.
+//! The raw bytes of CRAM 3 containers, for the header fields noodles keeps private.
 
+use std::borrow::Cow;
 use std::io::{self, Read};
 
 /// A reader that keeps a copy of every byte read since the last [`Recorder::clear`].
@@ -38,7 +39,12 @@ impl<R: Read> Read for Recorder<R> {
 }
 
 const RAW: u8 = 0;
+const COMPRESSION_HEADER: u8 = 1;
 const EXTERNAL_DATA: u8 = 4;
+
+const EXTERNAL_ENCODING: i32 = 1;
+const BYTE_ARRAY_LEN_ENCODING: i32 = 4;
+const BYTE_ARRAY_STOP_ENCODING: i32 = 5;
 
 /// The reference bases a slice embeds: the external block that holds them and the first position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -140,6 +146,205 @@ fn crc32(bytes: &[u8]) -> u32 {
     crc.sum()
 }
 
+fn count(n: usize) -> io::Result<i32> {
+    i32::try_from(n).map_err(|_| invalid("a CRAM count is too large"))
+}
+
+/// The bytes an ITF8 size counts, read past the size.
+fn sized<'a>(src: &mut &'a [u8]) -> io::Result<&'a [u8]> {
+    let size = usize::try_from(read_itf8(src)?).map_err(|_| invalid("a negative CRAM size"))?;
+    bytes(src, size)
+}
+
+/// Write `data` after its ITF8 size, as [`sized`] reads it.
+fn write_sized(dst: &mut Vec<u8>, data: &[u8]) -> io::Result<()> {
+    write_itf8(dst, count(data.len())?);
+    dst.extend_from_slice(data);
+    Ok(())
+}
+
+/// The bytes of one encoding: its codec id and its parameters.
+fn encoding<'a>(src: &mut &'a [u8]) -> io::Result<&'a [u8]> {
+    let start = *src;
+    read_itf8(src)?;
+    sized(src)?;
+    Ok(&start[..start.len() - src.len()])
+}
+
+/// Add the external blocks that encoding `src` reads to `ids`.
+fn add_external_ids(mut src: &[u8], ids: &mut Vec<i32>) -> io::Result<()> {
+    let codec = read_itf8(&mut src)?;
+    let mut parameters = sized(&mut src)?;
+    match codec {
+        EXTERNAL_ENCODING => ids.push(read_itf8(&mut parameters)?),
+        BYTE_ARRAY_LEN_ENCODING => {
+            for _ in 0..2 {
+                add_external_ids(encoding(&mut parameters)?, ids)?;
+            }
+        }
+        BYTE_ARRAY_STOP_ENCODING => {
+            byte(&mut parameters)?;
+            ids.push(read_itf8(&mut parameters)?);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// An uncompressed block of `content_type` holding `data`.
+fn block(content_type: u8, content_id: i32, data: &[u8]) -> io::Result<Vec<u8>> {
+    let size = count(data.len())?;
+    let mut block = vec![RAW, content_type];
+    write_itf8(&mut block, content_id);
+    write_itf8(&mut block, size);
+    write_itf8(&mut block, size);
+    block.extend_from_slice(data);
+    block.extend(crc32(&block).to_le_bytes());
+    Ok(block)
+}
+
+/// The container of header `header` rebuilt around `body`, whose slices start at `landmarks`.
+fn rebuilt(header: &[u8], landmarks: &[usize], body: &[u8]) -> io::Result<Vec<u8>> {
+    let mut fields = header
+        .get(4..)
+        .ok_or_else(|| invalid("a CRAM container header ends early"))?;
+    let total = fields.len();
+    for _ in 0..4 {
+        read_itf8(&mut fields)?;
+    }
+    skip_ltf8(&mut fields)?;
+    skip_ltf8(&mut fields)?;
+    read_itf8(&mut fields)?;
+    let kept = &header[4..4 + total - fields.len()];
+
+    let mut out = count(body.len())?.to_le_bytes().to_vec();
+    out.extend_from_slice(kept);
+    write_itf8(&mut out, count(landmarks.len())?);
+    for &offset in landmarks {
+        write_itf8(&mut out, count(offset)?);
+    }
+    out.extend(crc32(&out).to_le_bytes());
+    out.extend_from_slice(body);
+    Ok(out)
+}
+
+/// An uncompressed compression header, its data series and tag encodings by key.
+struct CompressionHeader<'a> {
+    content_id: i32,
+    preservation_map: &'a [u8],
+    data_series: Vec<([u8; 2], Cow<'a, [u8]>)>,
+    tags: Vec<(i32, &'a [u8])>,
+}
+
+impl<'a> CompressionHeader<'a> {
+    /// The compression header that opens container body `body` and its length, unless compressed.
+    fn read(body: &'a [u8]) -> io::Result<Option<(Self, usize)>> {
+        let mut src = body;
+        let block = read_block(&mut src)?;
+        if block.method != RAW || block.content_type != COMPRESSION_HEADER {
+            return Ok(None);
+        }
+        let mut data = block.data;
+        let preservation_map = sized(&mut data)?;
+        let mut map = sized(&mut data)?;
+        let mut data_series = Vec::new();
+        for _ in 0..read_itf8(&mut map)? {
+            let key = bytes(&mut map, 2)?;
+            data_series.push(([key[0], key[1]], Cow::Borrowed(encoding(&mut map)?)));
+        }
+        let mut map = sized(&mut data)?;
+        let mut tags = Vec::new();
+        for _ in 0..read_itf8(&mut map)? {
+            let key = read_itf8(&mut map)?;
+            tags.push((key, encoding(&mut map)?));
+        }
+        let header = Self {
+            content_id: block.content_id,
+            preservation_map,
+            data_series,
+            tags,
+        };
+        Ok(Some((header, body.len() - src.len())))
+    }
+
+    /// The external blocks this header reads its data series and tags from.
+    fn external_ids(&self) -> io::Result<Vec<i32>> {
+        let mut ids = Vec::new();
+        let series = self.data_series.iter().map(|(_, encoding)| &encoding[..]);
+        for encoding in series.chain(self.tags.iter().map(|&(_, encoding)| encoding)) {
+            add_external_ids(encoding, &mut ids)?;
+        }
+        Ok(ids)
+    }
+
+    /// This compression header as an uncompressed block.
+    fn to_block(&self) -> io::Result<Vec<u8>> {
+        let mut data = Vec::new();
+        write_sized(&mut data, self.preservation_map)?;
+        let mut map = Vec::new();
+        write_itf8(&mut map, count(self.data_series.len())?);
+        for (key, encoding) in &self.data_series {
+            map.extend_from_slice(key);
+            map.extend_from_slice(encoding);
+        }
+        write_sized(&mut data, &map)?;
+        map.clear();
+        write_itf8(&mut map, count(self.tags.len())?);
+        for &(key, encoding) in &self.tags {
+            write_itf8(&mut map, key);
+            map.extend_from_slice(encoding);
+        }
+        write_sized(&mut data, &map)?;
+        block(COMPRESSION_HEADER, self.content_id, &data)
+    }
+}
+
+/// The external blocks the compression header of container `raw` reads, none if it is compressed.
+pub(crate) fn external_ids(raw: &[u8]) -> io::Result<Vec<i32>> {
+    let (_, body) = split(raw)?;
+    match CompressionHeader::read(body)? {
+        Some((header, _)) => header.external_ids(),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Container `raw` rebuilt to read the data series of `keys` it lacks from a new external block.
+pub(crate) fn declaring(
+    raw: &[u8],
+    landmarks: &[usize],
+    keys: &[[u8; 2]],
+) -> io::Result<Option<Vec<u8>>> {
+    let (header, body) = split(raw)?;
+    let Some((mut compression_header, len)) = CompressionHeader::read(body)? else {
+        return Ok(None);
+    };
+    let declared = |key: &[u8; 2]| {
+        let series = &compression_header.data_series;
+        series.iter().any(|(held, _)| held == key)
+    };
+    let missing: Vec<[u8; 2]> = keys.iter().filter(|key| !declared(key)).copied().collect();
+    if missing.is_empty() {
+        return Ok(None);
+    }
+    let id = compression_header.external_ids()?.into_iter().max();
+    let mut parameters = Vec::new();
+    write_itf8(&mut parameters, id.unwrap_or(0).saturating_add(1));
+    let mut external = Vec::new();
+    write_itf8(&mut external, EXTERNAL_ENCODING);
+    write_sized(&mut external, &parameters)?;
+    for key in missing {
+        let encoding = Cow::Owned(external.clone());
+        compression_header.data_series.push((key, encoding));
+    }
+    let block = compression_header.to_block()?;
+    let landmarks = landmarks
+        .iter()
+        .map(|&offset| offset.checked_sub(len).map(|offset| offset + block.len()))
+        .collect::<Option<Vec<usize>>>()
+        .ok_or_else(|| invalid("a CRAM slice starts inside the compression header"))?;
+    rebuilt(header, &landmarks, &[&block[..], &body[len..]].concat()).map(Some)
+}
+
 /// The reference a slice embeds, read from its raw bytes, if it embeds one in a raw slice header.
 pub(crate) fn embedded_reference(slice: &[u8]) -> io::Result<Option<EmbeddedReference>> {
     let mut src = slice;
@@ -220,50 +425,20 @@ pub(crate) fn with_embedded_bases(
         }
     };
 
-    let mut block = vec![RAW, EXTERNAL_DATA];
-    write_itf8(&mut block, embedded.content_id);
-    let size =
-        i32::try_from(bases.len()).map_err(|_| invalid("an embedded reference is too long"))?;
-    write_itf8(&mut block, size);
-    write_itf8(&mut block, size);
-    block.extend_from_slice(bases);
-    block.extend(crc32(&block).to_le_bytes());
-
+    let block = block(EXTERNAL_DATA, embedded.content_id, bases)?;
     let mut new_body = Vec::with_capacity(body.len() + block.len());
     new_body.extend_from_slice(&body[..at]);
     new_body.extend_from_slice(&block);
     new_body.extend_from_slice(&body[at + len..]);
-    let grown = |offset: usize| {
+    let grown = |&offset: &usize| {
         if offset > start {
             offset + block.len() - len
         } else {
             offset
         }
     };
-
-    let mut fields = header
-        .get(4..)
-        .ok_or_else(|| invalid("a CRAM container header ends early"))?;
-    let total = fields.len();
-    for _ in 0..4 {
-        read_itf8(&mut fields)?;
-    }
-    skip_ltf8(&mut fields)?;
-    skip_ltf8(&mut fields)?;
-    read_itf8(&mut fields)?;
-    let kept = &header[4..4 + total - fields.len()];
-
-    let body_len =
-        i32::try_from(new_body.len()).map_err(|_| invalid("a CRAM container is too long"))?;
-    let mut out = body_len.to_le_bytes().to_vec();
-    out.extend_from_slice(kept);
-    write_itf8(&mut out, landmarks.len() as i32);
-    for &offset in landmarks {
-        write_itf8(&mut out, grown(offset) as i32);
-    }
-    out.extend(crc32(&out).to_le_bytes());
-    out.extend_from_slice(&new_body);
-    Ok(out)
+    let landmarks: Vec<usize> = landmarks.iter().map(grown).collect();
+    rebuilt(header, &landmarks, &new_body)
 }
 
 #[cfg(test)]
@@ -302,5 +477,74 @@ mod tests {
             skip_ltf8(&mut src).unwrap();
             assert_eq!(bytes.len() - src.len(), len);
         }
+    }
+
+    /// The first data container of test CRAM `name`: its raw bytes and the container noodles reads.
+    fn first_container(name: &str) -> (Vec<u8>, noodles::cram::io::reader::Container) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(name);
+        let file = std::fs::File::open(path).unwrap();
+        let mut reader = noodles::cram::io::Reader::new(Recorder::new(file));
+        reader.read_header().unwrap();
+        reader.get_mut().clear();
+        let mut container = noodles::cram::io::reader::Container::default();
+        reader.read_container(&mut container).unwrap();
+        (reader.get_mut().take(), container)
+    }
+
+    /// The core and external blocks of every slice of `container`.
+    fn slice_blocks(container: &noodles::cram::io::reader::Container) -> Vec<Vec<(i32, Vec<u8>)>> {
+        let mut slices = Vec::new();
+        for slice in container.slices() {
+            let (core, external) = slice.unwrap().decode_blocks().unwrap();
+            let external = external.into_iter().map(|(id, data)| (id, data.to_vec()));
+            slices.push([(0, core.to_vec())].into_iter().chain(external).collect());
+        }
+        slices
+    }
+
+    #[test]
+    fn test_a_compression_header_rewrites_to_its_own_bytes() {
+        for name in [
+            "aligned.htslib-3.1.cram",
+            "contigs.no-ref.cram",
+            "empty.htslib-3.0.cram",
+        ] {
+            let (raw, _) = first_container(name);
+            let (_, body) = split(&raw).unwrap();
+            let (header, len) = CompressionHeader::read(body).unwrap().unwrap();
+            assert_eq!(header.to_block().unwrap(), body[..len], "{name}");
+        }
+    }
+
+    #[test]
+    fn test_external_ids_follow_every_encoding_of_the_compression_header() {
+        let (raw, _) = first_container("aligned.htslib-3.1.cram");
+        let mut ids = external_ids(&raw).unwrap();
+        ids.sort();
+        let mc = i32::from_be_bytes([0, b'M', b'C', b'Z']);
+        assert_eq!(ids, [11, 12, 13, 14, 17, 18, 22, 23, 28, 31, 37, 42, mc]);
+    }
+
+    #[test]
+    fn test_declaring_adds_only_the_missing_data_series_and_keeps_every_slice() {
+        let (raw, container) = first_container("empty.htslib-3.1.cram");
+        let landmarks = container.header().landmarks();
+        assert!(declaring(&raw, landmarks, &[*b"QS"]).unwrap().is_none());
+        let rebuilt = declaring(&raw, landmarks, &[*b"BA", *b"QS"])
+            .unwrap()
+            .unwrap();
+        let (_, body) = split(&rebuilt).unwrap();
+        let (header, _) = CompressionHeader::read(body).unwrap().unwrap();
+        let keys: Vec<[u8; 2]> = header.data_series.iter().map(|(key, _)| *key).collect();
+        assert_eq!(keys.iter().filter(|key| *key == b"BA").count(), 1);
+        assert_eq!(keys.iter().filter(|key| *key == b"QS").count(), 1);
+        assert!(external_ids(&rebuilt).unwrap().contains(&43));
+        let mut reread = noodles::cram::io::reader::Container::default();
+        noodles::cram::io::Reader::new(&rebuilt[..])
+            .read_container(&mut reread)
+            .unwrap();
+        assert_eq!(slice_blocks(&reread), slice_blocks(&container));
     }
 }
