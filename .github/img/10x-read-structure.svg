@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="320" viewBox="0 0 880 320" role="img" aria-labelledby="title">
+  <title id="title">A 10x Chromium v2 read pair and the record unmux writes from it: R1 holds a 16 bp cell barcode at bases 0 to 16 and a 10 bp UMI at 16 to 26, and R2 holds the cDNA. The record takes R2's bases, writes the barcode corrected to the 737,280-barcode keeplist to CB and the barcode as read to CR, with the qualities of CR in CY, and writes the UMI to UR, with its qualities in UY, and to UB.</title>
+  <style>
+    text { font-family: Helvetica, Arial, sans-serif; }
+    .head { fill: #57606a; font-size: 13px; font-weight: 700; }
+    .ink { fill: #57606a; font-size: 13px; }
+    .tick { fill: #8c8b86; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; }
+    .rule { stroke: #8c8b86; stroke-width: 1; fill: none; }
+    .seg { font-size: 13px; font-weight: 700; }
+    .cdna { fill: #2a78d6; fill-opacity: 0.16; }
+    .cdna-text { fill: #2a78d6; }
+    .bc { fill: #12875c; fill-opacity: 0.16; }
+    .bc-text { fill: #12875c; }
+    .raw { fill: #8c8b86; fill-opacity: 0.11; }
+    .raw-text { fill: #8c8b86; }
+    .umi { fill: #8250df; fill-opacity: 0.16; }
+    .umi-text { fill: #8250df; }
+    @media (prefers-color-scheme: dark) {
+      .head, .ink { fill: #9198a1; }
+      .cdna-text { fill: #4493f8; }
+      .bc-text { fill: #1baf7a; }
+      .umi-text { fill: #a371f7; }
+      .raw { fill: #ffffff; fill-opacity: 0.12; }
+    }
+  </style>
+
+  <text class="ink" x="180" y="28" text-anchor="middle">cb</text>
+  <text class="head" x="104" y="52" text-anchor="end">R1</text>
+  <rect class="bc" x="120" y="36" width="120" height="23" rx="4"/>
+  <text class="seg bc-text" x="180" y="52" text-anchor="middle">barcode</text>
+  <rect class="umi" x="240" y="36" width="75" height="23" rx="4"/>
+  <text class="seg umi-text" x="277.5" y="52" text-anchor="middle">umi</text>
+  <text class="ink" x="331" y="52">the cb group matches the first 16 bases to the keeplist</text>
+  <text class="tick" y="75" text-anchor="middle"><tspan x="120">0</tspan><tspan x="240">16</tspan><tspan x="315">26</tspan></text>
+
+  <text class="head" x="104" y="120" text-anchor="end">R2</text>
+  <rect class="cdna" x="120" y="104" width="555" height="23" rx="4"/>
+  <text class="seg cdna-text" x="397.5" y="120" text-anchor="middle">cdna</text>
+
+  <path class="rule" d="M120 150 H765"/>
+  <text class="head" x="120" y="176">The unmapped BAM record</text>
+
+  <text class="head" x="104" y="204" text-anchor="end">SEQ</text>
+  <rect class="cdna" x="120" y="188" width="555" height="23" rx="4"/>
+  <text class="seg cdna-text" x="397.5" y="204" text-anchor="middle">cdna</text>
+
+  <text class="head" x="104" y="236" text-anchor="end">CB</text>
+  <rect class="bc" x="120" y="220" width="120" height="23" rx="4"/>
+  <text class="seg bc-text" x="180" y="236" text-anchor="middle">cell</text>
+  <text class="ink" x="256" y="236">corrected to the 737,280-barcode keeplist within one substitution</text>
+
+  <text class="head" x="104" y="268" text-anchor="end">CR</text>
+  <rect class="raw" x="120" y="252" width="120" height="23" rx="4"/>
+  <text class="seg raw-text" x="180" y="268" text-anchor="middle">barcode</text>
+  <text class="ink" x="256" y="268">as read, with its qualities in CY</text>
+
+  <text class="head" x="104" y="300" text-anchor="end">UR UB</text>
+  <rect class="umi" x="120" y="284" width="75" height="23" rx="4"/>
+  <text class="seg umi-text" x="157.5" y="300" text-anchor="middle">umi</text>
+  <text class="ink" x="211" y="300">with the qualities of UR in UY</text>
+</svg>
