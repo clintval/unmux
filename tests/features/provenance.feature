@@ -375,6 +375,7 @@ Feature: BAM/CRAM provenance headers and demux statistics
       """
     When I run `unmux <first> <second> --out out.sam`
     Then the exit code is 0
+    And stderr contains "pool=<pool>: 2 input(s)"
     And the file "out.sam" contains "@RG	ID:<pool>	SM:<pool>	LB:<pool>"
     And the file "out.sam" contains "RG:Z:<pool>"
     When I run `unmux <first> <second> --out out/%pool.R%ordinal.fq`
@@ -389,6 +390,18 @@ Feature: BAM/CRAM provenance headers and demux statistics
       | R1.fq              | R2.fq              | pool       |
       | SRR6109255_1.fq    | SRR6109255_2.fq    | SRR6109255 |
       | SAMPLER1.fq        | SAMPLER2.fq        | SAMPLER    |
+
+  Scenario: The run log gives the pool that --pool sets
+    Given a file "S10_L001_R1_001.fq" containing:
+      """
+      @r
+      ACGT
+      +
+      IIII
+      """
+    When I run `unmux S10_L001_R1_001.fq --pool S10 --out out.sam`
+    Then the exit code is 0
+    And stderr contains "pool=S10: 1 input(s)"
 
   Scenario: Index reads beside R1 and R2 leave the default pool without its trailing separator
     Given a file "S1_L001_R1_001.fq" containing:

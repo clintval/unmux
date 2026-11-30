@@ -218,8 +218,8 @@ fn log_run_shape(plan: &DemuxPlan, input_formats: &[SniffedFormat], dests: &[Pat
     let stdout_sink = plan.out.is_none();
     let n_outputs = dests.len() + usize::from(stdout_sink);
     log::info!(
-        "pool={:?}: {} input(s), {} output(s), {} group(s), {} extract(s), {} template(s), {} SAM tag(s)",
-        plan.pool,
+        "pool={}: {} input(s), {} output(s), {} group(s), {} extract(s), {} template(s), {} SAM tag(s)",
+        pool_id(plan),
         plan.inputs.len(),
         n_outputs,
         plan.groups.len(),
