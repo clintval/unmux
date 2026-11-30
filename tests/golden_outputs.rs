@@ -640,6 +640,11 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --group rg=@RG --sample-from-group rg --out %sample.sam --unassigned un.bam --qc-tag \
     {METRICS}"
 )]
+#[case::aligned_demux_keeps_alignments(
+    "4d0c6481024a18ceec635d04f6af6f02",
+    "{in}/aligned.bam {BC} --extract s=@bc \
+    --tag CB=s --sample-from-group bc --out %sample.bam --unassigned un.bam {METRICS}"
+)]
 #[case::passed_through_to_bam(
     "a9b101e0ccb20b52f688a10ba0f5b26e",
     "{in}/r1.fq {in}/r2.fq \
