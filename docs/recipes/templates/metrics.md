@@ -18,4 +18,4 @@ The `frac_bases_unextracted` column is the share of a sample's input bases left 
 
 {{unassigned}}
 
-The per-sample reads add up to `reads_assigned` ({{assigned}}), the reasons to `reads_unassigned` ({{un}}), and with the {{removed}} removed they make up all {{total}} pairs of the pool; each sample's count, the removed count and the unassigned count also equal the pairs in its files. A reason of `no_sample` means no sample claimed what the groups matched; a group with `minFindsPerGroup` adds rows that give the group and the bound it missed.
+The per-sample reads add up to `reads_assigned` ({{assigned}}), the reasons to `reads_unassigned` ({{un}}), and with the {{removed}} removed they make up all {{total}} pairs of the pool; each sample's count, the removed count and the unassigned count also equal the pairs in its files. A reason of `no_sample` means no sample claimed what the groups matched; a group with `minFindsPerGroup` adds rows that give the group and the bound it missed, and, under `mode=nearest`, the default, a `nearest_tie` row for the reads whose best match in the group tied, which {{ref:wide}} counts by round.

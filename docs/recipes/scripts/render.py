@@ -65,7 +65,7 @@ def page(order, results, versions, out):
     lines.append("- [Regenerating this page](#regenerating-this-page)")
     lines += ["", "## Concordance at a glance", "",
               ("Each row counts, read by read, how unmux's calls compare with another tool's or with the "
-              "truth, from the same results its recipe checks. A call is the sample, cell barcode or record "
+              "truth, from the same results its recipe checks. A call is the sample, cell barcode, UMI or record "
               "each side gives a read, and a read pair counts once."), "",
               ("| Recipe | Compared with | Reads compared | Same call | Different call | unmux only | Other only "
               "| Neither | Agreement | Main reason for differences |"),

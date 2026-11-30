@@ -2,15 +2,30 @@ FASTQ_TO_UBAM_INPUTS = [
     ("sra-SRR390728", "SRR390728_1.fastq", "SRR390728_1.fastq.gz"),
     ("sra-SRR390728", "SRR390728_2.fastq", "SRR390728_2.fastq.gz"),
 ]
+FASTQ_TO_UBAM_FG = "--sample SRR390728 --library SRR390728 --read-group-id SRR390728 --platform ILLUMINA"
 FASTQ_TO_UBAM = {
     "convert": "unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \\\n  --rg-tag PL=ILLUMINA \\\n  --out SRR390728.unmapped.bam",
     "view": "samtools view --no-PG -h SRR390728.unmapped.bam | head -n 5",
     "compare": (
-        "samtools import -1 SRR390728_1.fastq.gz -2 SRR390728_2.fastq.gz -o samtools.unmapped.bam\n"
-        "diff <(samtools view samtools.unmapped.bam | cut -f 1-4,6-11) \\\n"
-        "  <(samtools view SRR390728.unmapped.bam | cut -f 1-4,6-11) && echo identical"
+        "samtools import -r ID:SRR390728 -r SM:SRR390728 -r LB:SRR390728 -r PL:ILLUMINA \\\n"
+        "  -1 SRR390728_1.fastq.gz -2 SRR390728_2.fastq.gz -o samtools.unmapped.bam\n"
+        "diff <(samtools view samtools.unmapped.bam) <(samtools view SRR390728.unmapped.bam) && echo identical"
     ),
-    "mapq": "samtools view samtools.unmapped.bam | cut -f 5 | sort -u",
+    "fgbio_version": "fgbio --version",
+    "fgumi_version": "fgumi --version",
+    "fgbio": (
+        "fgbio FastqToBam --input SRR390728_1.fastq.gz SRR390728_2.fastq.gz \\\n"
+        f"  {FASTQ_TO_UBAM_FG} \\\n  --output fgbio.unmapped.bam"
+    ),
+    "fgumi": (
+        "fgumi extract --inputs SRR390728_1.fastq.gz SRR390728_2.fastq.gz \\\n"
+        f"  {FASTQ_TO_UBAM_FG} \\\n  --output fgumi.unmapped.bam"
+    ),
+    "fg_compare": (
+        "for tool in fgbio fgumi; do\n"
+        '  diff <(samtools view $tool.unmapped.bam) <(samtools view SRR390728.unmapped.bam) && echo "$tool identical"\n'
+        "done"
+    ),
 }
 
 
@@ -104,15 +119,19 @@ PASSTHROUGH_BEFORE = (
     "samtools view modbam.aligned.bam | head -n 1 | cut -f 12- | tr '\\t' '\\n' | cut -d : -f 1 | paste -s -d ' ' -"
 )
 PASSTHROUGH = {
-    "convert": "unmux modbam.aligned.bam --out modbam.unmapped.bam",
+    "convert": "unmux modbam.aligned.bam --out modbam.kept.bam",
     "sq": "samtools view --no-PG -H modbam.aligned.bam | grep -c '^@SQ'",
     "before": PASSTHROUGH_BEFORE,
-    "after": PASSTHROUGH_BEFORE.replace("modbam.aligned.bam", "modbam.unmapped.bam").replace(
+    "after": PASSTHROUGH_BEFORE.replace("modbam.aligned.bam", "modbam.kept.bam"),
+    "same": "diff <(samtools view -x RG modbam.aligned.bam) <(samtools view -x RG modbam.kept.bam) && echo identical",
+    "cram": {"command": "unmux modbam.aligned.bam --out modbam.kept.cram", "ok": [1]},
+    "unmap": 'unmux modbam.aligned.bam --extract "read=0:0:end" --template read --out modbam.unmapped.bam',
+    "unmapped": PASSTHROUGH_BEFORE.replace("modbam.aligned.bam", "modbam.unmapped.bam").replace(
         " | grep -v '^@SQ' | cut -c 1-100", ""
     ),
     "compare": (
         "samtools reset -o reset.bam modbam.aligned.bam\n"
-        "diff <(samtools view reset.bam | cut -f 1-4,6-11) <(samtools view modbam.unmapped.bam | cut -f 1-4,6-11) && echo identical"
+        "diff <(samtools view -x RG reset.bam) <(samtools view -x RG modbam.unmapped.bam) && echo identical"
     ),
 }
 

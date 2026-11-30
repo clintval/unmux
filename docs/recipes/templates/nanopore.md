@@ -12,7 +12,7 @@ Each tag is a native barcode between its flanks, from dorado ({{kit_links}}), an
 
 {{demux}}
 
-The `front` group searches the first 150 bases and the `rear` group the last 150 on both strands, so it finds the reverse-complemented copy. A budget of 12 edits in a 46 bp tag suits the error rate of these R9.4.1 reads, and `mode=nearest` leaves a read that two barcodes fit equally well unclassified. The span `@front..@rear` keeps the bases between the two tags.
+The `front` group searches the first 150 bases and the `rear` group the last 150 on both strands, so it finds the reverse-complemented copy. A budget of 12 edits in a 46 bp tag suits the error rate of these R9.4.1 reads, and `mode=nearest`, the default, leaves a read that two barcodes fit equally well unclassified. The span `@front..@rear` keeps the bases between the two tags.
 
 {{counts_cmd}}
 

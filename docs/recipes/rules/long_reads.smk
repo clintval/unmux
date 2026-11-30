@@ -97,6 +97,9 @@ PACBIO = {
     "qc": PACBIO_COMMAND.replace('--out "unmux/%sample.bam"', '--qc-tag \\\n  --out "qc/%sample.bam"').replace(
         "--unassigned unmux/unassigned.bam", "--unassigned qc/unassigned.bam"
     ),
+    "bound": PACBIO_COMMAND.replace("mode=nearest", "mode=nearest,minFindsPerGroup=1")
+    .replace('--out "unmux/%sample.bam"', '--qc-tag \\\n  --out "bound/%sample.bam"')
+    .replace("--unassigned unmux/unassigned.bam", "--unassigned bound/unassigned.bam"),
 }
 
 

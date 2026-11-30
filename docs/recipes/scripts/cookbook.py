@@ -24,7 +24,6 @@ USER_AGENT = "unmux-recipes/1.0"
 BASES = "ACGT"
 COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 CONCORDANCE = ("same", "different", "unmux", "other", "neither")
-NO_MAPQ = (0, 1, 2, 3, 5, 6, 7, 8, 9, 10)
 
 
 class Source:
@@ -82,6 +81,8 @@ class Context:
             "LC_ALL": "C",
             "TZ": "UTC",
         }
+        if "JAVA_HOME" in os.environ:
+            self.env["JAVA_HOME"] = os.environ["JAVA_HOME"]
         self.sources = {(s.key, s.name): s for s in SOURCES}
         self.used = []
 

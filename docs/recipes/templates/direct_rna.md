@@ -21,4 +21,4 @@ SAM and FASTQ output keep the U as read:
 {{text}}
 
 > [!TIP]
-> When matching, U in a read or a tag counts as T, so DNA barcodes find RNA reads written with U, on either strand. The generator checks this with a 24-mer of this read's reverse complement written with T.
+> When matching, U in a read or a tag counts as T, so DNA barcodes find RNA reads written with U, on either strand. The workflow checks this with a 24-mer of this read's reverse complement written with T.

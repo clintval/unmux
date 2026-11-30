@@ -1,6 +1,8 @@
 """10x Chromium cell barcodes and UMIs: CB against a lookup in the whole keeplist, and CR, CY, UR, UB and UY against R1."""
 
 import collections
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -12,8 +14,11 @@ FILES = ("S10_L001_R1_001.fastq.gz", "S10_L001_R2_001.fastq.gz", "10xv2_whitelis
 
 def body(ctx, w, runs, templates):
     run = runs["tag"]
-    cells = [row["seq"] for row in cb.read_tsv(w / "cells.tsv")]
-    keep = {line.strip() for line in (w / "10xv2_whitelist.txt").read_text().splitlines() if line.strip()}
+    rows = cb.read_tsv(w / "cells.tsv")
+    listed = [line.strip() for line in (w / "10xv2_whitelist.txt").read_text().splitlines() if line.strip()]
+    keep = set(listed)
+    cb.check(len(keep) == len(listed) and [row["seq"] for row in rows] == listed and all(row["id"] == row["seq"] for row in rows),
+             "cells.tsv holds every keeplist barcode once, in order, as both id and seq")
     records = cb.sam_records(ctx, w, "S10.unmapped.bam")
     r1 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / "S10_L001_R1_001.fastq.gz")}
     r2 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / "S10_L001_R2_001.fastq.gz")}
@@ -21,11 +26,6 @@ def body(ctx, w, runs, templates):
 
     def neighbors(observed):
         return {observed[:p] + b + observed[p + 1:] for p in range(16) for b in cb.BASES if b != observed[p]}
-
-    seen = {seq[:16] for seq, _ in r1.values()}
-    reach = {s for o in seen for s in neighbors(o) | {o} if s in keep}
-    cb.check(len(cells) == len(set(cells)) and set(cells) == reach,
-             "cells.tsv holds each keeplist barcode within one substitution of a barcode in R1, once")
 
     def oracle(observed):
         if observed in keep:
@@ -47,6 +47,7 @@ def body(ctx, w, runs, templates):
         cb.check(tags["CR"] == seq[:16] and tags["CY"] == qual[:16], f"{fields[0]}: CR and CY are R1 bases 0 to 16")
         cb.check(tags["UR"] == tags["UB"] == seq[16:26] and tags["UY"] == qual[16:26], f"{fields[0]}: UR, UB and UY are R1 bases 16 to 26")
         cb.check((fields[9], fields[10]) == r2[fields[0]], f"{fields[0]}: the record is R2")
+        cb.check(tags["RG"] == "S10", f"{fields[0]}: the read group is the pool S10")
         if got is None:
             pick_none = pick_none or (fields[0] if kind == "far" else None)
         elif got == seq[:16]:
@@ -59,13 +60,21 @@ def body(ctx, w, runs, templates):
     view_cmd = templates["view"].replace("{{fixed}}", str(pick_fixed)).replace("{{none}}", str(pick_none))
     view = ctx.sh(w, view_cmd)
     shown = [line for line in run.err.split("\n") if "WARN" in line]
+    pairs = [line for line in shown if "group `cb`: tags `" in line and "mode=nearest leaves ambiguous reads unassigned" in line]
+    rest = re.search(r"group `cb`: at least (\d+) more pairs \(counting stopped at (\d+)\)", shown[-1] if shown else "")
+    cb.check(rest is not None and len(shown) == len(pairs) + 1 and int(rest.group(1)) + len(pairs) == int(rest.group(2)),
+             "unmux warns only about pairs of keeplist barcodes: some listed, then a count of the rest up to its limit")
     excerpt = "\n".join(shown[:3] + (["…"] + shown[-1:] if len(shown) > 4 else shown[3:]))
+    stem = os.path.commonprefix([name.split(".")[0] for name in FILES[:2]])
+    pool = re.sub(r"[_.-]*R$", "", stem)
+    unpooled = cb.sam_records(ctx, w, "stem.unmapped.bam")
+    header = ctx.sh(w, "samtools view -H stem.unmapped.bam").out
+    cb.check(f"@RG\tID:{pool}\t" in header and len(unpooled) == len(records) and all(t["RG"] == pool for _, t in unpooled),
+             f"without --pool, the pool and every record's read group are {pool}")
     values = {
         "reads": cb.fmt(len(records)),
         "links": cb.source_links(ctx, *(("nfcore", name) for name in FILES)),
         "keeplist": cb.fmt(len(keep)),
-        "cells": cb.fmt(len(cells)),
-        "seen": cb.fmt(len(seen)),
         "cells_cmd": cb.fence(runs["cells"].command, "bash"),
         "tag": cb.fence(run.command, "bash"),
         "view_cmd": cb.fence(view_cmd, "bash"),
@@ -75,7 +84,12 @@ def body(ctx, w, runs, templates):
         "none": cb.fmt(none),
         "far": cb.fmt(kinds["far"]),
         "tied": f" and {cb.fmt(kinds['tied'])} with two or more." if kinds["tied"] else ".",
+        "listed": cb.fmt(len(pairs)),
+        "limit": cb.fmt(int(rest.group(2))),
         "warnings": cb.fence(excerpt, "text"),
+        "pool": pool,
+        "stem": stem,
+        "separator": stem[len(pool):-1],
     }
     return values, [cb.concord("the whole 10x keeplist", mine, theirs, "")]
 

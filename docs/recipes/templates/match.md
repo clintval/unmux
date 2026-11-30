@@ -12,9 +12,9 @@ Use this to keep only reads from cells you have called and write each cell's nam
 
 {{view}}
 
-{{kept}} reads were kept, of {{names}} cells, and {{other}} went to other.unmapped.bam, both records of each pair as they were read. Checked against the generator's own lookup of the three windows: the kept reads are exactly those whose joined barcode is a called cell's, each with that cell's name, both primers of a cell under one name. {{corrected}} of them needed a correction in some round and are kept because `match=` joins each round as corrected, the way `--tag` writes it.
+{{kept}} reads were kept, of {{names}} cells, and {{other}} went to other.unmapped.bam, both records of each pair as they were read. Checked against the workflow's own lookup of the three windows: the kept reads are exactly those whose joined barcode is a called cell's, each with that cell's name, both primers of a cell under one name. {{corrected}} of them needed a correction in some round and are kept because `match=` joins each round as corrected, the way `--tag` writes it.
 
-unmux warns, as in {{ref:splitseq}}, that nothing is split by sample; that CB, a column of cells.tsv, has no base qualities to write to CY, which `CB::qual=none` silences; and that {{share}} of the reads were unassigned, the {{other}} in other.unmapped.bam:
+unmux warns that CB, a column of cells.tsv, has no base qualities to write to CY, which `CB::qual=none` silences, and that {{share}} of the reads were unassigned, the {{other}} in other.unmapped.bam:
 
 {{warnings}}
 

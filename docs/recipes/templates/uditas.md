@@ -26,7 +26,7 @@ Each index group searches only its index read and corrects one substitution, and
 
 {{view}}
 
-{{assigned}} of {{reads}} reads were assigned. To check every call, the generator reimplements the rules of `demultiplex()` in UDiTaS's {{helpers}}: each index exact, or one mismatch from its closest barcode, and the pair listed in the sheet. {{masking}} RX and QX equal I2's bases and qualities from base 8 on, on every record.
+{{assigned}} of {{reads}} reads were assigned. To check every call, the workflow reimplements the rules of `demultiplex()` in UDiTaS's {{helpers}}: each index exact, or one mismatch from its closest barcode, and the pair listed in the sheet. {{masking}} Where two barcodes are one mismatch from a read, UDiTaS takes the one listed first, while unmux's default `mode=nearest` leaves the read unassigned; the i7 barcodes here are at least {{apart}} substitutions apart, so no read is one mismatch from two of them. RX and QX equal I2's bases and qualities from base 8 on, on every record.
 
 > [!NOTE]
 > UDiTaS writes the UMI with low-quality bases masked to N. unmux writes the bases as read and their qualities to QX, so a later step can weigh them.
@@ -39,7 +39,7 @@ Each index group searches only its index read and corrects one substitution, and
 
 {{fqtk}}
 
-fqtk counts mismatches over the joined barcode, where unmux gives each index a budget of its own, so `--max-mismatches 2` admits one mismatch in each index, and `--min-mismatch-delta 1` takes the best sample when it beats the next by one; with `--umi-in-name false` the read names stay as they are, so each read can be matched with unmux's. Per read, against unmux:
+fqtk counts mismatches over the joined barcode, where unmux gives each index a budget of its own, so `--max-mismatches 2` admits one mismatch in each index, and `--min-mismatch-delta 1` takes the best sample when it beats the next by one, as unmux's default `mode=nearest` does for each index; with `--umi-in-name false` the read names stay as they are, so each read can be matched with unmux's. Per read, against unmux:
 
 {{fqtk_table}}
 
@@ -52,7 +52,7 @@ How unmux expresses fqtk's settings:
 | `--read-structures`, with `B` for the barcode bases of each read | a group's `loc`, such as `i7::loc=2:0:8` |
 | `--sample-metadata`, each sample's barcodes joined | `--sample-sheet`, a column per group, and a tag file per group |
 | `--max-mismatches`, over all the barcode bases | `dist`, for each group |
-| `--min-mismatch-delta` | `mode=nearest`, with `delta` |
+| `--min-mismatch-delta` | `mode=nearest`, the default, with `delta`, 1 unless set |
 | `M` segments, the UMI | `--extract` and `--tag "RX=umi"` |
 | `T` segments, written to one FASTQ per sample and read | `--template` and `--out` |
 | `--unmatched-prefix` | `--unassigned` |

@@ -24,7 +24,7 @@ The `@ab::id` stream is the matched antibody's `id` column, written as text to f
 
 {{count}}
 
-{{written}} of {{reads}} reads were written: every read whose R2 bases 10 to 25 hold a panel barcode within one substitution ({{exact}} of them exactly), checked against the generator's own lookup. On every record fx and fb match that lookup, CR, CY, UR and UY equal the R1 bases and qualities, and the record holds R2. The panel's barcodes are at least {{gap}} substitutions apart, so one substitution cannot reach a wrong antibody.
+{{written}} of {{reads}} reads were written: every read whose R2 bases 10 to 25 hold a panel barcode within one substitution ({{exact}} of them exactly), checked against the workflow's own lookup. On every record fx and fb match that lookup, CR, CY, UR and UY equal the R1 bases and qualities, and the record holds R2. The panel's barcodes are at least {{gap}} substitutions apart, so one substitution cannot reach a wrong antibody.
 
 > [!NOTE]
 > The tags fb and fx follow Cell Ranger's names for a feature barcode and its feature. Any two-letter tag works; lowercase ones are free for local use.

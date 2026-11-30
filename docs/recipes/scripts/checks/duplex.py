@@ -1,4 +1,4 @@
-"""Random duplex UMIs into RX: every record's RX, QX and bases against its read pair, and the swapped UMI pairs counted."""
+"""Random duplex UMIs into RX: every record against its read pair, fgbio FastqToBam and fgumi extract, and the swapped pairs counted."""
 
 import collections
 import sys
@@ -12,6 +12,49 @@ import fastquorum
 def swapped(umi_pair):
     a, b = umi_pair.split("-")
     return f"{b}-{a}"
+
+
+def pairs_of(ctx, w, path):
+    """Each read pair by name: the flags, bases, qualities and tags of its records, the tags in any order."""
+    pairs = collections.defaultdict(list)
+    for fields, tags in cb.sam_records(ctx, w, path):
+        pairs[fields[0]].append((fields[1], fields[9], fields[10], tuple(sorted(tags.items()))))
+    return {name: tuple(records) for name, records in pairs.items()}
+
+
+def header(ctx, w, path):
+    return [line.split("\t") for line in ctx.sh(w, f"samtools view --no-PG -H {path}").out.splitlines()]
+
+
+def fg_comparison(ctx, w, runs):
+    fgbio = f"{cb.tool_version(runs['fgbio_version'], 'fgbio')} FastqToBam"
+    fgumi = f"{cb.tool_version(runs['fgumi_version'], 'fgumi')} extract"
+    mine = pairs_of(ctx, w, "SRR6109255.unmapped.bam")
+    note = "with `--read-structures 10M1S+T 10M1S+T`"
+    rows = [cb.concord(fgbio, mine, pairs_of(ctx, w, "fgbio.unmapped.bam"), note),
+            cb.concord(fgumi, mine, pairs_of(ctx, w, "fgumi.unmapped.bam"), note)]
+    cb.check(all(r["same"] == r["reads"] == len(mine) for r in rows),
+             "fgbio and fgumi write each pair's flags, bases, qualities, RX, QX and RG as unmux does")
+    order = [[t.split(":")[0] for t in f[11:]] for f, _ in (cb.sam_records(ctx, w, p)[0] for p in
+             ("SRR6109255.unmapped.bam", "fgbio.unmapped.bam", "fgumi.unmapped.bam"))]
+    cb.check(order == [["RX", "QX", "RG"], ["RG", "QX", "RX"], ["RG", "RX", "QX"]], f"each tool writes the tags in its own order ({order})")
+    ours, theirs, its = (header(ctx, w, f"{t}.unmapped.bam") for t in ("SRR6109255", "fgbio", "fgumi"))
+    cb.check(ours[1] == ["@RG", "ID:SRR6109255", "SM:SRR6109255", "LB:SRR6109255"]
+             and theirs[1] == its[1] == ours[1] + ["PL:illumina"], "fgbio and fgumi add PL:illumina to the read group")
+    cb.check(ours[0] == theirs[0] == its[0] == ["@HD", "VN:1.6", "SO:unsorted", "GO:query"],
+             f"the three mark the file SO:unsorted GO:query ({ours[0]}, {theirs[0]}, {its[0]})")
+    cb.check([h[1] for h in ours[2:]] == ["ID:unmux"] and len(theirs) == 2 and [h[1] for h in its[2:]] == ["ID:fgumi"],
+             "the headers hold nothing else but a @PG line from unmux and from fgumi")
+    values = {
+        "fgbio_version": fgbio,
+        "fgumi_version": fgumi,
+        "fg_cmd": cb.fence(runs["fgbio"].command + "\n" + runs["fgumi"].command, "bash"),
+        "fg_view_cmd": cb.fence(runs["fg_view"].command, "bash"),
+        "fg_view": cb.fence(runs["fg_view"].out, "text"),
+        "fg_table": cb.agreement_table("the other tool", [("fgbio FastqToBam", rows[0]), ("fgumi extract", rows[1])]),
+        "fg_pairs": cb.fmt(len(mine)),
+    }
+    return values, rows
 
 
 def body(ctx, w, runs, templates):
@@ -37,6 +80,7 @@ def body(ctx, w, runs, templates):
     cb.check(int(count.out) == len(both), f"the shell pipeline counts the swapped UMI pairs ({count.out.strip()} and {len(both)})")
     spacers = collections.Counter(s[10] for _, s, _ in r1 + r2)
     files = [("fastquorum", n) for n in ("SRR6109255_1.fastq.gz", "SRR6109255_2.fastq.gz", "samplesheet.tiny.csv")]
+    fg_values, fg_rows = fg_comparison(ctx, w, runs)
     values = {
         "pairs": cb.fmt(len(r1)),
         "links": cb.source_links(ctx, *files),
@@ -53,8 +97,9 @@ def body(ctx, w, runs, templates):
         "swapped_pairs": cb.fmt(sum(pairs[p] for p in both)),
         "swap_cmd": cb.fence(count.command, "bash"),
         "swap": cb.fence(count.out, "text"),
+        **fg_values,
     }
-    return values, []
+    return values, fg_rows
 
 
 cb.main("duplex", body)

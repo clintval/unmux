@@ -1,12 +1,18 @@
 """SPLiT-seq barcodes in three rounds: every record against a lookup of its three windows, and the calls against splitcode."""
 
 import collections
+import os
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cookbook as cb
 import splitseq
+
+
+def gap(seqs):
+    return min(cb.hamming(a, b) for i, a in enumerate(seqs) for b in seqs[i + 1:])
 
 
 def splitcode_calls(d, names):
@@ -71,7 +77,8 @@ def splitcode_comparison(ctx, w, runs, mine):
         "library_neither": cb.fmt(library["neither"]),
         "unmux_only": cb.fmt(len(unmux_only)),
         "outside": cb.fmt(outside),
-        "two": f" and {cb.fmt(two)} have round-1 bases within one substitution of two of its barcodes" if two else "",
+        "two": (f" and {cb.fmt(two)} have round-1 bases within one substitution of two of its barcodes, "
+                "which splitcode matches to neither" if two else ""),
         "other_only": cb.fmt(len(other_only)),
         "other_exact": cb.fmt(exact),
         "differ": cb.fmt(len(differ)),
@@ -85,13 +92,24 @@ def body(ctx, w, runs, templates):
     run = runs["demux"]
     oracle = splitseq.splitseq_oracle(w)
     r1 = {n: (s, q) for n, s, q in cb.read_fastq(w / "R1.fastq.gz")}
+    stem = os.path.commonprefix(["R1", "R2"])
+    pool = re.sub(r"[_.-]*R$", "", stem) or "pool"
     records = cb.sam_records(ctx, w, "splitseq.unmapped.bam")
     for fields, tags in records:
         want = oracle[fields[0]]
         cb.check(want is not None, f"{fields[0]}: written only when every round matches")
         cb.check((tags["CB"], tags["CY"], tags["RX"], tags["QX"]) == want, f"{fields[0]}: CB, CY, RX and QX match the oracle")
         cb.check((fields[9], fields[10]) == r1[fields[0]], f"{fields[0]}: the record is R1")
+        cb.check(tags["RG"] == pool, f"{fields[0]}: without --pool, the read group is {pool}")
     cb.check(len(records) == sum(1 for v in oracle.values() if v), "every read the oracle calls is written")
+    rounds = [[r["seq"] for r in cb.read_tsv(w / name)] for name in ("round1.tags.txt", "round2_3.tags.txt")]
+    apart = min(gap(seqs) for seqs in rounds)
+    cb.check(apart >= 3, "no window is within one substitution of two barcodes of one list")
+    dropped = len(oracle) - len(records)
+    share = cb.pct(dropped, len(oracle))
+    warnings = cb.log_lines(run.err, ["WARN"])
+    cb.check(warnings.count("WARN") == 1 and f"metrics pool={pool}: {share} of reads were unassigned" in warnings,
+             "unmux's one warning is the share of reads it left unassigned")
     cells = splitseq.called_cells(ctx, w)
     kept_cells = collections.Counter(cells[t["CB"].replace("-", "")] for _, t in records if t["CB"].replace("-", "") in cells)
     by_primer = collections.defaultdict(set)
@@ -123,8 +141,13 @@ def body(ctx, w, runs, templates):
         "kept_cells": cb.fmt(len(kept_cells)),
         "called": cb.fmt(len(set(cells.values()))),
         "geo_link": cb.link("GSM5169184", ctx.sources[("geo", splitseq.GEO_CELLS)].url),
-        "warnings": cb.fence(cb.log_lines(run.err, ["WARN"]), "text"),
+        "dropped": cb.fmt(dropped),
+        "share": share,
+        "warnings": cb.fence(warnings, "text"),
         "both": cb.fmt(both),
+        "pool": pool,
+        "stem": stem,
+        "apart": str(apart),
         **splitcode_values,
     }
     return values, splitcode_rows

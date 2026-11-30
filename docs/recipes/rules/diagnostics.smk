@@ -105,7 +105,15 @@ COLLISION_INPUTS = [
     *[(key, name, f"tenx/{path}") for key, name, path in TENX_INPUTS],
     *[(key, name, f"splitseq/{path}") for key, name, path in splitseq.INPUTS],
 ]
-COLLISION_TEMPLATES = {"tenx": TENX_COMMAND.replace("dist=1,mode=nearest", "dist=1"), "indel": INDEL_COMMAND}
+INDEL_ALL_COMMAND = INDEL_COMMAND.replace('dist=1:1:2"', 'dist=1:1:2,mode=all"')
+COLLISION = {
+    "tenx": {"command": TENX_COMMAND.replace("dist=1,mode=nearest", "dist=1"), "cwd": "tenx"},
+    "indel": {"command": INDEL_ALL_COMMAND, "cwd": "splitseq"},
+}
+COLLISION_TEMPLATES = {
+    "tenx_all": TENX_COMMAND.replace("dist=1,mode=nearest", "dist=1,mode=all"),
+    "narrow": SPLITSEQ_COMMAND.replace("loc=1:78:86", "loc=1:78:85"),
+}
 
 
 rule collision_fetch:
@@ -130,32 +138,35 @@ rule collision_fetch:
 rule collision_run:
     input:
         rules.collision_fetch.output,
+        work("tenx", "S10.unmapped.bam"),
         TOOLS,
     output:
         run=work("collision", "run.json"),
+    threads: 8
     log:
         logfile("collision.run"),
     params:
         templates=COLLISION_TEMPLATES,
         used=COLLISION_INPUTS,
         recipe="collision",
-        commands={},
+        commands=COLLISION,
     run:
         cookbook.record_rule(CACHE, output, params, log)
 
 
 WIDE_INPUTS = [*splitseq.INPUTS, *[(key, name, f"nearest/{path}") for key, name, path in splitseq.INPUTS]]
+WIDE_QC_OUTPUTS = (
+    '--qc-tag \\\n  --out "qc.unmapped.bam" \\\n  --unassigned "qc.unassigned.bam" \\\n'
+    '  --metrics-unassigned "qc.metrics.unassigned.tsv"'
+)
+WIDE_UNBOUND_COMMAND = WIDE_NEAREST_COMMAND.replace('--out "splitseq.unmapped.bam"', '--out "unbound.unmapped.bam"')
+for r in ("round1", "round2", "round3"):
+    WIDE_UNBOUND_COMMAND = WIDE_UNBOUND_COMMAND.replace(f'  --group "{r}::minFindsPerGroup=1" \\\n', "")
 WIDE = {
     "wide_all": WIDE_ALL_COMMAND,
     "wide_nearest": {"command": WIDE_NEAREST_COMMAND, "cwd": "nearest"},
-    "count": {
-        "command": "samtools view -c splitseq.unmapped.bam\nsamtools view -c -d CB splitseq.unmapped.bam",
-        "cwd": "nearest",
-    },
-    "qc": {
-        "command": WIDE_NEAREST_COMMAND.replace('--out "splitseq.unmapped.bam"', '--qc-tag \\\n  --out "qc.unmapped.bam"'),
-        "cwd": "nearest",
-    },
+    "qc": {"command": WIDE_NEAREST_COMMAND.replace('--out "splitseq.unmapped.bam"', WIDE_QC_OUTPUTS), "cwd": "nearest"},
+    "unbound": {"command": WIDE_UNBOUND_COMMAND, "cwd": "nearest"},
 }
 
 

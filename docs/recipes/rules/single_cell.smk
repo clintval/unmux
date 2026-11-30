@@ -3,13 +3,7 @@ import splitseq
 TENX_INPUTS = [
     ("nfcore", name, name) for name in ("S10_L001_R1_001.fastq.gz", "S10_L001_R2_001.fastq.gz", "10xv2_whitelist.txt")
 ]
-CELLS_COMMAND = """gzip -dc S10_L001_R1_001.fastq.gz \\
-  | awk 'NR % 4 == 2 { print substr($0, 1, 16) }' | sort -u > seen.txt
-awk 'NR == FNR { keep[$1]; next }
-  { for (i = 1; i <= 16; i++) for (j = 1; j <= 4; j++) {
-      s = substr($1, 1, i - 1) substr("ACGT", j, 1) substr($1, i + 1)
-      if (s in keep) print s } }' 10xv2_whitelist.txt seen.txt \\
-  | sort -u | awk 'BEGIN { print "id\\tseq" } { print $1 "\\t" $1 }' > cells.tsv"""
+CELLS_COMMAND = """awk 'BEGIN { print "id\\tseq" } { print $1 "\\t" $1 }' 10xv2_whitelist.txt > cells.tsv"""
 TENX_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
   --pool S10 \\
   --group "cb=cells.tsv" \\
@@ -24,7 +18,9 @@ TENX_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
   --tag "UR=umi" --tag "UR::qual=UY" \\
   --tag "UB=umi" \\
   --out S10.unmapped.bam"""
-TENX = {"cells": CELLS_COMMAND, "tag": TENX_COMMAND}
+STEM_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
+  --extract "cdna=1:0:end" --template cdna --out stem.unmapped.bam"""
+TENX = {"cells": CELLS_COMMAND, "tag": TENX_COMMAND, "stem": STEM_COMMAND}
 TENX_TEMPLATES = {"view": "samtools view S10.unmapped.bam | grep -E '^({{fixed}}|{{none}})[[:space:]]' | cut -f 1,2,12-"}
 
 
@@ -51,6 +47,7 @@ rule tenx_run:
     output:
         run=work("tenx", "run.json"),
         cells=work("tenx", "cells.tsv"),
+        bam=work("tenx", "S10.unmapped.bam"),
     threads: 8
     log:
         logfile("tenx.run"),

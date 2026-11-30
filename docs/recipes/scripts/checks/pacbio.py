@@ -64,6 +64,14 @@ def body(ctx, w, runs, templates):
         return "both" if {"start", "end"} <= found else "one" if found else "none"
 
     sides = collections.Counter(ends(z) for z in lima_only)
+    bound = {f[0].split("/")[1]: json.loads(t["ZS"]) for f, t in cb.sam_records(ctx, w, "bound/unassigned.bam")}
+    cb.check(set(bound) == set(qc) and all(slug["reason"] != "nearest_tie" for slug in bound.values()),
+             "with minFindsPerGroup on both groups, unmux leaves out the same reads, none of them for a tie")
+    for z in lima_only:
+        absent = [g for g in ("start", "end") if g not in {found["g"] for found in qc[z]["groups"]}]
+        failed = tuple(bound[z].get(key) for key in ("reason", "constraint", "group", "found"))
+        cb.check(not absent or failed == ("find_constraint", "min_finds_per_group", absent[0], 0),
+                 f"{z}: no tag is within the budget at the end without one")
     left = collections.Counter(ends(z) for z in neither)
     lima_short = sum(1 for z in neither if z in report and int(report[z]["NumBarcodedRegionsPassed"]) < 2)
     twice = unlisted = 0

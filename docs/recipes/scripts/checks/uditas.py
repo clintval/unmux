@@ -73,6 +73,10 @@ def body(ctx, w, runs, templates):
              "every difference is a read UDiTaS leaves unmatched and unmux assigns")
     quals = {n: (q1, q2[:8]) for (n, _, q1), (_, _, q2) in zip(i1, i2)}
     low = [sum(1 for n in differ if any(ord(c) - 33 < 12 for c in quals[n][k])) for k in (0, 1)]
+    barcodes = sorted({r["barcode_I1"] for r in rows})
+    apart = min(cb.hamming(a, b) for k, a in enumerate(barcodes) for b in barcodes[k + 1:])
+    cb.check(len({r["barcode_I2"] for r in rows}) == 1 and apart >= 3,
+             "the samples share one i5, and no read is one mismatch from two i7 barcodes")
     assigned = sum(1 for c in calls.values() if c != "unassigned")
     mine = {n: None if c == "unassigned" else c for n, c in calls.items()}
     rules = cb.concord("UDiTaS's demultiplex() rules", mine,
@@ -109,6 +113,7 @@ def body(ctx, w, runs, templates):
         "assigned": cb.fmt(assigned),
         "helpers": cb.link("uditas_helpers.py", ctx.sources[("uditas", "uditas_helpers.py")].url),
         "masking": masking,
+        "apart": str(apart),
         **fqtk_values,
     }
     return values, [rules, fqtk_row]

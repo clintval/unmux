@@ -2,27 +2,25 @@ Widening a window lets a barcode that an insertion or deletion shifted still be 
 
 **Data:** the SPLiT-seq reads of {{ref:splitseq}}, of which {{missing_round}} miss a round in the README windows.
 
-The README command with each window 1 bp wider on both sides, one indel allowed, and `mode=all` as the collision check of {{ref:collision}} asks:
+The README command with each window 1 bp wider on both sides, one indel allowed, and `mode=all`:
 
 {{wide_all}}
 
 {{warned}}
 
-The run also prints {{pairs}} warnings that list tag pairs one indel apart, as `mode=all` does. Following the advice, the same command with `mode=nearest` in each round:
+The run also prints {{pairs}} warnings about tag pairs that one read can match only through an indel, as {{ref:collision}} explains. Following the advice, the same command with `mode=nearest`, the default, in each round:
 
 {{wide_nearest}}
 
-{{quiet}}
+It warns about the same pairs, whose reads it leaves unassigned, but prints no window warning: under `mode=nearest`, a window wider than the tags by twice the indel budget is as wide as unmux advises.
 
-Real reads have no known truth, so the table scores each run two ways: against the 568 cells split-pipe called, whose barcodes a correct CB most likely belongs to, and against the README windows, which take no shifted match:
+Real reads have no known truth, so the table scores each run two ways: against the {{called}} cells split-pipe called, whose barcodes a correct CB most likely belongs to, and against the README windows, which take no shifted match:
 
 {{table}}
 
-The wider windows find {{more_cells}} more reads of called cells, but under `mode=all` they also change the CB of {{changed_all}} reads that the README windows assign, and add {{extra_other}} reads whose CB is no called cell's. Under `mode=nearest` fewer CBs change ({{changed_nearest}}), but {{missing}} reads that tie in some round are written with no CB at all:
+Under `mode=all` the wider windows find {{more_cells}} more reads of called cells, but they also change the CB of {{changed_all}} reads that the README windows assign, and add {{extra_other}} reads whose CB is no called cell's. Under `mode=nearest` they find {{more_nearest}} more reads of called cells, while {{changed_nearest}} CB changes and {{extra_other_nearest}} reads whose CB is no called cell's are added. Each of the {{tie_broken}} reads that `mode=all` writes and `mode=nearest` does not ties between tags of a round: `mode=all` breaks the tie, while `mode=nearest` takes none of them, so the round fails its `minFindsPerGroup=1` and the read is unassigned as `nearest_tie`. unmux counts such reads at the end of the run by the round that failed, {{tied}} in all, including {{also}} that `mode=all` leaves unassigned too:
 
-{{count_cmd}}
-
-{{counted}}
+{{ties}}
 
 > [!WARNING]
-> Under `mode=nearest`, a read that ties between two tags of a round is still written, without the CB built from that round, though every round sets `minFindsPerGroup=1`; its `--qc-tag` lists only the rounds that matched. Keep only reads with a CB, for example with `samtools view -d CB`.
+> Under `mode=nearest`, only a find bound keeps a tied read out. Without `minFindsPerGroup=1` on the rounds, the same command writes all {{reads}} reads, and the {{tied}} that tie in a round, like those that miss one, have no CB.
