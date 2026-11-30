@@ -143,6 +143,7 @@ Feature: Split an aligned input by read group, keeping alignments
     When I run `unmux in.sam --group sm=@RG::SM --sample-from-group sm --out out/%sample.cram`
     Then the exit code is 1
     And stderr contains "writing aligned records to CRAM is not supported"
+    And stderr contains "write SAM or BAM and convert it afterwards"
     And stderr contains "samtools view -C"
     And a file "out/sampleA.cram" does not exist
     And a file "out/sampleB.cram" does not exist

@@ -288,15 +288,24 @@ Feature: Input and output format handling
       q1	163	chr1	100	60	8M	=	150	58	ACGTACGT	ABCDEFGH
       q1	83	chr1	150	60	8M	=	100	-58	GGGGTTTT	HGFEDCBA
       """
-    When I run `unmux mapped.sam --pool p --out out.sam`
+    # A template builds new records, which are unmapped, from the first mate first.
+    When I run `unmux mapped.sam --pool p --extract a=0:0:end --extract b=1:0:end --template a b --out out.sam`
     Then the exit code is 0
     And the records of "out.sam" are:
       """
       q1	77	*	0	0	*	*	0	0	AAAACCCC	ABCDEFGH	RG:Z:p
       q1	141	*	0	0	*	*	0	0	ACGTACGT	ABCDEFGH	RG:Z:p
       """
+    # Records written as read keep their alignments, in input order.
+    When I run `unmux mapped.sam --pool p --out kept.sam`
+    Then the exit code is 0
+    And the records of "kept.sam" are:
+      """
+      q1	163	chr1	100	60	8M	=	150	58	ACGTACGT	ABCDEFGH	RG:Z:p
+      q1	83	chr1	150	60	8M	=	100	-58	GGGGTTTT	HGFEDCBA	RG:Z:p
+      """
 
-  Scenario: A mapped SAM pair outside an aligned read-group split becomes an unmapped pair
+  Scenario: A mapped SAM pair outside an aligned read-group split keeps its alignments
     Given a file "mapped.sam" containing:
       """
       @HD	VN:1.6	SO:unsorted	GO:query
@@ -305,10 +314,18 @@ Feature: Input and output format handling
       q1	2147	chr1	400	9	4H4M	=	150	0	ACGT	ABCD	NM:i:0
       q1	147	chr1	150	60	8M	=	100	-58	GGGGTTTT	HGFEDCBA	MC:Z:8M	NM:i:1
       """
-    # The supplementary record is skipped and the reverse-strand mate is written as sequenced.
+    # The supplementary record is skipped, and each mate keeps its alignment, tags included.
     When I run `unmux mapped.sam --pool p --out out.sam`
     Then the exit code is 0
     And the records of "out.sam" are:
+      """
+      q1	99	chr1	100	60	8M	=	150	58	ACGTACGT	ABCDEFGH	MC:Z:8M	NM:i:0	RG:Z:p
+      q1	147	chr1	150	60	8M	=	100	-58	GGGGTTTT	HGFEDCBA	MC:Z:8M	NM:i:1	RG:Z:p
+      """
+    # A template builds new records, which are unmapped, with the reverse-strand mate as sequenced.
+    When I run `unmux mapped.sam --pool p --extract a=0:0:end --extract b=1:0:end --template a b --out built.sam`
+    Then the exit code is 0
+    And the records of "built.sam" are:
       """
       q1	77	*	0	0	*	*	0	0	ACGTACGT	ABCDEFGH	RG:Z:p
       q1	141	*	0	0	*	*	0	0	AAAACCCC	ABCDEFGH	RG:Z:p
@@ -331,12 +348,6 @@ Feature: Input and output format handling
       """
       @HD	VN:1.6
       q1	4	*	0	255	*	*	0	0	ACGTACGT	ABCDEFGH
-      """
-    And a file "mapped.sam" containing:
-      """
-      @HD	VN:1.6	SO:coordinate
-      @SQ	SN:chr1	LN:1000
-      q1	0	chr1	100	60	8M	*	0	0	ACGTACGT	ABCDEFGH
       """
     # htsjdk refuses an unmapped record whose MAPQ is not 0.
     When I run `unmux reads.fq --out reads.bam`
@@ -364,12 +375,35 @@ Feature: Input and output format handling
       | reads.fa     | bam    | *        | *      |
       | unmapped.sam | sam    | ABCDEFGH | CDEFGH |
       | unmapped.sam | bam    | ABCDEFGH | CDEFGH |
-      | mapped.sam   | sam    | ABCDEFGH | CDEFGH |
-      | mapped.sam   | bam    | ABCDEFGH | CDEFGH |
       | reads.bam    | sam    | ABCDEFGH | CDEFGH |
       | reads.bam    | bam    | ABCDEFGH | CDEFGH |
       | reads.cram   | sam    | ABCDEFGH | CDEFGH |
       | reads.cram   | bam    | ABCDEFGH | CDEFGH |
+
+  Scenario Outline: A mapped record written as read to <format> keeps its MAPQ, and one a template builds has MAPQ 0
+    Given a file "mapped.sam" containing:
+      """
+      @HD	VN:1.6	SO:coordinate
+      @SQ	SN:chr1	LN:1000
+      q1	0	chr1	100	60	8M	*	0	0	ACGTACGT	ABCDEFGH
+      """
+    When I run `unmux mapped.sam --pool p --out whole.<format>`
+    Then the exit code is 0
+    And the records of "whole.<format>" are:
+      """
+      q1	0	chr1	100	60	8M	*	0	0	ACGTACGT	ABCDEFGH	RG:Z:p
+      """
+    When I run `unmux mapped.sam --pool p --extract r=0:2:end --template r --out cut.<format>`
+    Then the exit code is 0
+    And the records of "cut.<format>" are:
+      """
+      q1	4	*	0	0	*	*	0	0	GTACGT	CDEFGH	RG:Z:p
+      """
+
+    Examples:
+      | format |
+      | sam    |
+      | bam    |
 
   Scenario: A reverse-strand record's per-base tags are turned back to sequencing order with its bases
     Given a file "mapped.sam" containing:
@@ -380,12 +414,20 @@ Feature: Input and output format handling
       r	16	chr1	200	60	8M	*	0	0	AAACCCGT	ABCDEFGH	OQ:Z:abcdefgh	E2:Z:CCGTTAAG	U2:Z:12345678	cd:B:s,1,2,3,4,5,6,7,8	ac:Z:AAACCCGT	ip:B:C,10,20,30,40,50,60,70,80	MM:Z:C+m?,0;	ML:B:C,200
       """
     # The same read aligned to each strand; aligners leave PacBio's ip and the MM/ML of a read as sequenced.
-    When I run `unmux mapped.sam --pool p --out out.sam`
+    When I run `unmux mapped.sam --pool p --extract read=0:0:end --template read --out out.sam`
     Then the exit code is 0
     And the records of "out.sam" are:
       """
       f	4	*	0	0	*	*	0	0	ACGGGTTT	HGFEDCBA	OQ:Z:hgfedcba	E2:Z:CTTAACGG	U2:Z:87654321	cd:B:s,8,7,6,5,4,3,2,1	ac:Z:ACGGGTTT	ip:B:C,10,20,30,40,50,60,70,80	MM:Z:C+m?,0;	ML:B:C,200	RG:Z:p
       r	4	*	0	0	*	*	0	0	ACGGGTTT	HGFEDCBA	OQ:Z:hgfedcba	E2:Z:CTTAACGG	U2:Z:87654321	cd:B:s,8,7,6,5,4,3,2,1	ac:Z:ACGGGTTT	ip:B:C,10,20,30,40,50,60,70,80	MM:Z:C+m?,0;	ML:B:C,200	RG:Z:p
+      """
+    # Written as read, each record keeps its alignment and its tags in the orientation it holds them.
+    When I run `unmux mapped.sam --pool p --out kept.sam`
+    Then the exit code is 0
+    And the records of "kept.sam" are:
+      """
+      f	0	chr1	100	60	8M	*	0	0	ACGGGTTT	HGFEDCBA	OQ:Z:hgfedcba	E2:Z:CTTAACGG	U2:Z:87654321	cd:B:s,8,7,6,5,4,3,2,1	ac:Z:ACGGGTTT	ip:B:C,10,20,30,40,50,60,70,80	MM:Z:C+m?,0;	ML:B:C,200	RG:Z:p
+      r	16	chr1	200	60	8M	*	0	0	AAACCCGT	ABCDEFGH	OQ:Z:abcdefgh	E2:Z:CCGTTAAG	U2:Z:12345678	cd:B:s,1,2,3,4,5,6,7,8	ac:Z:AAACCCGT	ip:B:C,10,20,30,40,50,60,70,80	MM:Z:C+m?,0;	ML:B:C,200	RG:Z:p
       """
 
   Scenario: File index 1 is the second mate of a paired SAM input
@@ -1396,6 +1438,6 @@ Feature: Input and output format handling
     Then the exit code is 0
     And the records of "out.bam" are:
       """
-      q1	4	*	0	0	*	*	0	0	ACGTACGT	ABCDEFGH	RG:Z:p
+      q1	0	chr1	10	60	8M	*	0	0	ACGTACGT	ABCDEFGH	RG:Z:p
       q2	4	*	0	0	*	*	0	0	TTGGCCAA	ABCDEFGH	RG:Z:p
       """

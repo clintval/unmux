@@ -173,20 +173,23 @@ struct DemuxCmd {
     /// Format set by extension (FASTX/SAM/BAM/CRAM). '`-`' or `/dev/stdout`
     /// writes standard output in the input format. Read groups and SAM tags
     /// are SAM/BAM/CRAM-only; FASTX puts `--tag` values in the record-name
-    /// comment. BAM stores a U base as T. SAM/BAM/CRAM output keeps input
-    /// order and each read's records together, so its `@HD` declares
-    /// `SO:unsorted GO:query` (only `SO:unsorted` under `--per-record`; an
-    /// aligned @RG split keeps the input's `@HD`). Missing parent dirs are
-    /// created. Placeholders fan-out the pool into multiple files including
-    /// `%pool`, `%sample`, `%sub_sample`, and `%ordinal`. Outputs that would
-    /// be one file are refused: paths differing only in case (one file on a
-    /// case-insensitive file system), two spellings of one file, a metrics
-    /// file on another output's path, an `--unassigned` or `--remove` path
-    /// equal to an `--out` path only once placeholders expand, or an output
-    /// that is a file the run reads under any name (an input, a tag file,
-    /// the sample sheet, or the reference and its indexes). Pass the `--out`
-    /// pattern itself to `--unassigned` or `--remove` to keep those records
-    /// in the `--out` file.
+    /// comment. BAM stores a U base as T. A record of a single aligned input
+    /// (`@SQ` present) that no `--template` rewrites keeps its alignment in
+    /// SAM/BAM, under the input's `@HD`, `@SQ`, `@PG`, and `@CO` lines, and a
+    /// run that would write one to CRAM is refused. Other records are written
+    /// unmapped, in input order with each read's records together, so their
+    /// `@HD` declares `SO:unsorted GO:query` (only `SO:unsorted` under
+    /// `--per-record`). Missing parent dirs are created. Placeholders fan-out
+    /// the pool into multiple files including `%pool`, `%sample`,
+    /// `%sub_sample`, and `%ordinal`. Outputs that would be one file are
+    /// refused: paths differing only in case (one file on a case-insensitive
+    /// file system), two spellings of one file, a metrics file on another
+    /// output's path, an `--unassigned` or `--remove` path equal to an
+    /// `--out` path only once placeholders expand, or an output that is a
+    /// file the run reads under any name (an input, a tag file, the sample
+    /// sheet, or the reference and its indexes). Pass the `--out` pattern
+    /// itself to `--unassigned` or `--remove` to keep those records in the
+    /// `--out` file.
     ///
     ///   --out out.bam                   one file with all assigned records
     ///   --out %sample.bam               one file per sample
@@ -367,6 +370,7 @@ struct DemuxCmd {
     /// Each name is an `--extract` stream (an input record is not a stream
     /// until extracted). Concatenate with '`+`'; one value per output record
     /// (R1, R2, ...). Optional; with none the full input is the raw output.
+    /// A record a template builds is unmapped (MAPQ 0), as its bases are new.
     ///
     /// SAM/BAM/CRAM allows at most two ordinals; multi-FASTX may have more.
     /// `::raw=true` emits observed bases for a stream from a corrected `@grp`
@@ -434,6 +438,10 @@ struct DemuxCmd {
     tags: Vec<String>,
 
     /// Shared `@RG` header fields for every output read group (repeatable).
+    ///
+    /// Outside an @RG split, an output's read groups are the ones unmux
+    /// writes, one per sample or the pool's, and the input's `@RG` lines are
+    /// not carried: set fields such as `PL` here.
     ///
     ///   --rg-tag PL=ILLUMINA CN=Acme   sequencing platform and center
     ///   --rg-tag PU=run1.lane1         platform unit
@@ -653,10 +661,11 @@ struct DemuxCmd {
     #[arg(long = "reference", value_name = "FASTA", verbatim_doc_comment)]
     reference: Option<PathBuf>,
 
-    /// Skip the `--reference` check against CRAM `@SQ` lines.
+    /// Skip the `--reference` check against the `@SQ` lines of CRAM input.
     ///
-    /// For a CRAM whose header lists contigs the FASTA lacks and no record
-    /// uses. A record on a missing contig still fails as it is decoded.
+    /// For a CRAM input whose header lists contigs that the FASTA lacks and
+    /// no record uses. A record on a missing contig still fails as it is
+    /// decoded.
     #[arg(long, requires = "reference", verbatim_doc_comment)]
     skip_reference_check: bool,
 

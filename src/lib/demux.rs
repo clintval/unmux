@@ -54,7 +54,7 @@ use crate::matcher::{
 use crate::metrics::Metrics;
 use crate::output::{
     alignment_header, build_tag_data, check_output_collisions, default_read_group_header,
-    insert_string_tag, is_header_text, lacks_qualities, qual_tag_name, read_group_header,
+    insert_string_tag, is_header_text, lacks_qualities, on_input, qual_tag_name, read_group_header,
     resolve_metrics_path, resolve_pattern, ConstituentReadGroups, Destination, OutputOrigin,
     PathContext,
 };
@@ -1510,21 +1510,26 @@ struct DestinationList<'a> {
     input_formats: &'a [SniffedFormat],
     headers: &'a HashMap<Option<PathBuf>, Header>,
     default_header: &'a Header,
+    bin_header: &'a Header,
     keeps_alignments: bool,
+    /// The aligned input whose lines a `--template` output gains when a bin of kept records shares it.
+    mixed_input: Option<&'a Header>,
+    command_line: Option<&'a str>,
 }
 
 impl DestinationList<'_> {
     /// The index of the destination at `path` (stdout when `None`), added if new.
     fn add(&mut self, path: Option<PathBuf>) -> Result<usize> {
+        let fallback = self.default_header;
+        self.add_with(path, fallback)
+    }
+
+    /// [`Self::add`], with `fallback` as the header of a new destination with none of its own.
+    fn add_with(&mut self, path: Option<PathBuf>, fallback: &Header) -> Result<usize> {
         if let Some(&at) = self.index.get(&path) {
             return Ok(at);
         }
-        let dest = Destination::new(
-            path.clone(),
-            self.input_formats,
-            self.headers,
-            self.default_header,
-        )?;
+        let dest = Destination::new(path.clone(), self.input_formats, self.headers, fallback)?;
         self.list.push(dest);
         self.index.insert(path, self.list.len() - 1);
         Ok(self.list.len() - 1)
@@ -1532,13 +1537,18 @@ impl DestinationList<'_> {
 
     /// Add `option`'s bin destination like [`Self::add`], declaring its records' read groups.
     fn add_bin(&mut self, path: Option<PathBuf>, option: &str) -> Result<usize> {
-        let at = self.add(path)?;
+        let shared = self.index.contains_key(&path);
+        let fallback = self.bin_header;
+        let at = self.add_with(path, fallback)?;
         let dest = &mut self.list[at];
         if !is_alignment_format(dest.format) || is_dev_null(dest.path.as_deref()) {
             return Ok(at);
         }
+        if let (true, Some(input)) = (shared, self.mixed_input) {
+            dest.header = on_input(&dest.header, input, self.command_line, false);
+        }
         let samples = self.headers.get(&dest.path).map(Header::read_groups);
-        for (id, read_group) in self.default_header.read_groups() {
+        for (id, read_group) in self.bin_header.read_groups() {
             let sample = samples.and_then(|samples| samples.get(id));
             // Aligned records keep their input read groups, which the samples' header shares.
             if sample.is_some_and(|sample| !self.keeps_alignments || sample != read_group) {
@@ -1684,35 +1694,58 @@ fn bin_layout(
     Ok(BinLayout::Single(list.add_bin(path(0), option)?))
 }
 
+/// What a run builds the header of each SAM, BAM, or CRAM output from.
+struct HeaderInputs<'a> {
+    command_line: Option<&'a str>,
+    constituent: Option<&'a ConstituentReadGroups>,
+    /// The header of the aligned input whose records keep their alignment.
+    input: Option<&'a Header>,
+    /// Whether every record passes through whole, as in an aligned `@RG` split.
+    whole: bool,
+}
+
+impl HeaderInputs<'_> {
+    /// `built` moved onto the aligned input's lines when its records are written `as_read`.
+    fn kept(&self, built: Header, as_read: bool) -> Header {
+        match self.input {
+            Some(input) if as_read && !self.whole => {
+                on_input(&built, input, self.command_line, true)
+            }
+            _ => built,
+        }
+    }
+}
+
 /// Precompute the `@RG`-bearing SAM/BAM header for each distinct `--out`
 /// destination, so a per-sample file lists its own read groups and a
 /// single-file `--out` lists every target's. FASTX destinations and the raw
 /// bins are absent from the map and get the default `@PG`-only header.
-/// With `input_header` set (aligned records pass through), each header is the
-/// input header narrowed to the file's own `@RG` lines instead.
+/// Where aligned records pass through whole, each header is the input header
+/// narrowed to the file's own `@RG` lines instead.
 fn out_headers(
     plan: &DemuxPlan,
     routing: &Routing,
     pool: &str,
     input_formats: &[SniffedFormat],
-    command_line: Option<&str>,
-    constituent: Option<&ConstituentReadGroups>,
-    input_header: Option<&Header>,
+    inputs: &HeaderInputs,
 ) -> Result<HashMap<Option<PathBuf>, noodles::sam::Header>> {
     let mut headers = HashMap::new();
     for (dest, targets, _) in out_destinations(plan, routing, pool, input_formats)? {
         let refs: Vec<&Target> = targets.iter().collect();
-        let header = match (input_header, constituent) {
-            (Some(input), Some(constituent)) => {
-                alignment_header(input, Some((&refs, constituent)), command_line)?
+        let header = match (inputs.input, inputs.constituent) {
+            (Some(input), Some(constituent)) if inputs.whole => {
+                alignment_header(input, Some((&refs, constituent)), inputs.command_line)?
             }
-            _ => read_group_header(
-                &refs,
-                &plan.rg_tags,
-                command_line,
-                constituent,
-                keeps_reads_together(plan),
-            )?,
+            _ => {
+                let built = read_group_header(
+                    &refs,
+                    &plan.rg_tags,
+                    inputs.command_line,
+                    inputs.constituent,
+                    keeps_reads_together(plan),
+                )?;
+                inputs.kept(built, plan.templates.is_empty())
+            }
         };
         headers.insert(dest, header);
     }
@@ -1815,24 +1848,9 @@ fn passes_alignments_through(
         );
     }
     if formats.contains(&OutputFormat::Cram) {
-        bail!(
-            "writing aligned records to CRAM is not supported; write BAM and convert it (e.g. \
-             `samtools view -C -T ref.fa`)"
-        );
+        bail!("{ALIGNED_CRAM}; {ALIGNED_CRAM_ADVICE}");
     }
-    let claimed = plan
-        .tags
-        .iter()
-        .flat_map(|binding| std::iter::once(binding.tag.as_str()).chain(qual_tag_name(binding)))
-        .chain(plan.qc_tag.as_deref());
-    for tag in claimed {
-        if crate::input::ALIGNMENT_TAGS.contains(&tag_bytes(tag)) {
-            bail!(
-                "--tag/--qc-tag `{tag}` would overwrite an alignment tag of records kept whole by \
-                 this aligned @RG split; choose another tag"
-            );
-        }
-    }
+    refuse_alignment_tags(plan, true, "kept whole by this aligned @RG split")?;
     let by_sequence = plan
         .groups
         .iter()
@@ -1855,6 +1873,157 @@ fn passes_alignments_through(
         );
     }
     Ok(true)
+}
+
+/// The refusal of records that keep their alignments in CRAM output, whose writer rebuilds mate fields.
+const ALIGNED_CRAM: &str = "writing aligned records to CRAM is not supported";
+
+/// What to write instead of CRAM for records that keep their alignments.
+const ALIGNED_CRAM_ADVICE: &str =
+    "write SAM or BAM and convert it afterwards (e.g. `samtools view -C -T ref.fa`)";
+
+/// Whether the records of the run's one aligned input keep their alignment where they are written as read.
+fn attaches_alignments(plan: &DemuxPlan, reader: &FragmentReader, as_read: &[Written]) -> bool {
+    let aligned = reader.aligned_inputs();
+    if aligned.is_empty() || as_read.is_empty() {
+        return false;
+    }
+    if plan.inputs.len() > 1 {
+        for i in aligned {
+            log::warn!(
+                "input file {i} ({}) is aligned (@SQ present), but records from several inputs \
+                 are written unmapped; give it alone to keep its alignments",
+                plan.inputs[i].display()
+            );
+        }
+        return false;
+    }
+    true
+}
+
+/// Refuse a `--qc-tag`, and a `--tag` when `tags` is set, that would replace an alignment tag of records `kept`.
+fn refuse_alignment_tags(plan: &DemuxPlan, tags: bool, kept: &str) -> Result<()> {
+    let bindings = plan.tags.iter().filter(|_| tags);
+    let claimed = bindings
+        .flat_map(|binding| std::iter::once(binding.tag.as_str()).chain(qual_tag_name(binding)))
+        .chain(plan.qc_tag.as_deref());
+    for tag in claimed {
+        if crate::input::ALIGNMENT_TAGS.contains(&tag_bytes(tag)) {
+            bail!(
+                "--tag/--qc-tag `{tag}` would overwrite an alignment tag of records {kept}; \
+                 choose another tag"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// An output of a run: the option that writes it, its path (`None` for stdout), and its format.
+struct Written {
+    option: String,
+    path: Option<PathBuf>,
+    format: OutputFormat,
+}
+
+/// The outputs `--out` writes and those the `--unassigned` and `--remove` bins write, `/dev/null` left out.
+fn written_outputs(
+    plan: &DemuxPlan,
+    routing: &Routing,
+    pool: &str,
+    input_formats: &[SniffedFormat],
+) -> Result<(Vec<Written>, Vec<Written>)> {
+    use crate::grammar::RemoveSelector;
+
+    let targets = routing.targets();
+    let out_paths: Vec<Option<PathBuf>> = match &plan.out {
+        Some(pattern) if !targets.is_empty() => targets
+            .iter()
+            .map(|target| {
+                let ctx = PathContext {
+                    pool,
+                    sample: Some(&target.sample),
+                    sub_sample: target.sub_sample.as_deref(),
+                    ordinal: Some(1),
+                    source: None,
+                };
+                resolve_pattern(pattern, &ctx)
+            })
+            .collect(),
+        Some(pattern) => {
+            let ctx = PathContext {
+                pool,
+                ordinal: Some(1),
+                ..Default::default()
+            };
+            vec![resolve_pattern(pattern, &ctx)]
+        }
+        None => vec![None],
+    };
+    let bin = PathContext {
+        pool,
+        source: Some(0),
+        ..Default::default()
+    };
+    let unassigned = plan
+        .unassigned
+        .iter()
+        .map(|pattern| ("--unassigned".to_string(), pattern));
+    let removes = plan.remove.iter().filter_map(|rule| {
+        let option = match &rule.selector {
+            RemoveSelector::Group(group) => format!("--remove {group}"),
+            RemoveSelector::GroupTag { group, id } => format!("--remove {group}::{id}"),
+        };
+        rule.pattern.as_ref().map(|pattern| (option, pattern))
+    });
+    let bin_paths = unassigned
+        .chain(removes)
+        .map(|(option, pattern)| (option, resolve_pattern(pattern, &bin)))
+        .collect();
+    let outputs = |paths: Vec<(String, Option<PathBuf>)>| -> Result<Vec<Written>> {
+        paths
+            .into_iter()
+            .filter(|(_, path)| !is_dev_null(path.as_deref()))
+            .map(|(option, path)| {
+                let format = output_format(path.as_deref(), input_formats)?;
+                Ok(Written {
+                    option,
+                    path,
+                    format,
+                })
+            })
+            .collect()
+    };
+    let out_paths = out_paths
+        .into_iter()
+        .map(|path| ("--out".to_string(), path))
+        .collect();
+    Ok((outputs(out_paths)?, outputs(bin_paths)?))
+}
+
+/// The SAM, BAM, or CRAM outputs that write an aligned input's records as read: every bin, and `--out` unless `--template` builds its records.
+fn as_read_outputs(plan: &DemuxPlan, out: Vec<Written>, bins: Vec<Written>) -> Vec<Written> {
+    let out = out.into_iter().filter(|_| plan.templates.is_empty());
+    out.chain(bins)
+        .filter(|written| is_alignment_format(written.format))
+        .collect()
+}
+
+/// Refuse a CRAM output among `kept`, the outputs whose records keep their alignments.
+fn refuse_kept_cram(kept: &[Written]) -> Result<()> {
+    let Some(cram) = kept
+        .iter()
+        .find(|written| written.format == OutputFormat::Cram)
+    else {
+        return Ok(());
+    };
+    let place = match &cram.path {
+        Some(path) => format!("\"{}\"", path.display()),
+        None => "stdout".to_string(),
+    };
+    bail!(
+        "{ALIGNED_CRAM}, and {} would write them to {place}; {ALIGNED_CRAM_ADVICE}",
+        cram.option
+    );
 }
 
 /// Whether `path` discards what is written to it, so its format does not matter.
@@ -2099,7 +2268,21 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         );
         reader.keep_alignments();
     }
-    let input_header = if keep_alignments {
+    let (out_outputs, bin_outputs) = written_outputs(plan, &routing, &pool, &input_formats)?;
+    let tags_kept =
+        plan.templates.is_empty() && out_outputs.iter().any(|w| is_alignment_format(w.format));
+    let as_read = as_read_outputs(plan, out_outputs, bin_outputs);
+    let attach_alignments = !keep_alignments && attaches_alignments(plan, &reader, &as_read);
+    if attach_alignments {
+        refuse_kept_cram(&as_read)?;
+        refuse_alignment_tags(plan, tags_kept, "that keep their alignment")?;
+        log::info!(
+            "input is aligned (@SQ present); records written as read to SAM/BAM keep their \
+             alignments"
+        );
+        reader.attach_alignments();
+    }
+    let input_header = if keep_alignments || attach_alignments {
         reader.alignment_header().cloned()
     } else {
         None
@@ -2128,29 +2311,37 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         }
     }
 
-    let headers = out_headers(
-        plan,
-        &routing,
-        &pool,
-        &input_formats,
+    let header_inputs = HeaderInputs {
         command_line,
-        constituent.as_ref(),
-        input_header.as_ref(),
-    )?;
+        constituent: constituent.as_ref(),
+        input: input_header.as_ref(),
+        whole: keep_alignments,
+    };
+    let headers = out_headers(plan, &routing, &pool, &input_formats, &header_inputs)?;
     // The fallback header for any destination absent from `headers`
     // (pass-through `--out`, the raw `--unassigned`/`--remove` bins): `@PG`
     // provenance plus a default `@RG` whose ID/SM/LB are the pool id, so every
     // SAM/BAM/CRAM record carries a read group even with no `--sample`. A
     // worker encodes records with the header their output opens with, so the
     // bytes stay identical.
-    let default_header = match &input_header {
-        Some(input) => alignment_header(input, None, command_line)?,
-        None => default_read_group_header(
-            read_group,
-            &plan.rg_tags,
-            command_line,
-            keeps_reads_together(plan),
-        )?,
+    let (default_header, bin_header) = match &input_header {
+        Some(input) if keep_alignments => {
+            let header = alignment_header(input, None, command_line)?;
+            (header.clone(), header)
+        }
+        _ => {
+            let built = default_read_group_header(
+                read_group,
+                &plan.rg_tags,
+                command_line,
+                keeps_reads_together(plan),
+            )?;
+            let as_read = plan.templates.is_empty();
+            (
+                header_inputs.kept(built.clone(), as_read),
+                header_inputs.kept(built, true),
+            )
+        }
     };
     // Declared first so it drops after every writer, removing what a failed run wrote.
     let mut staged = StagedOutputs::default();
@@ -2180,7 +2371,12 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         input_formats: &input_formats,
         headers: &headers,
         default_header: &default_header,
+        bin_header: &bin_header,
         keeps_alignments: keep_alignments,
+        mixed_input: input_header
+            .as_ref()
+            .filter(|_| attach_alignments && !plan.templates.is_empty()),
+        command_line,
     };
     let destinations = destination_table(plan, &routing, &pool, read_group, body_count, &mut list)?;
     log_run_shape(plan, &input_formats, &dests);
@@ -3269,8 +3465,8 @@ fn prepare_removed(
         )
     });
     prepare_raw_bin(
+        engine,
         layout,
-        engine.pool_read_group,
         fragment,
         slug.as_ref().map(|(tag, value)| (*tag, value.as_str())),
     )
@@ -3299,8 +3495,8 @@ fn prepare_unassigned(
                 )
             });
             prepare_raw_bin(
+                engine,
                 layout,
-                engine.pool_read_group,
                 fragment,
                 slug.as_ref().map(|(tag, value)| (*tag, value.as_str())),
             )
@@ -3315,11 +3511,25 @@ fn prepare_unassigned(
 /// auto-detected interleaved) is one `%source` (0), so its mates stay together.
 /// Without `%source`, every segment goes to one file.
 fn prepare_raw_bin(
+    engine: &Engine,
     layout: &BinLayout,
-    read_group: &str,
     fragment: &Fragment,
     slug: Option<(&str, &str)>,
 ) -> Result<Vec<PreparedWrite>> {
+    let read = |record: &InputRecord, dest: usize| {
+        let format = engine.destinations.list[dest].format;
+        match record
+            .alignment
+            .as_ref()
+            .filter(|_| is_alignment_format(format))
+        {
+            Some(alignment) => {
+                let read_group = (!engine.is_read_group_split).then_some(engine.pool_read_group);
+                passed_through_read(alignment.clone(), None, slug, read_group)
+            }
+            None => Ok(prepared_raw_read(record, engine.pool_read_group, slug)),
+        }
+    };
     match layout {
         BinLayout::PerSource(dests) => fragment
             .records
@@ -3328,22 +3538,21 @@ fn prepare_raw_bin(
             .map(|(record, &dest)| {
                 Ok(PreparedWrite {
                     dest,
-                    payload: WritePayload::Records(vec![prepared_raw_read(
-                        record, read_group, slug,
-                    )?]),
+                    payload: WritePayload::Records(vec![read(record, dest)?]),
                 })
             })
             .collect(),
-        &BinLayout::Single(dest) => Ok(vec![PreparedWrite {
-            dest,
-            payload: WritePayload::Records(
-                fragment
-                    .records
-                    .iter()
-                    .map(|record| prepared_raw_read(record, read_group, slug))
-                    .collect::<Result<_>>()?,
-            ),
-        }]),
+        &BinLayout::Single(dest) => {
+            let reads = fragment
+                .records
+                .iter()
+                .map(|record| read(record, dest))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(vec![PreparedWrite {
+                dest,
+                payload: WritePayload::Records(in_input_order(reads, fragment.swapped)),
+            }])
+        }
     }
 }
 
@@ -3356,7 +3565,7 @@ fn prepared_raw_read(
     record: &InputRecord,
     read_group: &str,
     slug: Option<(&str, &str)>,
-) -> Result<PreparedRead> {
+) -> PreparedRead {
     let tags = match slug {
         Some((tag, value)) => {
             let mut data = record.tags.clone().unwrap_or_default();
@@ -3365,23 +3574,15 @@ fn prepared_raw_read(
         }
         None => record.tags.clone(),
     };
-    let alignment = match (record.alignment.clone(), slug) {
-        (Some(alignment), Some((tag, value))) => {
-            let mut record = alignment.into_record_buf()?;
-            insert_string_tag(record.data_mut(), tag, value);
-            Some(Alignment::Record(record))
-        }
-        (alignment, _) => alignment,
-    };
-    Ok(PreparedRead {
+    PreparedRead {
         name: record.name.clone(),
         bases: record.bases.clone(),
         quals: record.quals.clone(),
         tags,
         read_group: Some(read_group.to_string()),
         qc_fail: record.qc_fail,
-        alignment,
-    })
+        alignment: None,
+    }
 }
 
 /// The canonical (corrected) tag sequence for a matched `@grp` self-span, or
@@ -3558,14 +3759,19 @@ fn prepare_body(
                 .collect()
         }
         &OutDests::Single(dest) => {
+            let edits_tags =
+                !(tag_data.is_empty() && left_out.is_empty() && text_qualities.is_empty());
+            let edit =
+                |carried: &Data| merge_data(Some(carried), &tag_data, &text_qualities, &left_out);
             let reads = bodies
                 .into_iter()
                 .zip(datas)
                 .map(|(mut body, data)| match body.alignment.take() {
                     Some(record) => passed_through_read(
                         record,
-                        &tag_data,
+                        edits_tags.then_some(&edit as &dyn Fn(&Data) -> Data),
                         slug.as_ref().map(|(tag, value)| (*tag, value.as_str())),
+                        read_group.as_deref(),
                     ),
                     None => {
                         let read_group = if is_alignment {
@@ -3576,10 +3782,10 @@ fn prepare_body(
                         Ok(prepared_body_read(body, data, read_group))
                     }
                 })
-                .collect::<Result<_>>()?;
+                .collect::<Result<Vec<_>>>()?;
             vec![PreparedWrite {
                 dest,
-                payload: WritePayload::Records(reads),
+                payload: WritePayload::Records(in_input_order(reads, fragment.swapped)),
             }]
         }
     };
@@ -3602,28 +3808,35 @@ fn prepared_body_read(body: Body, data: Data, read_group: Option<String>) -> Pre
     }
 }
 
-/// An aligned record passed through whole, gaining only `--tag` and `--qc-tag`.
-/// Without either it stays as read, so raw BAM bytes are written back verbatim.
+/// The records of one fragment for one output, those kept whole in input order where its last mate came first.
+fn in_input_order(mut reads: Vec<PreparedRead>, swapped: bool) -> Vec<PreparedRead> {
+    if swapped && reads.iter().all(|read| read.alignment.is_some()) {
+        reads.reverse();
+    }
+    reads
+}
+
+/// An aligned record passed through whole, with its tags edited, the `--qc-tag` slug, and a read group, as given.
+/// Without any of them it stays as read, so raw BAM bytes are written back verbatim.
 fn passed_through_read(
     alignment: Alignment,
-    tag_data: &Data,
+    edit: Option<&dyn Fn(&Data) -> Data>,
     slug: Option<(&str, &str)>,
+    read_group: Option<&str>,
 ) -> Result<PreparedRead> {
-    let inserted = tag_data
-        .iter()
-        .any(|(_, value)| !matches!(value, Value::String(text) if text.is_empty()));
-    let alignment = if !inserted && slug.is_none() {
+    let alignment = if edit.is_none() && slug.is_none() && read_group.is_none() {
         alignment
     } else {
         let mut record = alignment.into_record_buf()?;
-        let data = record.data_mut();
-        for (tag, value) in tag_data.iter() {
-            if !matches!(value, Value::String(text) if text.is_empty()) {
-                data.insert(tag, value.clone());
-            }
+        if let Some(edit) = edit {
+            *record.data_mut() = edit(record.data());
         }
+        let data = record.data_mut();
         if let Some((tag, value)) = slug {
             insert_string_tag(data, tag, value);
+        }
+        if let Some(read_group) = read_group {
+            data.insert(Tag::READ_GROUP, Value::from(read_group));
         }
         Alignment::Record(record)
     };
@@ -7069,6 +7282,7 @@ mod tests {
 
         let fragment = Fragment {
             records: vec![with_rg(b"rg2")],
+            swapped: false,
         };
         assert_eq!(
             match_read_group(&rg_to_idx, &fragment),
@@ -7086,6 +7300,7 @@ mod tests {
         };
         let fragment = Fragment {
             records: vec![no_rg],
+            swapped: false,
         };
         assert_eq!(
             match_read_group(&rg_to_idx, &fragment),
@@ -7095,6 +7310,7 @@ mod tests {
 
         let fragment = Fragment {
             records: vec![with_rg(b"rg3")],
+            swapped: false,
         };
         assert_eq!(
             match_read_group(&rg_to_idx, &fragment),
@@ -7219,6 +7435,7 @@ mod tests {
                     RecordBuf::builder().set_flags(flags).build(),
                 )),
             }],
+            swapped: false,
         };
         assert!(is_non_primary(&fragment(Flags::SECONDARY)));
         assert!(is_non_primary(&fragment(Flags::SUPPLEMENTARY)));
