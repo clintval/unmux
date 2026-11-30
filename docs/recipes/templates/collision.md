@@ -8,7 +8,7 @@ The 10x command of {{ref:tenx}} with `mode=all`. Cell barcodes are not designed 
 
 {{error}}
 
-Without a mode, the same command runs under `mode=nearest`, the default: it writes the {{reads}} records of {{ref:tenx}}, which sets `mode=nearest`, and prints the same warnings, {{listed}} pairs listed and the rest counted.
+Without `mode=all`, as {{ref:tenx}} runs it, the command uses `mode=nearest`, the default, which leaves such a read uncorrected, so unmux only warns about the pairs.
 
 The SPLiT-seq command with one indel allowed (`dist=1:1:2`) and `mode=all`. Its barcodes are at least {{apart}} substitutions apart, so a substitution alone never brings a read within reach of two, but an insertion or deletion can. Pairs that only an indel brings together do not stop the run, even under `mode=all`: they are warned about, and each round ends with a warning that recommends removing `mode=all`:
 

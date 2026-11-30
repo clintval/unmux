@@ -23,6 +23,10 @@ def body(ctx, w, runs, templates):
     r1 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / "S10_L001_R1_001.fastq.gz")}
     r2 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / "S10_L001_R2_001.fastq.gz")}
     cb.check(len(records) == len(r1), "one record per read pair")
+    stem = os.path.commonprefix([name.split(".")[0] for name in FILES[:2]])
+    pool = re.sub(r"[_.-]*R$", "", stem)
+    header = ctx.sh(w, "samtools view -H S10.unmapped.bam").out
+    cb.check(f"@RG\tID:{pool}\t" in header, f"the read group is {pool}, the stem of the file names without the read marker")
 
     def neighbors(observed):
         return {observed[:p] + b + observed[p + 1:] for p in range(16) for b in cb.BASES if b != observed[p]}
@@ -47,7 +51,7 @@ def body(ctx, w, runs, templates):
         cb.check(tags["CR"] == seq[:16] and tags["CY"] == qual[:16], f"{fields[0]}: CR and CY are R1 bases 0 to 16")
         cb.check(tags["UR"] == tags["UB"] == seq[16:26] and tags["UY"] == qual[16:26], f"{fields[0]}: UR, UB and UY are R1 bases 16 to 26")
         cb.check((fields[9], fields[10]) == r2[fields[0]], f"{fields[0]}: the record is R2")
-        cb.check(tags["RG"] == "S10", f"{fields[0]}: the read group is the pool S10")
+        cb.check(tags["RG"] == pool, f"{fields[0]}: the read group is the pool {pool}")
         if got is None:
             pick_none = pick_none or (fields[0] if kind == "far" else None)
         elif got == seq[:16]:
@@ -65,12 +69,6 @@ def body(ctx, w, runs, templates):
     cb.check(rest is not None and len(shown) == len(pairs) + 1 and int(rest.group(1)) + len(pairs) == int(rest.group(2)),
              "unmux warns only about pairs of keeplist barcodes: some listed, then a count of the rest up to its limit")
     excerpt = "\n".join(shown[:3] + (["…"] + shown[-1:] if len(shown) > 4 else shown[3:]))
-    stem = os.path.commonprefix([name.split(".")[0] for name in FILES[:2]])
-    pool = re.sub(r"[_.-]*R$", "", stem)
-    unpooled = cb.sam_records(ctx, w, "stem.unmapped.bam")
-    header = ctx.sh(w, "samtools view -H stem.unmapped.bam").out
-    cb.check(f"@RG\tID:{pool}\t" in header and len(unpooled) == len(records) and all(t["RG"] == pool for _, t in unpooled),
-             f"without --pool, the pool and every record's read group are {pool}")
     values = {
         "reads": cb.fmt(len(records)),
         "links": cb.source_links(ctx, *(("nfcore", name) for name in FILES)),

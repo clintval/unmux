@@ -7,9 +7,9 @@ NANOPORE_INPUTS = (
 )
 NANOPORE_COMMAND = """unmux reads.fastq.gz \\
   --group "front=native_barcodes.tsv" \\
-  --group "front::loc=0:0:150,dist=12:12:12,mode=nearest" \\
+  --group "front::loc=0:0:150,dist=12:12:12" \\
   --group "rear=native_barcodes.tsv" \\
-  --group "rear::loc=0:-150:end,dist=12:12:12,mode=nearest,bothStrands=true" \\
+  --group "rear::loc=0:-150:end,dist=12:12:12,bothStrands=true" \\
   --extract "insert=@front..@rear" \\
   --template insert \\
   --sample-sheet barcode_pairs.tsv \\
@@ -80,9 +80,9 @@ LIMA_COMMAND = """lima --hifi-preset ASYMMETRIC --split-named -j 2 --biosample-c
   hifi_reads.bam Sequel_96_barcodes_v1.fasta lima.bam"""
 PACBIO_COMMAND = """unmux hifi_reads.bam \\
   --group "start=barcodes.tsv" \\
-  --group "start::loc=0:0:60,dist=2:2:3,mode=nearest" \\
+  --group "start::loc=0:0:60,dist=2:2:3" \\
   --group "end=barcodes.tsv" \\
-  --group "end::loc=0:-60:end,dist=2:2:3,mode=nearest,bothStrands=true" \\
+  --group "end::loc=0:-60:end,dist=2:2:3,bothStrands=true" \\
   --extract "insert=@start..@end" \\
   --template insert \\
   --sample-sheet barcode_pairs.tsv \\
@@ -97,7 +97,7 @@ PACBIO = {
     "qc": PACBIO_COMMAND.replace('--out "unmux/%sample.bam"', '--qc-tag \\\n  --out "qc/%sample.bam"').replace(
         "--unassigned unmux/unassigned.bam", "--unassigned qc/unassigned.bam"
     ),
-    "bound": PACBIO_COMMAND.replace("mode=nearest", "mode=nearest,minFindsPerGroup=1")
+    "bound": PACBIO_COMMAND.replace("dist=2:2:3", "dist=2:2:3,minFindsPerGroup=1")
     .replace('--out "unmux/%sample.bam"', '--qc-tag \\\n  --out "bound/%sample.bam"')
     .replace("--unassigned unmux/unassigned.bam", "--unassigned bound/unassigned.bam"),
 }

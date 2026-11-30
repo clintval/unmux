@@ -107,11 +107,10 @@ COLLISION_INPUTS = [
 ]
 INDEL_ALL_COMMAND = INDEL_COMMAND.replace('dist=1:1:2"', 'dist=1:1:2,mode=all"')
 COLLISION = {
-    "tenx": {"command": TENX_COMMAND.replace("dist=1,mode=nearest", "dist=1"), "cwd": "tenx"},
     "indel": {"command": INDEL_ALL_COMMAND, "cwd": "splitseq"},
 }
 COLLISION_TEMPLATES = {
-    "tenx_all": TENX_COMMAND.replace("dist=1,mode=nearest", "dist=1,mode=all"),
+    "tenx_all": TENX_COMMAND.replace('dist=1"', 'dist=1,mode=all"'),
     "narrow": SPLITSEQ_COMMAND.replace("loc=1:78:86", "loc=1:78:85"),
 }
 
@@ -138,7 +137,6 @@ rule collision_fetch:
 rule collision_run:
     input:
         rules.collision_fetch.output,
-        work("tenx", "S10.unmapped.bam"),
         TOOLS,
     output:
         run=work("collision", "run.json"),

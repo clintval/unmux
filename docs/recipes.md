@@ -1109,9 +1109,8 @@ awk 'BEGIN { print "id\tseq" } { print $1 "\t" $1 }' 10xv2_whitelist.txt > cells
 
 ```bash
 unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
-  --pool S10 \
   --group "cb=cells.tsv" \
-  --group "cb::loc=0:0:16,dist=1,mode=nearest" \
+  --group "cb::loc=0:0:16,dist=1" \
   --extract "cell=@cb" \
   --extract "barcode=0:0:16" \
   --extract "umi=0:16:26" \
@@ -1131,13 +1130,13 @@ samtools view S10.unmapped.bam | grep -E '^(A00111:245:HGKNTDMXX:1:1101:13241:10
 ```
 
 ```text
-A00111:245:HGKNTDMXX:1:1101:3893:1000	4	CR:Z:TTGCCTCTGCATATTG	CY:Z:FFFFFFFFFFFFFFFF	UR:Z:TTCCTGATTG	UY:Z:FFFFFFFFFF	UB:Z:TTCCTGATTG	RG:Z:S10
-A00111:245:HGKNTDMXX:1:1101:13241:1000	4	CB:Z:CGTCTACAGGCAATTA	CY:Z:#FFFFF:FFFFFFFFF	CR:Z:NGTCTACAGGCAATTA	UR:Z:TGAAACGCTA	UY:Z:FFFFFFFFFF	UB:Z:TGAAACGCTA	RG:Z:S10
+A00111:245:HGKNTDMXX:1:1101:3893:1000	4	CR:Z:TTGCCTCTGCATATTG	CY:Z:FFFFFFFFFFFFFFFF	UR:Z:TTCCTGATTG	UY:Z:FFFFFFFFFF	UB:Z:TTCCTGATTG	RG:Z:S10_L001
+A00111:245:HGKNTDMXX:1:1101:13241:1000	4	CB:Z:CGTCTACAGGCAATTA	CY:Z:#FFFFF:FFFFFFFFF	CR:Z:NGTCTACAGGCAATTA	UR:Z:TGAAACGCTA	UY:Z:FFFFFFFFFF	UB:Z:TGAAACGCTA	RG:Z:S10_L001
 ```
 
 Of 100,000 reads, 96,512 matched a keeplist barcode exactly, 779 were corrected, and 2,709 have no CB but keep CR, UR and UB: 2,162 with no keeplist barcode within one substitution and 547 with two or more. On every read, CB agrees with a lookup of the barcode and its one-substitution neighbors in the whole keeplist, CR, CY, UR, UB and UY equal the R1 bases and qualities they come from, and the record holds R2.
 
-unmux warns about pairs of keeplist barcodes that one read can match equally well, since `mode=nearest` leaves such a read uncorrected. It lists 10 pairs and counts the rest until it has found 1,000:
+unmux warns about pairs of keeplist barcodes that one read can match equally well, since `mode=nearest`, the default, leaves such a read uncorrected. It lists 10 pairs and counts the rest until it has found 1,000:
 
 ```text
 [WARN  unmux::demux] group `cb`: tags `AAACCTGAGAAACCAT` and `AAACCTGAGAAACCGC` can both match one read within dist=1 (the bases `AAACCTGAGAAACCGT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
@@ -1150,8 +1149,8 @@ unmux warns about pairs of keeplist barcodes that one read can match equally wel
 > [!NOTE]
 > unmux does not correct UMIs, so UB holds the same bases as UR; tools such as velocyto read UB.
 
-> [!WARNING]
-> Without `--pool S10`, the pool, and with it the read group, would be `S10_L001`: the common stem of the two file names, `S10_L001_R`, without the read marker `R` and the `_` before it.
+> [!NOTE]
+> The pool, and with it the read group, is `S10_L001`: the common stem of the two file names, `S10_L001_R`, without the read marker `R` and the `_` before it. Set another with `--pool`.
 
 ### 12. SPLiT-seq barcodes in three rounds
 
@@ -1477,9 +1476,9 @@ NB02	NB02	NB02
 ```bash
 unmux reads.fastq.gz \
   --group "front=native_barcodes.tsv" \
-  --group "front::loc=0:0:150,dist=12:12:12,mode=nearest" \
+  --group "front::loc=0:0:150,dist=12:12:12" \
   --group "rear=native_barcodes.tsv" \
-  --group "rear::loc=0:-150:end,dist=12:12:12,mode=nearest,bothStrands=true" \
+  --group "rear::loc=0:-150:end,dist=12:12:12,bothStrands=true" \
   --extract "insert=@front..@rear" \
   --template insert \
   --sample-sheet barcode_pairs.tsv \
@@ -1590,9 +1589,9 @@ and unmux:
 ```bash
 unmux hifi_reads.bam \
   --group "start=barcodes.tsv" \
-  --group "start::loc=0:0:60,dist=2:2:3,mode=nearest" \
+  --group "start::loc=0:0:60,dist=2:2:3" \
   --group "end=barcodes.tsv" \
-  --group "end::loc=0:-60:end,dist=2:2:3,mode=nearest,bothStrands=true" \
+  --group "end::loc=0:-60:end,dist=2:2:3,bothStrands=true" \
   --extract "insert=@start..@end" \
   --template insert \
   --sample-sheet barcode_pairs.tsv \
@@ -1855,7 +1854,6 @@ The 10x command of [recipe 11](#11-10x-chromium-cell-barcodes-and-umis) with `mo
 
 ```bash
 unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
-  --pool S10 \
   --group "cb=cells.tsv" \
   --group "cb::loc=0:0:16,dist=1,mode=all" \
   --extract "cell=@cb" \
@@ -1874,7 +1872,7 @@ unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
 [ERROR unmux] group `cb`: tags `AAACCTGAGAAACCAT` and `AAACCTGAGAAACCGC` can both match one read within dist=1 (the bases `AAACCTGAGAAACCGT` match both); with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs
 ```
 
-Without a mode, the same command runs under `mode=nearest`, the default: it writes the 100,000 records of [recipe 11](#11-10x-chromium-cell-barcodes-and-umis), which sets `mode=nearest`, and prints the same warnings, 10 pairs listed and the rest counted.
+Without `mode=all`, as [recipe 11](#11-10x-chromium-cell-barcodes-and-umis) runs it, the command uses `mode=nearest`, the default, which leaves such a read uncorrected, so unmux only warns about the pairs.
 
 The SPLiT-seq command with one indel allowed (`dist=1:1:2`) and `mode=all`. Its barcodes are at least 4 substitutions apart, so a substitution alone never brings a read within reach of two, but an insertion or deletion can. Pairs that only an indel brings together do not stop the run, even under `mode=all`: they are warned about, and each round ends with a warning that recommends removing `mode=all`:
 

@@ -30,13 +30,7 @@ def body(ctx, w, runs, templates):
     a, b, bases = re.search(r"tags `([ACGT]+)` and `([ACGT]+)` can both match one read within dist=1 \(the bases `([ACGT]+)`", error).groups()
     cb.check(cb.hamming(a, b) == 2 and cb.hamming(bases, a) == cb.hamming(bases, b) == 1,
              "the refused pair differs in two places, and the bases given are one substitution from each")
-    tenx, recipe = runs["tenx"], cb.load_runs(ctx.work("tenx") / "run.json")[0]["tag"]
-    cb.check(warnings(tenx) == warnings(recipe), "without a mode, the 10x command warns as the 10x recipe does")
-    mine = ctx.sh(w / "tenx", "samtools view S10.unmapped.bam").out
-    cb.check(mine == ctx.sh(ctx.work("tenx"), "samtools view S10.unmapped.bam").out,
-             "without a mode, the 10x command writes the records of the 10x recipe, which sets mode=nearest")
-    listed = [line for line in warnings(tenx) if "group `cb`: tags `" in line]
-    rounds = [[r["seq"] for r in cb.read_tsv(w / "splitseq" / name)] for name in ("round1.tags.txt", "round2_3.tags.txt")]
+    rounds =[[r["seq"] for r in cb.read_tsv(w / "splitseq" / name)] for name in ("round1.tags.txt", "round2_3.tags.txt")]
     apart = min(cb.hamming(x, y) for seqs in rounds for i, x in enumerate(seqs) for y in seqs[i + 1:])
     cb.check(apart >= 3, "one substitution never brings a SPLiT-seq read within reach of two barcodes of a round")
     indel = warnings(runs["indel"])
@@ -57,8 +51,6 @@ def body(ctx, w, runs, templates):
     values = {
         "tenx_all": cb.fence(templates["tenx_all"], "bash"),
         "error": cb.fence(error, "text"),
-        "reads": cb.fmt(len(mine.splitlines())),
-        "listed": cb.fmt(len(listed)),
         "apart": str(apart),
         "indel": cb.details("The command", cb.fence(runs["indel"].command, "bash")),
         "indel_warnings": cb.fence("\n".join(excerpt), "text"),

@@ -5,9 +5,8 @@ TENX_INPUTS = [
 ]
 CELLS_COMMAND = """awk 'BEGIN { print "id\\tseq" } { print $1 "\\t" $1 }' 10xv2_whitelist.txt > cells.tsv"""
 TENX_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
-  --pool S10 \\
   --group "cb=cells.tsv" \\
-  --group "cb::loc=0:0:16,dist=1,mode=nearest" \\
+  --group "cb::loc=0:0:16,dist=1" \\
   --extract "cell=@cb" \\
   --extract "barcode=0:0:16" \\
   --extract "umi=0:16:26" \\
@@ -18,9 +17,7 @@ TENX_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
   --tag "UR=umi" --tag "UR::qual=UY" \\
   --tag "UB=umi" \\
   --out S10.unmapped.bam"""
-STEM_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
-  --extract "cdna=1:0:end" --template cdna --out stem.unmapped.bam"""
-TENX = {"cells": CELLS_COMMAND, "tag": TENX_COMMAND, "stem": STEM_COMMAND}
+TENX = {"cells": CELLS_COMMAND, "tag": TENX_COMMAND}
 TENX_TEMPLATES = {"view": "samtools view S10.unmapped.bam | grep -E '^({{fixed}}|{{none}})[[:space:]]' | cut -f 1,2,12-"}
 
 
