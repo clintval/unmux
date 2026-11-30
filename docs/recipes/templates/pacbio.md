@@ -12,11 +12,11 @@ Keep the complete records of the cut, and build a tag of each barcode with its M
 
 {{heads}}
 
-{{lima_version}}, with its HiFi preset for a different barcode at each end:
+Run {{lima_version}} with its HiFi preset for a different barcode at each end:
 
 {{lima}}
 
-and unmux:
+Then run unmux:
 
 {{demux}}
 

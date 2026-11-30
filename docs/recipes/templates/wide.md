@@ -8,7 +8,7 @@ The README command with each window 1 bp wider on both sides, one indel allowed,
 
 {{warned}}
 
-The run also prints {{pairs}} warnings about tag pairs that one read can match only through an indel, as {{ref:collision}} explains. Following the advice, the same command with `mode=nearest`, the default, in each round:
+The run also prints {{pairs}} warnings about tag pairs that one read can match only through an indel, as {{ref:collision}} explains. As the warnings advise, the next command sets `mode=nearest`, the default, in each round:
 
 {{wide_nearest}}
 

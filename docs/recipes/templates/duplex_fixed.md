@@ -61,7 +61,7 @@ Then correct them to the list with one mismatch and a lead of one over the next-
 
 {{correct}}
 
-To compare what they reject, the same again with no mismatch, beside the `minFindsPerGroup=1` run that the tip above describes:
+To compare what they reject, repeat both with no mismatch, beside the `minFindsPerGroup=1` run that the tip above describes:
 
 <details>
 <summary>The commands</summary>

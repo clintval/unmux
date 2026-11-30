@@ -22,7 +22,7 @@ The `phix` group looks for any of the 24-mers on either strand of R1, and the `-
 
 {{unassigned}}
 
-Checked against the origin of every pair: the PhiX bin holds all {{phix_run}} pairs of the PhiX run and {{kept_out}} UDiTaS pairs, {{exact}} whose R1 holds an exact PhiX 24-mer and {{near}} with one a substitution away from a tag. The bin is exactly the pairs whose R1 holds a 24-mer within one substitution of a tag, and in {{tied}} of them two or more tags tie for the closest. Undetermined holds the other {{undetermined}} fig2c pairs and nothing else, and the samples got the other {{assigned}} fig2b pairs, each in the sample {{ref:uditas}} gives it.
+The workflow checks every pair against its origin: the PhiX bin holds all {{phix_run}} pairs of the PhiX run and {{kept_out}} UDiTaS pairs, {{exact}} whose R1 holds an exact PhiX 24-mer and {{near}} with one a substitution away from a tag. The bin is exactly the pairs whose R1 holds a 24-mer within one substitution of a tag, and in {{tied}} of them two or more tags tie for the closest. Undetermined holds the other {{undetermined}} fig2c pairs and nothing else, and the samples got the other {{assigned}} fig2b pairs, each in the sample {{ref:uditas}} gives it.
 
 > [!TIP]
 > With `dist=0` in the `phix` group, the bin takes {{exact_phix}} PhiX pairs and {{exact_others}} others: an exact match spares those UDiTaS reads but misses PhiX reads in which every tag that fits has an error.

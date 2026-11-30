@@ -1,4 +1,4 @@
-Use this for duplex sequencing libraries with a random UMI at the start of each read: one RX tag gets both UMIs, R1's first, the UMIs and spacers come off the reads, and the unmapped BAM is ready for fgbio's duplex workflow.
+Use this for duplex sequencing libraries with a random UMI at the start of each read: one RX tag gets both UMIs, R1's first, and the UMIs and spacers come off the reads, as fgbio's duplex workflow expects.
 
 **Data:** the {{pairs}} read pairs of SRR6109255 in the nf-core/fastquorum test set ({{links}}). The sample sheet gives the read structure `{{structure}}`: in each read a 10 bp UMI and a 1 bp spacer, then the template. The spacer is a T in {{spacer_t}} of reads.
 

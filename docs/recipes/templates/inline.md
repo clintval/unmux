@@ -26,7 +26,7 @@ All {{reads}} reads went to their run's sample and none to a wrong one; {{site}}
 > [!TIP]
 > With `dist=0`, {{exact}} reads are assigned and the {{inexact}} with a substitution in the barcode are not.
 
-**Compared with {{fqtk_version}}.** The same pool through fqtk, with one mismatch, as `dist=1` allows, and a lead of one over the next barcode, as the default `mode=nearest` asks; {{ref:uditas}} gives how its settings map to unmux's:
+**Compared with {{fqtk_version}}.** Run the same pool through fqtk, with one mismatch, as `dist=1` allows, and a lead of one over the next barcode, as the default `mode=nearest` asks; {{ref:uditas}} gives how its settings map to unmux's:
 
 {{fqtk}}
 

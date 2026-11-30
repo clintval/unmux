@@ -27,7 +27,7 @@ The command sets no mode, so each round runs under `mode=nearest`, the default, 
 {{warnings}}
 
 > [!NOTE]
-> The Parse kit primes each round-1 well with an oligo-dT and a random-hexamer barcode, so one cell's reads carry either, and this command gives the cell two CBs; {{both}} called cells appear under both here. {{ref:match}} joins them through a cell list.
+> The Parse kit primes each round-1 well with an oligo-dT and a random-hexamer barcode, so one cell's reads carry either, and this command gives the cell two CBs; {{both}} called cells appear under both here. A cell list joins them, as in {{ref:match}}.
 
 > [!NOTE]
 > Without `--pool`, the pool is the common stem of the input names without a read marker. R1 and R2 share only the marker `{{stem}}`, which leaves nothing, so the pool is `{{pool}}` and every record gets `RG:Z:{{pool}}`; add `--pool` to set it.

@@ -1,4 +1,4 @@
-Use this to demultiplex Nanopore reads from a native barcoding kit, where each read starts with the barcode and ends with its reverse complement, trimming the barcodes off.
+Use this to demultiplex Nanopore reads from a native barcoding kit, where each read starts with the barcode and ends with its reverse complement, and to trim the barcodes off.
 
 **Data:** 200 reads of each of 24 SRA runs from one MinION flow cell of SARS-CoV-2 ARTIC amplicons ({{project_link}}, batch VERD6, kits SQK-LSK109 with EXP-NBD104 and EXP-NBD114). Guppy split the reads into one run per native barcode, requiring the barcode at both ends and leaving it in the reads, so the barcode of every read is known. The {{reads}} reads are pooled one run after another:
 
@@ -22,7 +22,7 @@ With a budget this large, unmux warns about pairs of tags that one read could ma
 
 {{warn}}
 
-The windows are much wider than the tags, as long reads need, and unmux prints no window warning: it warns about one only where it estimates that over 0.3% of reads with an error could match another tag at a shifted position.
+The 150-base windows are more than three times as wide as the 46 bp tags, as long reads need, and unmux prints no window warning: it warns about one only where it estimates that over 0.3% of reads with an error could match another tag at a shifted position.
 
 {{correct}} of {{reads}} reads ({{share}}) went to the barcode of their run and {{wrong}} to another; {{unclassified}} are unclassified. Every trimmed read is part of its read, cut within the search windows: a median of {{front_cut}} bases off the front and {{rear_cut}} off the rear.
 

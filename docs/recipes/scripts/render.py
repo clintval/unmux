@@ -31,7 +31,7 @@ def page(order, results, versions, out):
     lines = [
         "# unmux cookbook",
         "",
-        ("Recipes for common unmux jobs. Each one says when to use it, the data it ran on, the exact "
+        ("This page has recipes for common unmux jobs. Each one says when to use it, the data it ran on, the exact "
         "command, and an excerpt of what unmux printed or wrote, so you can see the result before "
         "running it on your own data."),
         "",
