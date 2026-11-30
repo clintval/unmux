@@ -637,11 +637,72 @@ MIT License 2026 · Clint Valentine
 
 </details>
 
+## How It Works
+
+| Flag | Defines |
+| --- | --- |
+| `--group` | A set of tags, such as barcodes, matched within a window (`loc`) and an error budget (`dist`) |
+| `--extract` | A stream of bases from a read (`1:0:10`) or from a group's match (`@bc`) |
+| `--template` | The streams that make up each output record's bases |
+| `--tag` | A SAM tag that holds a stream, with its base qualities in a paired tag |
+| `--sample` | The tags that send a read to a sample's output; `--sample-sheet` and `--sample-from-group` define many at once |
+
+Flags repeat and accumulate, and a group's attributes can be set one per flag or together, as in `--group "bc::loc=0:0:8,dist=1"`.
+
+## Basic Usage
+
+Sort three reads by the 8 bp barcode at their start, allowing one substitution, and keep the barcode in `BC`:
+
+```bash
+cat reads.fq
+```
+
+```text
+@r1
+ACGTACGTTTTTGGGGCCCC
++
+IIIIIIIIIIIIIIIIIIII
+@r2
+TGCAAGCAAAAACCCCGGGG
++
+IIII#IIIIIIIIIIIIIII
+@r3
+GGGGGGGGTTTTACGTACGT
++
+IIIIIIIIIIIIIIIIIIII
+```
+
+```bash
+unmux reads.fq \
+  --group "bc={s1=ACGTACGT,s2=TGCATGCA}" \
+  --group "bc::loc=0:0:8,dist=1" \
+  --extract "barcode=@bc" \
+  --extract "insert=0:8:end" \
+  --template insert \
+  --tag "BC=barcode" \
+  --sample-from-group bc \
+  --out "%sample.sam" \
+  --unassigned unassigned.sam
+```
+
+```bash
+grep -v '^@' s1.sam s2.sam unassigned.sam | cut -f 1,10,12-
+```
+
+```text
+s1.sam:r1	TTTTGGGGCCCC	BC:Z:ACGTACGT	QT:Z:IIIIIIII	RG:Z:s1
+s2.sam:r2	AAAACCCCGGGG	BC:Z:TGCATGCA	QT:Z:IIII#III	RG:Z:s2
+unassigned.sam:r3	GGGGGGGGTTTTACGTACGT	RG:Z:reads
+```
+
+Each record holds the read's insert, with the corrected barcode in `BC` and its qualities as read in `QT`.
+Read r2 had a miscalled base, quality `#`, and was corrected to the barcode of s2, while r3 matched neither and went whole to `unassigned.sam`.
+
 ## Quick Start
 
 Process a SPLiT-seq run, as in splitcode's [SPLiT-seq example](https://splitcode.readthedocs.io/en/latest/tutorials_splitseq.html), with the cDNA on R1 and a 10 bp UMI and three 8 bp cell barcodes on R2:
 
-<img src=".github/img/splitseq-read-structure.svg" width="100%" alt="A SPLiT-seq read pair and the record unmux writes from it: R1 holds the cDNA, and R2 holds a 10 bp UMI and three 8 bp cell barcodes between fixed linkers. The record takes R1's bases, joins the barcodes as bc1-bc2-bc3 in CB with their qualities in CY, and writes the UMI to RX with its qualities in QX.">
+<img src=".github/img/splitseq-read-structure.svg" width="100%" alt="A SPLiT-seq read pair drawn base by base against a cycle axis, and the record unmux writes from it. R1 is the cDNA, and R2 holds a 10 bp UMI and three 8 bp cell barcodes between fixed linkers, one barcode with a miscalled base. The record takes R1's bases, joins the corrected barcodes in CB with their qualities in CY, and writes the UMI to RX with its qualities in QX.">
 
 ```bash
 unmux "R1.fastq.gz" "R2.fastq.gz" \
@@ -672,9 +733,6 @@ unmux "R1.fastq.gz" "R2.fastq.gz" \
   --out "splitseq.unmapped.bam"
 ```
 
-A group is a set of tags, of any lengths, matched within a window (`loc`) and an error budget (`dist`).
-An extract takes bases from an input or from a group's match, and the template and tags write them to the record's bases and SAM tags.
-Attributes can also share one flag, as in `--group "round1::loc=1:78:86,dist=1"`.
 A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 
 ```bash
@@ -689,6 +747,34 @@ SRR13948565.1000002	4	CB:Z:ATCATGCA-GAGCTGAA-CGGATTGC	CY:Z:EEEEEEEE EEEEEEEE EEE
 The read group defaults to `pool` because the input names share only their read marker; set it with `--pool`.
 
 ## Examples
+
+### FASTQ to Unmapped BAM
+
+Store read pairs as one unmapped BAM with a read group on every record, as alignment workflows such as GATK's expect.
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
+  --rg-tag PL=ILLUMINA \
+  --out SRR390728.unmapped.bam
+```
+
+```bash
+samtools view --no-PG -h SRR390728.unmapped.bam | grep -v '^@PG' | head -n 4
+```
+
+```text
+@HD	VN:1.6	SO:unsorted	GO:query
+@RG	ID:SRR390728	SM:SRR390728	LB:SRR390728	PL:ILLUMINA
+SRR390728.1	77	*	0	0	*	*	0	0	CATTCTTCACGTAGTTCTCGAGCCTTGGTTTTCAGC	;;;;;;;;;;;;;;;;;;;;;;;;;;;9;;665142	RG:Z:SRR390728
+SRR390728.1	141	*	0	0	*	*	0	0	GATGGAGAATGACTTTGACAAGCTGAGAGAAGNTNC	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;96&&&&(	RG:Z:SRR390728
+```
+
+The read group takes its ID, SM and LB from the shared stem of the input names; set them with `--pool`.
+
+</details>
 
 ### Dual-Index Demultiplexing
 
@@ -736,6 +822,40 @@ bam/N712_N504.unmapped.bam 2316
 A sheet has a `sample` column and a column of tag IDs or sequences for each group.
 An optional `sub_sample` column, such as the lysates of a sample, adds a level that `--out "%sample.%sub_sample.bam"` writes to its own files.
 The flags `--metrics-summary` and `--metrics-unassigned` add the pool's totals and the reasons reads went unassigned.
+
+</details>
+
+### Inline Sample Barcodes
+
+Demultiplex reads whose sample barcode is their first 5 bases, check the restriction site after it, and trim the barcode off.
+All 8,000 reads of this RAD-seq pool went to their own sample, the same calls fqtk makes with the read structure `5B+T`.
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux pool.fastq.gz \
+  --pool D0BTPACXX.8 \
+  --group "bc=barcodes.tsv" --group "bc::loc=0:0:5,dist=1" \
+  --group "site={PstI=TGCAG}" --group "site::loc=0:5:10,minFindsPerGroup=1" \
+  --extract "barcode=0:0:5" --extract "insert=0:5:end" \
+  --template insert \
+  --tag "BC=barcode" \
+  --sample-from-group bc \
+  --rg-tag PL=ILLUMINA \
+  --out "bam/%sample.unmapped.bam"
+```
+
+```bash
+samtools view bam/CR01.unmapped.bam | awk '$1 == "DRR021959.1"' | cut -f 1,2,12-
+```
+
+```text
+DRR021959.1	4	BC:Z:AAGAA	QT:Z:CCCFD	RG:Z:CR01
+```
+
+This read's barcode, AAGAA, is one substitution from the AAAAA of sample CR01, where it went, and `BC` keeps the bases as read.
+The site group requires the PstI remnant `TGCAG` right after the barcode, and the insert keeps it, as RAD pipelines expect.
 
 </details>
 
@@ -800,7 +920,7 @@ The bases as read are in `OX`, with their qualities in `BZ`, and `RX::qual=none`
 Correct 10x Chromium cell barcodes to the 737,280-barcode v2 keeplist and tag each read with its UMI.
 Of 100,000 reads, 96,512 match a keeplist barcode exactly, 779 are corrected and 2,709 have no `CB`.
 
-<img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair and the record unmux writes from it: R1 holds a 16 bp cell barcode and a 10 bp UMI, and R2 holds the cDNA. The record takes R2's bases, writes the barcode corrected to the keeplist to CB and the barcode as read to CR, and writes the UMI to UR and UB.">
+<img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair drawn base by base against a cycle axis, and the record unmux writes from it. R1 holds a 16 bp cell barcode that starts with a miscalled N and a 10 bp UMI, and R2 holds the cDNA. The record takes R2's bases, writes the corrected barcode to CB and the barcode as read to CR, and writes the UMI to UR and UB.">
 
 <details>
 <summary>Command and output</summary>
@@ -832,6 +952,47 @@ A00111:245:HGKNTDMXX:1:1101:13241:1000	4	CB:Z:CGTCTACAGGCAATTA	CY:Z:#FFFFF:FFFFF
 
 The first read has no keeplist barcode within one substitution, so it has `CR` but no `CB`.
 The second read's leading `N` was corrected to `C`.
+
+</details>
+
+### CITE-seq Antibody Barcodes
+
+Find each antibody barcode in R2, correct it, and tag the record with the antibody's name.
+Of 10,000 reads, 9,460 hold a panel barcode within one substitution.
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \
+  subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz \
+  --pool antiCMV_AB \
+  --group "ab=antibodies.tsv" \
+  --group "ab::loc=1:10:25,dist=1,minFindsPerGroup=1" \
+  --extract "cell=0:0:16" \
+  --extract "umi=0:16:end" \
+  --extract "barcode=@ab" \
+  --extract "antibody=@ab::id" \
+  --extract "r2=1:0:end" \
+  --template r2 \
+  --tag "CR=cell" \
+  --tag "UR=umi" --tag "UR::qual=UY" \
+  --tag "fb=barcode" \
+  --tag "fx=antibody" \
+  --out adt.unmapped.bam
+```
+
+```bash
+samtools view adt.unmapped.bam | head -n 2 | cut -f 1,2,12-
+```
+
+```text
+A00519:1254:HLVWHDSX3:4:1101:3296:1000	4	CR:Z:NAATAAGGTGCGCTTG	CY:Z:#:FFFFFF:FFFFFFF	UR:Z:TTCGCTATGCTA	UY:Z:,FFFFFFFFF,,	fb:Z:GCGCAACTTGATGAT	fx:Z:CD8	RG:Z:antiCMV_AB
+A00519:1254:HLVWHDSX3:4:1101:4182:1000	4	CR:Z:NGCGGTACATACTACG	CY:Z:#FF:FFFFFFFFFFF,	UR:Z:GATTATCAATTT	UY:Z:FFFFFFFFFFF,	fb:Z:TCTCAGACCTCCGTA	fx:Z:CD14	RG:Z:antiCMV_AB
+```
+
+The tag file has each antibody's `id` and barcode `seq`.
+The stream `@ab::id` writes the matched antibody's `id` to `fx` as text, and `fb` holds its corrected barcode.
 
 </details>
 
