@@ -701,6 +701,44 @@ fn outputs_are_pinned_at_every_thread_count(#[case] expected: &str, #[case] args
 }
 
 #[rstest]
+#[case::passed_through("{in}/r1.fq {in}/r2.fq --out out.cram")]
+#[case::dual_index_sheet(
+    "{in}/r1.fq {in}/r2.fq \
+    {in}/i1.fq {in}/i2.fq --group bc={in}/bc.tsv --group bc::loc=2:0:8 --group bc::dist=1 \
+    --group i5={in}/bc.tsv --group i5::loc=3:0:9 --group i5::dist=1:1:1 \
+    --group i5::mode=all \
+    --extract a=0:0:end --extract b=1:0:end --extract x=@bc --extract y=@i5 \
+    --extract n=%sample::note --extract c=@i5::cell --template a b --tag BC=x+y --tag xn=n \
+    --tag xc=c+x --sample-sheet {in}/sheet.tsv --out %sample.cram --rg-tag PL=ILLUMINA"
+)]
+#[case::many_containers(
+    "{in}/big.fq.gz {BC} --extract s=@bc --tag BC=s --sample-from-group bc --out %sample.cram \
+    --unassigned un.cram"
+)]
+fn cram_outputs_are_the_same_bytes_in_every_run(#[case] args: &str) {
+    let args = args.replace("{BC}", BC);
+    for threads in ["1", "2", "8"] {
+        let (first, output) = unmux(&args, threads);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "--threads {threads}: {stderr}");
+        let (second, _) = unmux(&args, threads);
+        let crams: Vec<String> = tree(first.path())
+            .into_iter()
+            .filter(|name| name.ends_with(".cram"))
+            .collect();
+        assert!(!crams.is_empty(), "--threads {threads}");
+        for name in crams {
+            let bytes = |dir: &TempDir| fs::read(dir.path().join(&name)).unwrap();
+            let same = bytes(&first) == bytes(&second);
+            assert!(
+                same,
+                "{name} differs between two runs at --threads {threads}"
+            );
+        }
+    }
+}
+
+#[rstest]
 #[case::name_prefix(
     "failed to read FASTQ record: invalid name prefix",
     "{in}/bad-prefix.fq"
