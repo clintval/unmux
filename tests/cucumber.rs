@@ -207,9 +207,15 @@ fn write_random_tags(world: &mut SassWorld, name: &str, count: usize, len: usize
 }
 
 #[given(
-    regex = r#"^a file "([^"]+)" of (\d+) reads, each a tag of "([^"]+)" with one base changed$"#
+    regex = r#"^a file "([^"]+)" of (\d+) reads, each a tag of "([^"]+)" with one base (changed|deleted|inserted)$"#
 )]
-async fn given_reads_from_tags(world: &mut SassWorld, name: String, count: usize, tags: String) {
+async fn given_reads_from_tags(
+    world: &mut SassWorld,
+    name: String,
+    count: usize,
+    tags: String,
+    edit: String,
+) {
     let dir = world.work_dir();
     let table = fs::read_to_string(dir.join(&tags)).expect("read tag file");
     let seqs: Vec<&str> = table
@@ -217,17 +223,22 @@ async fn given_reads_from_tags(world: &mut SassWorld, name: String, count: usize
         .skip(1)
         .map(|line| line.split('\t').nth(1).expect("a seq column"))
         .collect();
+    let following = |base: u8| match base {
+        b'A' => b'C',
+        b'C' => b'G',
+        b'G' => b'T',
+        _ => b'A',
+    };
     let mut content = String::new();
     for read in 0..count {
-        // Read i is tag i with its base at i modulo the tag length changed to the next of ACGT.
+        // Read i is tag i edited at its base i modulo the tag length, with the next of ACGT for a new base.
         let mut bases = seqs[read % seqs.len()].as_bytes().to_vec();
         let at = read % bases.len();
-        bases[at] = match bases[at] {
-            b'A' => b'C',
-            b'C' => b'G',
-            b'G' => b'T',
-            _ => b'A',
-        };
+        match edit.as_str() {
+            "changed" => bases[at] = following(bases[at]),
+            "deleted" => drop(bases.remove(at)),
+            _ => bases.insert(at, following(bases[at])),
+        }
         let quals = "I".repeat(bases.len());
         let bases = String::from_utf8(bases).expect("ASCII bases");
         content.push_str(&format!("@r{read}\n{bases}\n+\n{quals}\n"));
