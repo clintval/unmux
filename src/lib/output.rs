@@ -399,6 +399,22 @@ pub fn alignment_header(
     Ok(header)
 }
 
+/// The input header with the read groups of `built` for its own, and the `@HD` of `built` unless `keeps_order`.
+pub fn on_input(
+    built: &sam::Header,
+    input: &sam::Header,
+    command_line: Option<&str>,
+    keeps_order: bool,
+) -> sam::Header {
+    let mut header = input.clone();
+    *header.read_groups_mut() = built.read_groups().clone();
+    if !keeps_order {
+        *header.header_mut() = built.header().cloned();
+    }
+    append_program(header.programs_mut(), program_record(command_line));
+    header
+}
+
 /// Append the unmux `@PG` under the first free ID of `unmux`, `unmux.1`, ...,
 /// chained by `PP` to the last leaf program unless the existing chains have a
 /// dangling `PP` or a cycle, in which case it is left unchained.

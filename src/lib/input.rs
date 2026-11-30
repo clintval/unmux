@@ -280,9 +280,20 @@ pub struct InputRecord {
     pub tags: Option<Data>,
     /// Whether the record failed quality control (flag `0x200`).
     pub qc_fail: bool,
-    /// The untouched source record, kept only when the reader passes alignments
-    /// through (see [`FragmentReader::keep_alignments`]).
+    /// The untouched source record, kept only when the reader keeps alignments
+    /// (see [`FragmentReader::keep_alignments`] and [`FragmentReader::attach_alignments`]).
     pub alignment: Option<Alignment>,
+}
+
+/// What a [`FragmentReader`] keeps of each SAM/BAM/CRAM record's alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alignments {
+    /// Drop it, reading primary records only and pairing mates.
+    Dropped,
+    /// Keep each primary record's alignment, still pairing mates.
+    Attached,
+    /// Keep every record whole and on its own, secondary and supplementary included.
+    Whole,
 }
 
 /// A source alignment kept whole for pass-through output.
@@ -569,9 +580,19 @@ impl PendingRecord {
 pub struct PendingFragment {
     /// The per-segment records.
     pub records: SmallVec<[PendingRecord; 2]>,
+    /// Whether the input holds the records the other way around, last mate first.
+    pub swapped: bool,
 }
 
 impl PendingFragment {
+    /// The fragment of `records`, held in input order.
+    pub fn new(records: SmallVec<[PendingRecord; 2]>) -> Self {
+        Self {
+            records,
+            swapped: false,
+        }
+    }
+
     /// Decode every segment into a [`Fragment`], reusing `scratch`.
     pub fn decode(self, scratch: &mut RecordBuf) -> Result<Fragment> {
         let records = self
@@ -579,7 +600,10 @@ impl PendingFragment {
             .into_iter()
             .map(|record| record.decode(scratch))
             .collect::<Result<Vec<_>>>()?;
-        Ok(Fragment { records })
+        Ok(Fragment {
+            records,
+            swapped: self.swapped,
+        })
     }
 }
 
@@ -590,6 +614,8 @@ impl PendingFragment {
 pub struct Fragment {
     /// The per-file records, indexed by input file.
     pub records: Vec<InputRecord>,
+    /// Whether the input holds the records the other way around, last mate first.
+    pub swapped: bool,
 }
 
 /// A per-format record reader over one input stream. Holds the concrete noodles
@@ -792,10 +818,9 @@ impl CramContainers {
 
 impl FormatReader {
     /// Read the next record from this stream with its `FLAG` field (empty for
-    /// FASTX), or `None` at end of input. With `keep` set, secondary and
-    /// supplementary records are returned too and each record carries its
-    /// untouched source alignment.
-    fn read_next(&mut self, keep: bool) -> Result<Option<(InputRecord, Flags)>> {
+    /// FASTX), or `None` at end of input; `alignments` sets what a SAM/BAM/CRAM
+    /// record keeps of its alignment.
+    fn read_next(&mut self, alignments: Alignments) -> Result<Option<(InputRecord, Flags)>> {
         match self {
             FormatReader::Fastq { reader, record } => {
                 let read = read_fastq(reader, record)?;
@@ -847,7 +872,7 @@ impl FormatReader {
                     return Ok(None);
                 }
                 let flags = record.flags();
-                if keep {
+                if alignments == Alignments::Whole {
                     return Ok(Some((kept_alignment(std::mem::take(record)), flags)));
                 }
                 // Secondary/supplementary alignments are not distinct reads;
@@ -856,9 +881,13 @@ impl FormatReader {
                 if flags.is_secondary() || flags.is_supplementary() {
                     continue;
                 }
-                return Ok(Some((alignment_to_input(record), flags)));
+                let input = match alignments {
+                    Alignments::Attached => kept_alignment(std::mem::take(record)),
+                    _ => alignment_to_input(record),
+                };
+                return Ok(Some((input, flags)));
             },
-            FormatReader::Bam { .. } => match self.read_pending(keep)? {
+            FormatReader::Bam { .. } => match self.read_pending(alignments)? {
                 Some((pending, flags)) => {
                     Ok(Some((pending.decode(&mut RecordBuf::default())?, flags)))
                 }
@@ -871,13 +900,17 @@ impl FormatReader {
             } => loop {
                 if let Some(record) = buffered.next() {
                     let flags = record.flags();
-                    if keep {
+                    if alignments == Alignments::Whole {
                         return Ok(Some((kept_alignment(record), flags)));
                     }
                     if flags.is_secondary() || flags.is_supplementary() {
                         continue;
                     }
-                    return Ok(Some((alignment_to_input(&record), flags)));
+                    let input = match alignments {
+                        Alignments::Attached => kept_alignment(record),
+                        _ => alignment_to_input(&record),
+                    };
+                    return Ok(Some((input, flags)));
                 }
                 match containers.next()? {
                     None => return Ok(None),
@@ -889,12 +922,12 @@ impl FormatReader {
     }
 
     /// [`Self::read_next`], leaving a BAM record raw for a worker to decode.
-    fn read_pending(&mut self, keep: bool) -> Result<Option<(PendingRecord, Flags)>> {
+    fn read_pending(&mut self, alignments: Alignments) -> Result<Option<(PendingRecord, Flags)>> {
         let FormatReader::Bam {
             reader, skipped, ..
         } = self
         else {
-            let read = self.read_next(keep)?;
+            let read = self.read_next(alignments)?;
             return Ok(read.map(|(record, flags)| (PendingRecord::Ready(record), flags)));
         };
         loop {
@@ -902,7 +935,9 @@ impl FormatReader {
                 return Ok(None);
             };
             let flags = raw_bam_flags(&raw);
-            if keep || !(flags.is_secondary() || flags.is_supplementary()) {
+            let primary = !(flags.is_secondary() || flags.is_supplementary());
+            if primary || alignments == Alignments::Whole {
+                let keep = alignments != Alignments::Dropped;
                 return Ok(Some((PendingRecord::Bam { raw, keep }, flags)));
             }
             decode_raw_bam(&raw, skipped)?;
@@ -973,7 +1008,7 @@ fn probe_first(reader: &mut FormatReader) -> Result<Option<(InputRecord, Flags)>
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(CRAM_DECODE_STACK)
-            .spawn_scoped(scope, || reader.read_next(true))
+            .spawn_scoped(scope, || reader.read_next(Alignments::Whole))
             .context("failed to start a thread to read the first record")?
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
@@ -1426,12 +1461,12 @@ pub struct FragmentReader {
     paired: Option<bool>,
     /// Records buffered from `readers[0]` during pair detection, served before
     /// fresh reads. A SAM/BAM/CRAM record is held whole, as
-    /// [`Self::keep_alignments`] may still be called.
+    /// [`Self::keep_alignments`] or [`Self::attach_alignments`] may still be called.
     buffered: Vec<InputRecord>,
     /// A read error from pair detection, held so the checks before streaming report first.
     probe_error: Option<anyhow::Error>,
-    /// Pass SAM/BAM/CRAM records through whole (see [`Self::keep_alignments`]).
-    keep_alignments: bool,
+    /// What each SAM/BAM/CRAM record keeps of its alignment.
+    alignments: Alignments,
     /// The BAM inflate and CRAM decode workers started across all inputs.
     decode_threads: usize,
 }
@@ -1512,18 +1547,16 @@ impl<'a> ChunkFragments<'a> {
                 return Ok(None);
             };
             if !self.interleaved {
-                return Ok(Some(PendingFragment {
-                    records: smallvec::smallvec![PendingRecord::Ready(first)],
-                }));
+                return Ok(Some(PendingFragment::new(smallvec::smallvec![
+                    PendingRecord::Ready(first)
+                ])));
             }
             let second = read_fastq(reader, record)?.ok_or_else(|| anyhow!(UNPAIRED_LAST_MATE))?;
             check_names_concord(&[&first.name, &second.name])?;
-            return Ok(Some(PendingFragment {
-                records: smallvec::smallvec![
-                    PendingRecord::Ready(first),
-                    PendingRecord::Ready(second)
-                ],
-            }));
+            return Ok(Some(PendingFragment::new(smallvec::smallvec![
+                PendingRecord::Ready(first),
+                PendingRecord::Ready(second)
+            ])));
         }
         let mut maybe: SmallVec<[Option<InputRecord>; 4]> = SmallVec::new();
         for (i, reader) in self.readers.iter_mut().enumerate() {
@@ -1547,9 +1580,9 @@ impl<'a> ChunkFragments<'a> {
                 .map(|record| record.name.as_slice())
                 .collect::<SmallVec<[&[u8]; 4]>>(),
         )?;
-        Ok(Some(PendingFragment {
-            records: records.into_iter().map(PendingRecord::Ready).collect(),
-        }))
+        Ok(Some(PendingFragment::new(
+            records.into_iter().map(PendingRecord::Ready).collect(),
+        )))
     }
 }
 
@@ -1623,7 +1656,7 @@ impl FragmentReader {
                 FormatReader::Fastq { .. } | FormatReader::Fasta { .. }
             )
         {
-            if let Some((first, _)) = readers[0].read_next(false)? {
+            if let Some((first, _)) = readers[0].read_next(Alignments::Dropped)? {
                 if first.name.ends_with(b"/2") {
                     bail!(
                         "interleaved input starts with a `/2` mate (mates out of order): {}",
@@ -1634,7 +1667,7 @@ impl FragmentReader {
                 buffered.push(first);
                 if first_is_r1 {
                     interleaved = true;
-                } else if let Some((second, _)) = readers[0].read_next(false)? {
+                } else if let Some((second, _)) = readers[0].read_next(Alignments::Dropped)? {
                     let key = mate_key(&second.name);
                     interleaved = !key.is_empty() && key == mate_key(&buffered[0].name);
                     buffered.push(second);
@@ -1660,7 +1693,7 @@ impl FragmentReader {
             paired,
             buffered,
             probe_error,
-            keep_alignments: false,
+            alignments: Alignments::Dropped,
             decode_threads: shares.iter().sum(),
         })
     }
@@ -1669,12 +1702,29 @@ impl FragmentReader {
     /// supplementary included, is yielded on its own with its untouched source
     /// alignment in [`InputRecord::alignment`], and mates are not paired.
     pub fn keep_alignments(&mut self) {
-        self.keep_alignments = true;
+        self.alignments = Alignments::Whole;
+    }
+
+    /// Keep each primary SAM/BAM/CRAM record's untouched alignment in [`InputRecord::alignment`], still pairing mates.
+    pub fn attach_alignments(&mut self) {
+        self.alignments = Alignments::Attached;
     }
 
     /// The first input's SAM header, or `None` for a FASTX or empty input.
     pub fn alignment_header(&self) -> Option<&sam::Header> {
         self.readers.first().and_then(FormatReader::header)
+    }
+
+    /// The input file indices whose SAM/BAM/CRAM header lists reference sequences (`@SQ`).
+    pub fn aligned_inputs(&self) -> Vec<usize> {
+        let aligned = |reader: &FormatReader| {
+            reader
+                .header()
+                .is_some_and(|header| !header.reference_sequences().is_empty())
+        };
+        (0..self.readers.len())
+            .filter(|&i| aligned(&self.readers[i]))
+            .collect()
     }
 
     /// The sniffed format of each input, in `--in` order. The writer uses this
@@ -1785,7 +1835,7 @@ impl FragmentReader {
     /// This fixes the pass-through body count (one body per record), so output
     /// destinations can be enumerated before streaming.
     pub fn fragment_width(&self) -> usize {
-        let paired = self.paired == Some(true) && !self.keep_alignments;
+        let paired = self.paired == Some(true) && self.alignments != Alignments::Whole;
         if self.interleaved || paired {
             2
         } else {
@@ -1819,27 +1869,25 @@ impl FragmentReader {
                 Some(read) => read,
                 None => return Ok(None),
             };
-            if let Some(paired) = self.paired.filter(|_| !self.keep_alignments) {
+            if let Some(paired) = self.paired.filter(|_| self.alignments != Alignments::Whole) {
                 return self.flagged_fragment(first, flags, paired).map(Some);
             }
             if !self.interleaved {
-                return Ok(Some(PendingFragment {
-                    records: smallvec::smallvec![first],
-                }));
+                return Ok(Some(PendingFragment::new(smallvec::smallvec![first])));
             }
             let (second, _) = self
                 .next_from_first()?
                 .ok_or_else(|| anyhow!(UNPAIRED_LAST_MATE))?;
             check_names_concord(&[first.name(), second.name()])?;
-            return Ok(Some(PendingFragment {
-                records: smallvec::smallvec![first, second],
-            }));
+            return Ok(Some(PendingFragment::new(smallvec::smallvec![
+                first, second
+            ])));
         }
 
         let mut maybe: SmallVec<[Option<PendingRecord>; 4]> =
             SmallVec::with_capacity(self.readers.len());
         for i in 0..self.readers.len() {
-            let read = self.readers[i].read_pending(self.keep_alignments)?;
+            let read = self.readers[i].read_pending(self.alignments)?;
             if let Some((record, flags)) = &read {
                 self.check_unpaired(i, record.name(), *flags)?;
             }
@@ -1859,7 +1907,7 @@ impl FragmentReader {
                 .map(PendingRecord::name)
                 .collect::<SmallVec<[&[u8]; 4]>>(),
         )?;
-        Ok(Some(PendingFragment { records }))
+        Ok(Some(PendingFragment::new(records)))
     }
 
     /// Refuse record `name` of input `i` of several once that input has held both mates of a pair.
@@ -1906,9 +1954,7 @@ impl FragmentReader {
             );
         }
         if !paired {
-            return Ok(PendingFragment {
-                records: smallvec::smallvec![first],
-            });
+            return Ok(PendingFragment::new(smallvec::smallvec![first]));
         }
         let Some((second, mate_flags)) = self.next_from_first()? else {
             bail!(
@@ -1926,10 +1972,13 @@ impl FragmentReader {
         let segment = Flags::SEGMENTED | Flags::FIRST_SEGMENT | Flags::LAST_SEGMENT;
         let is_first = |flags: Flags| flags & segment == Flags::SEGMENTED | Flags::FIRST_SEGMENT;
         let is_last = |flags: Flags| flags & segment == Flags::SEGMENTED | Flags::LAST_SEGMENT;
-        let records = if is_first(flags) && is_last(mate_flags) {
-            smallvec::smallvec![first, second]
+        if is_first(flags) && is_last(mate_flags) {
+            Ok(PendingFragment::new(smallvec::smallvec![first, second]))
         } else if is_last(flags) && is_first(mate_flags) {
-            smallvec::smallvec![second, first]
+            Ok(PendingFragment {
+                records: smallvec::smallvec![second, first],
+                swapped: true,
+            })
         } else {
             bail!(
                 "adjacent records `{}` have flags {} and {}, not those of one first mate (0x40) \
@@ -1938,8 +1987,7 @@ impl FragmentReader {
                 u16::from(flags),
                 u16::from(mate_flags)
             );
-        };
-        Ok(PendingFragment { records })
+        }
     }
 
     /// The next record from the first input with its `FLAG` field, draining
@@ -1949,15 +1997,17 @@ impl FragmentReader {
             let mut record = self.buffered.remove(0);
             let alignment = record.alignment.as_ref();
             let flags = alignment.map(Alignment::flags).unwrap_or_default();
-            if !self.keep_alignments {
+            if self.alignments != Alignments::Whole {
                 if flags.is_secondary() || flags.is_supplementary() {
                     continue;
                 }
-                record.alignment = None;
+                if self.alignments == Alignments::Dropped {
+                    record.alignment = None;
+                }
             }
             return Ok(Some((PendingRecord::Ready(record), flags)));
         }
-        self.readers[0].read_pending(self.keep_alignments)
+        self.readers[0].read_pending(self.alignments)
     }
 }
 
@@ -3408,6 +3458,37 @@ mod tests {
                 flags.push(u16::from(alignment.flags()));
             }
             assert_eq!(flags, vec![2125, 77, 141, 77, 397, 141]);
+        }
+    }
+
+    #[test]
+    fn test_attach_alignments_pairs_primary_mates_and_keeps_their_records() {
+        let sam = b"@HD\tVN:1.6\n\
+            a\t2125\t*\t0\t0\t*\t*\t0\t0\tNNNN\tIIII\n\
+            a\t141\t*\t0\t0\t*\t*\t0\t0\tCCCC\tIIII\n\
+            a\t77\t*\t0\t0\t*\t*\t0\t0\tAAAA\tIIII\n\
+            b\t77\t*\t0\t0\t*\t*\t0\t0\tGGGG\tIIII\n\
+            b\t397\t*\t0\t0\t*\t*\t0\t0\tNNNN\tIIII\n\
+            b\t141\t*\t0\t0\t*\t*\t0\t0\tTTTT\tIIII\n";
+        let (bam, cram) = bam_and_cram(sam);
+        for bytes in [sam.to_vec(), bam, cram] {
+            let file = temp_with(&bytes);
+            let mut reader = FragmentReader::open(&[file.path().to_path_buf()], false).unwrap();
+            reader.attach_alignments();
+            assert_eq!(reader.fragment_width(), 2);
+            let mut fragments = Vec::new();
+            while let Some(fragment) = reader.next_fragment().unwrap() {
+                let flags: Vec<u16> = fragment
+                    .records
+                    .iter()
+                    .map(|record| u16::from(record.alignment.as_ref().unwrap().flags()))
+                    .collect();
+                fragments.push((flags, fragment.swapped));
+            }
+            assert_eq!(
+                fragments,
+                vec![(vec![77, 141], true), (vec![77, 141], false)]
+            );
         }
     }
 
