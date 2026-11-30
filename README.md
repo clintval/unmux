@@ -53,17 +53,11 @@ Process a SPLiT-seq run (splitcode's [SPLiT-seq example](https://splitcode.readt
 ```bash
 unmux "R1.fastq.gz" "R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
-  --group "round1::loc=1:78:86" \
-  --group "round1::dist=1" \
-  --group "round1::minFindsPerGroup=1" \
+  --group "round1::loc=1:78:86,dist=1,minFindsPerGroup=1" \
   --group "round2=round2_3.tags.txt" \
-  --group "round2::loc=1:48:56" \
-  --group "round2::dist=1" \
-  --group "round2::minFindsPerGroup=1" \
+  --group "round2::loc=1:48:56,dist=1,minFindsPerGroup=1" \
   --group "round3=round2_3.tags.txt" \
-  --group "round3::loc=1:10:18" \
-  --group "round3::dist=1" \
-  --group "round3::minFindsPerGroup=1" \
+  --group "round3::loc=1:10:18,dist=1,minFindsPerGroup=1" \
   --extract "cdna=0:0:end" \
   --extract "umi=1:0:10" \
   --extract "bc1=@round1" \
@@ -71,11 +65,7 @@ unmux "R1.fastq.gz" "R2.fastq.gz" \
   --extract "bc3=@round3" \
   --template "cdna" \
   --tag "CB=bc1+bc2+bc3" \
-  --tag "CB::qual=CY" \
-  --tag "CB::sep=-" \
-  --tag "CB::qual-sep=%20" \
   --tag "RX=umi" \
-  --tag "RX::qual=QX" \
   --out "splitseq.unmapped.bam"
 ```
 
