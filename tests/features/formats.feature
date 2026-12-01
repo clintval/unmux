@@ -593,10 +593,10 @@ Feature: Input and output format handling
       """
     # The second mate was trimmed to nothing, so its SEQ and QUAL are *. Like an empty FASTQ read, it
     # has an empty quality string, so the template keeps the first mate's qualities and RX gets an
-    # empty QX.
+    # empty QX. A fixed-length umi such as 1:0:2 would leave the record unassigned as short_stream.
     When I run `unmux trimmed.sam --pool p --out in.<format>`
     Then the exit code is 0
-    When I run `unmux in.<format> --pool p --extract umi=1:0:2 --extract r=0:0:8 --template r+umi --tag RX=umi --out out.sam`
+    When I run `unmux in.<format> --pool p --extract umi=1:0:end --extract r=0:0:8 --template r+umi --tag RX=umi --out out.sam`
     Then the exit code is 0
     And the records of "out.sam" are:
       """

@@ -21,7 +21,26 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 
-use crate::grammar::{AnchorLen, Span, SpanBody};
+use crate::grammar::{AnchorLen, Endpoint, Span, SpanBody};
+
+/// The bases a span asks for when it alone sets its length, as `0:8:14`, `0:-10:end` and `@grp+0:6` do.
+pub fn fixed_len(span: &Span) -> Option<usize> {
+    match &span.body {
+        SpanBody::File { start, end, .. } => match (start, end) {
+            (Endpoint::FromStart(start), Endpoint::FromStart(end)) => {
+                Some(end.saturating_sub(*start))
+            }
+            (Endpoint::FromEnd(start), Endpoint::ReadEnd) => Some(*start),
+            (Endpoint::FromEnd(start), Endpoint::FromEnd(end)) => Some(start.saturating_sub(*end)),
+            _ => None,
+        },
+        SpanBody::AnchorOffset {
+            len: AnchorLen::Bases(len),
+            ..
+        } => Some(*len),
+        _ => None,
+    }
+}
 
 /// Resolve an anchor group name to its match span and whether that match is on
 /// the reverse strand, looking the group up by name in the canonical `name ->
@@ -735,6 +754,31 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(clamped.bases, b"AACC");
+    }
+
+    #[test]
+    fn test_fixed_len_is_set_only_by_a_span_that_fixes_its_length() {
+        for (value, len) in [
+            ("0:8:14", Some(6)),
+            ("1:0:8", Some(8)),
+            ("0:8:4", Some(0)),
+            ("0:-10:end", Some(10)),
+            ("0:-8:-2", Some(6)),
+            ("0:-2:-8", Some(0)),
+            ("@grp+19:9", Some(9)),
+            ("@grp-0:9", Some(9)),
+            ("0:8:end", None),
+            ("0:5:-2", None),
+            ("0:-10:20", None),
+            ("@grp+0:end", None),
+            ("@grp-2:end", None),
+            ("@grp", None),
+            ("@a..@b", None),
+            ("@grp::cell", None),
+            ("%sample::note", None),
+        ] {
+            assert_eq!(fixed_len(&sp(value)), len, "{value}");
+        }
     }
 
     #[test]

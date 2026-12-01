@@ -1,9 +1,9 @@
 Feature: unassigned records counted by reason
   The --metrics-unassigned TSV counts the records of a pool that matched no sample, one row per
   reason seen. A reason is the find-count bound a group failed (the group is given), a --template
-  stream whose anchoring group did not match (the stream is given), or a barcode combination that
-  no sample claims. The rows add up to the summary's reads_unassigned, and the file is not written
-  unless asked for.
+  stream whose anchoring group did not match or a fixed-length stream that the read ends inside
+  (the stream is given), or a barcode combination that no sample claims. The rows add up to the
+  summary's reads_unassigned, and the file is not written unless asked for.
 
   Scenario: each unassigned record is counted under the reason it failed
     Given a file "reads.fq" containing:
@@ -47,6 +47,28 @@ Feature: unassigned records counted by reason
       lib01	min_finds_per_group	bc2		1	0.166667
       lib01	missing_stream		umi	1	0.166667
       lib01	no_sample			1	0.166667
+      """
+
+  Scenario: a record too short for a fixed-length stream is counted as short_stream
+    Given a file "reads.fq" containing:
+      """
+      @r1
+      AAAATTTTGGGGACAC
+      +
+      IIIIIIIIIIIIIIII
+      @r2
+      AAAATTTTGGGGAC
+      +
+      IIIIIIIIIIIIII
+      """
+    # r2 ends two bases into the 4 bp umi window, which would leave it a 2 bp umi.
+    When I run `unmux reads.fq --pool lib01 --group bc1={s1=AAAA} --group bc1::loc=0:0:4,minFindsPerGroup=1 --extract body=0:4:12 --extract umi=0:12:16 --template body --tag RX=umi --sample dna01=bc1::s1 --out out/%sample.fq --metrics-summary lib01.summary.tsv --metrics-unassigned lib01.unassigned.tsv`
+    Then the exit code is 0
+    And the file "lib01.summary.tsv" contains "lib01	2	1	0	1	0"
+    And the file "lib01.unassigned.tsv" is:
+      """
+      pool	reason	group	stream	reads	frac_of_pool
+      lib01	short_stream		umi	1	0.500000
       """
 
   Scenario: a pool with nothing unassigned writes only the header
