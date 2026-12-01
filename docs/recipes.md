@@ -130,7 +130,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 squint --tags -n 1 sampleA.unmapped.bam
 ```
 
-<img src="recipes/img/fastq_to_ubam.svg" width="100%" alt="squint&#x27;s card for read pair SRR390728.1: R1 and R2, each 36 bases over a cycle axis with a quality strip and the read group sampleA.">
+<img src="recipes/img/fastq_to_ubam.svg" width="100%" alt="squint's card for read pair SRR390728.1: R1 and R2, each 36 bases over a cycle axis with a quality strip and the read group sampleA.">
 
 - Each record keeps its read's name, bases and qualities, with flags 77 and 141 and MAPQ 0.
 - The read group takes its name from the input names; set it with `--pool`.
