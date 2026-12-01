@@ -778,10 +778,12 @@ CD4	TGTTCCCGCTCAACT
 ```
 
 ```bash
-squint --tags -n 1 sampleA.unmapped.bam
+samtools view -h sampleA.unmapped.bam \
+  | grep -e '^@' -e 'A00519:1254:HLVWHDSX3:4:1101:31846:4351' \
+  | squint --tags
 ```
 
-<img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for a CITE-seq read: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR, and the antibody CD8 in fx.">
+<img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for CITE-seq read A00519:1254:HLVWHDSX3:4:1101:31846:4351, the read the diagram draws: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR, and the antibody CD8 in fx.">
 
 - The stream `@ab::id` writes the matched antibody's `id` to `fx` as text.
 - The tag `fb` holds the corrected antibody barcode.
@@ -1083,9 +1085,9 @@ Demultiplex ONT reads by the native barcode at each end, and trim both barcodes 
 ```bash
 unmux reads.fastq.gz \
   --group "front=native_barcodes.tsv" \
-  --group "front::loc=0:0:150,dist=12:12:12" \
+  --group "front::loc=0:0:150,dist=14:14:14" \
   --group "rear=native_barcodes.tsv" \
-  --group "rear::loc=0:-150:end,dist=12:12:12,bothStrands=true" \
+  --group "rear::loc=0:-150:end,dist=14:14:14,bothStrands=true" \
   --extract "insert=@front..@rear" \
   --template insert \
   --sample-sheet barcode_pairs.tsv \
@@ -1119,7 +1121,7 @@ samtools import -0 demux/NB14.fastq.gz \
 
 <img src=".github/img/squint-nanopore.svg" width="100%" alt="squint's card for read SRR14560523.12 after demultiplexing: the 379 bases between its two barcodes, with a quality strip.">
 
-- The front and rear groups search the first and last 150 bases, allowing 12 edits.
+- The front and rear groups search the first and last 150 bases, allowing 14 edits.
 - The sheet asks for one barcode at both ends; `@front..@rear` keeps the bases between.
 
 ## RAD-seq Inline Barcodes
@@ -1240,10 +1242,12 @@ bc2	AAACATCG
 ```
 
 ```bash
-squint --tags -n 1 sampleA.unmapped.bam
+samtools view -h sampleA.unmapped.bam \
+  | grep -e '^@' -e '^SRR13948565\.1001581[[:space:]]' \
+  | squint --tags
 ```
 
-<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
+<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for SPLiT-seq read SRR13948565.1001581, the read the diagram draws: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
 
 - A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 - The barcodes in `CB` are joined with `-`, and their qualities in `CY` with a space (`%20`).
