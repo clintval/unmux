@@ -7,9 +7,9 @@ NANOPORE_INPUTS = (
 )
 NANOPORE_COMMAND = """unmux reads.fastq.gz \\
   --group "front=native_barcodes.tsv" \\
-  --group "front::loc=0:0:150,dist=12:12:12" \\
+  --group "front::loc=0:0:150,dist=14:14:14" \\
   --group "rear=native_barcodes.tsv" \\
-  --group "rear::loc=0:-150:end,dist=12:12:12,bothStrands=true" \\
+  --group "rear::loc=0:-150:end,dist=14:14:14,bothStrands=true" \\
   --extract "insert=@front..@rear" \\
   --template insert \\
   --sample-sheet barcode_pairs.tsv \\
@@ -23,7 +23,7 @@ NANOPORE = {
     "demux": NANOPORE_COMMAND,
     "counts": 'for f in demux/NB0[1-3].fastq.gz demux/unclassified.fastq.gz; do\n  echo "$f $(gzip -dc "$f" | wc -l | awk \'{print $1 / 4}\')"\ndone',
     "card": "samtools import -0 demux/NB14.fastq.gz \\\n  | grep -e '^@' -e '^SRR14560523\\.12[[:space:]]' \\\n  | squint --tags",
-    "tight": NANOPORE_COMMAND.replace("dist=12:12:12", "dist=8:8:8").replace("demux/", "demux8/"),
+    "tight": NANOPORE_COMMAND.replace("dist=14:14:14", "dist=8:8:8").replace("demux/", "demux8/"),
     "mods": {"command": MODS_COMMAND, "cwd": "mods"},
 }
 

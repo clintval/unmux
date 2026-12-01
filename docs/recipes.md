@@ -1588,9 +1588,9 @@ NB02	NB02	NB02
 ```bash
 unmux reads.fastq.gz \
   --group "front=native_barcodes.tsv" \
-  --group "front::loc=0:0:150,dist=12:12:12" \
+  --group "front::loc=0:0:150,dist=14:14:14" \
   --group "rear=native_barcodes.tsv" \
-  --group "rear::loc=0:-150:end,dist=12:12:12,bothStrands=true" \
+  --group "rear::loc=0:-150:end,dist=14:14:14,bothStrands=true" \
   --extract "insert=@front..@rear" \
   --template insert \
   --sample-sheet barcode_pairs.tsv \
@@ -1606,9 +1606,9 @@ done
 
 ```text
 demux/NB01.fastq.gz 199
-demux/NB02.fastq.gz 199
+demux/NB02.fastq.gz 200
 demux/NB03.fastq.gz 200
-demux/unclassified.fastq.gz 52
+demux/unclassified.fastq.gz 12
 ```
 
 ```bash
@@ -1620,20 +1620,20 @@ samtools import -0 demux/NB14.fastq.gz \
 <img src="recipes/img/nanopore.svg" width="100%" alt="squint's card for read SRR14560523.12 after demultiplexing: the bases between its two barcodes, with a quality strip.">
 
 - The `front` group searches the first 150 bases, and `rear` the last 150 on both strands.
-- A budget of 12 edits in a 46 bp tag suits these R9.4.1 reads; `@front..@rear` keeps the bases between.
-- 4,748 of 4,800 reads (98.9%) went to their run's barcode and none to another; 52 are unclassified.
+- A budget of 14 edits in a 46 bp tag suits these R9.4.1 reads; `@front..@rear` keeps the bases between.
+- 4,788 of 4,800 reads (99.8%) went to their run's barcode and none to another; 12 are unclassified.
 - Each trimmed read is cut within the windows: a median of 68 bases off the front and 54 off the rear.
 - With `dist=8:8:8`, 4,351 reads go to their run's barcode, none to another, and 449 are unclassified.
 
 With a budget this large, unmux warns about tag pairs one read could match, listing 10 per group:
 
 ```text
-[WARN  unmux::demux] group `front`: tags `ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT` and `ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT` can both match one read within dist=12:12:12 (the bases `ATTGCTAAGGTTAAACAGACGACTACAACAACTTTCTTCAGCACCT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
+[WARN  unmux::demux] group `front`: tags `ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT` and `ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT` can both match one read within dist=14:14:14 (the bases `ATTGCTAAGGTTAAACAGACGACTACAACAACTTTCTTCAGCACCT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
 …
-[WARN  unmux::demux] group `front`: 266 more pairs of tags can both match one read within dist=12:12:12; mode=nearest leaves ambiguous reads unassigned unless delta separates them
-[WARN  unmux::demux] group `rear`: tags `ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT` and `ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT` can both match one read within dist=12:12:12 (the bases `ATTGCTAAGGTTAAACAGACGACTACAACAACTTTCTTCAGCACCT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
+[WARN  unmux::demux] group `front`: 266 more pairs of tags can both match one read within dist=14:14:14; mode=nearest leaves ambiguous reads unassigned unless delta separates them
+[WARN  unmux::demux] group `rear`: tags `ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT` and `ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT` can both match one read within dist=14:14:14 (the bases `ATTGCTAAGGTTAAACAGACGACTACAACAACTTTCTTCAGCACCT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
 …
-[WARN  unmux::demux] group `rear`: 266 more pairs of tags can both match one read within dist=12:12:12; mode=nearest leaves ambiguous reads unassigned unless delta separates them
+[WARN  unmux::demux] group `rear`: 266 more pairs of tags can both match one read within dist=14:14:14; mode=nearest leaves ambiguous reads unassigned unless delta separates them
 ```
 
 - The 150-base windows are over three times as wide as the tags, as long reads need, and draw no window warning.
@@ -2307,7 +2307,7 @@ A call is the sample, cell barcode, UMI, or record each side gives a read; a rea
 | [11](#11-fixed-duplex-umis-corrected-to-a-list) | fgumi 0.9.0 correct | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-distance 1` |
 | [12](#12-10x-chromium-cell-barcodes-and-umis) | the whole 10x keeplist | 100,000 | 97,291 | 0 | 0 | 0 | 2,709 | 100% | none |
 | [13](#13-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, this library's lists | 10,000 | 7,116 | 0 | 0 | 0 | 2,884 | 100% | none |
-| [17](#17-nanopore-native-barcodes-at-both-ends) | the run each read came from | 4,800 | 4,748 | 0 | 0 | 52 | 0 | 98.91% | reads left unclassified (52) |
+| [17](#17-nanopore-native-barcodes-at-both-ends) | the run each read came from | 4,800 | 4,788 | 0 | 0 | 12 | 0 | 99.75% | reads left unclassified (12) |
 | [18](#18-pacbio-barcode-pairs-compared-with-lima) | lima 26.2.1 | 1,922 | 1,253 | 0 | 11 | 8 | 650 | 98.50% | lima's score filter (11); one end beyond unmux's budget (8) |
 
 Agreement is the share of same calls among the reads that either side calls.

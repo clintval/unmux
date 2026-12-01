@@ -21,7 +21,7 @@ Each tag is a native barcode and its flanks, from dorado ({{kit_links}}); the sh
 {{card}}
 
 - The `front` group searches the first 150 bases, and `rear` the last 150 on both strands.
-- A budget of 12 edits in a 46 bp tag suits these R9.4.1 reads; `@front..@rear` keeps the bases between.
+- A budget of 14 edits in a 46 bp tag suits these R9.4.1 reads; `@front..@rear` keeps the bases between.
 - {{correct}} of {{reads}} reads ({{share}}) went to their run's barcode and {{wrong}} to another; {{unclassified}} are unclassified.
 - Each trimmed read is cut within the windows: a median of {{front_cut}} bases off the front and {{rear_cut}} off the rear.
 - With `dist=8:8:8`, {{tight_right}} reads go to their run's barcode, {{tight_wrong}} to another, and {{tight_unclassified}} are unclassified.
