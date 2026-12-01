@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="752" height="306" viewBox="52 0 752 306" role="img" aria-labelledby="title">
+  <title id="title">A Nanopore read of barcode NB14, SRR14560523.12, and the FASTQ record unmux writes from it. The 499-base read is drawn as its first 85 bases and its last 70, with the insert between them elided. After 19 adapter bases, the 46 bp native barcode NB14 sits at bases 19 to 65, inside the front window, the first 150 bases. Near the end, the reverse complement of NB14 sits at bases 444 to 490, inside the rear window, the last 150 bases, which the rear group searches on both strands; 9 adapter bases follow it. Both barcodes match NB14 exactly. The record, in demux/NB14.fastq.gz, holds the 379 bases between the two barcodes.</title>
+  <style>
+    text { font-family: Helvetica, Arial, sans-serif; }
+    .head { fill: #57606a; font-size: 13px; font-weight: 700; }
+    .ink { fill: #57606a; font-size: 12px; }
+    .mono { fill: #57606a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; }
+    .tick { fill: #8c8b86; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 10px; }
+    .dim { fill: #8c8b86; }
+    .axis { stroke: #8c8b86; stroke-width: 1; fill: none; }
+    .dash { stroke-dasharray: 3 3; }
+    .arrow { fill: #8c8b86; }
+    .base { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; }
+    .cdna { fill: #2a78d6; fill-opacity: 0.14; }
+    .cdna-text { fill: #2a78d6; }
+    .bc { fill: #12875c; fill-opacity: 0.14; }
+    .bc-text { fill: #12875c; }
+    .umi { fill: #8250df; fill-opacity: 0.14; }
+    .umi-text { fill: #8250df; }
+    .linker { fill: #8c8b86; fill-opacity: 0.11; }
+    .linker-text { fill: #8c8b86; }
+    .err { fill: #cf222e; font-weight: 700; }
+    .fix { fill: #0969da; font-weight: 700; }
+    @media (prefers-color-scheme: dark) {
+      .head, .ink, .mono { fill: #c9d1d9; }
+      .tick, .dim { fill: #8b949e; }
+      .axis { stroke: #8b949e; }
+      .arrow { fill: #8b949e; }
+      .cdna { fill: #388bfd; fill-opacity: 0.28; }
+      .cdna-text { fill: #79c0ff; }
+      .bc { fill: #2ea043; fill-opacity: 0.30; }
+      .bc-text { fill: #56d364; }
+      .umi { fill: #8957e5; fill-opacity: 0.32; }
+      .umi-text { fill: #d2a8ff; }
+      .linker { fill: #ffffff; fill-opacity: 0.12; }
+      .linker-text { fill: #8b949e; }
+      .err { fill: #ff7b72; }
+      .fix { fill: #79c0ff; }
+    }
+  </style>
+  <path class="axis" d="M124.0 30 H767.0"/>
+  <path class="axis" d="M124.0 30 V35"/>
+  <path class="axis" d="M161.0 30 V33"/>
+  <path class="axis" d="M198.0 30 V35"/>
+  <path class="axis" d="M235.0 30 V33"/>
+  <path class="axis" d="M279.0 30 V35"/>
+  <path class="axis" d="M316.0 30 V33"/>
+  <path class="axis" d="M353.0 30 V35"/>
+  <path class="axis" d="M390.0 30 V33"/>
+  <path class="axis" d="M427.0 30 V35"/>
+  <path class="axis" d="M464.0 30 V33"/>
+  <path class="axis" d="M501.0 30 V35"/>
+  <path class="axis" d="M538.0 30 V33"/>
+  <path class="axis" d="M575.0 30 V35"/>
+  <path class="axis" d="M615.5 30 V33"/>
+  <path class="axis" d="M656.0 30 V35"/>
+  <path class="axis" d="M693.0 30 V33"/>
+  <path class="axis" d="M730.0 30 V35"/>
+  <path class="axis" d="M767.0 30 V33"/>
+  <text class="tick" x="124.0" y="26.0" text-anchor="middle">0</text>
+  <text class="tick" x="198.0" y="26.0" text-anchor="middle">10</text>
+  <text class="tick" x="279.0" y="26.0" text-anchor="middle">20</text>
+  <text class="tick" x="353.0" y="26.0" text-anchor="middle">30</text>
+  <text class="tick" x="427.0" y="26.0" text-anchor="middle">40</text>
+  <text class="tick" x="501.0" y="26.0" text-anchor="middle">50</text>
+  <text class="tick" x="575.0" y="26.0" text-anchor="middle">60</text>
+  <text class="tick" x="656.0" y="26.0" text-anchor="middle">70</text>
+  <text class="tick" x="730.0" y="26.0" text-anchor="middle">80</text>
+  <text class="ink" x="104.0" y="34.0" text-anchor="end">base</text>
+  <text class="ink" x="194.3" y="50.0" text-anchor="middle">adapter</text>
+  <text class="ink" x="441.8" y="50.0" text-anchor="middle">NB14</text>
+  <text class="ink" x="702.0" y="50.0" text-anchor="middle">insert</text>
+  <text class="head" x="104.0" y="70.0" text-anchor="end">start</text>
+  <rect class="linker" x="122.0" y="56" width="144.6" height="20" rx="3"/>
+  <text class="base linker-text" x="127.7" y="70" text-anchor="middle">C</text><text class="base linker-text" x="135.1" y="70" text-anchor="middle">A</text><text class="base linker-text" x="142.5" y="70" text-anchor="middle">T</text><text class="base linker-text" x="149.9" y="70" text-anchor="middle">T</text><text class="base linker-text" x="157.3" y="70" text-anchor="middle">A</text><text class="base linker-text" x="164.7" y="70" text-anchor="middle">C</text><text class="base linker-text" x="172.1" y="70" text-anchor="middle">T</text><text class="base linker-text" x="179.5" y="70" text-anchor="middle">T</text><text class="base linker-text" x="186.9" y="70" text-anchor="middle">C</text><text class="base linker-text" x="194.3" y="70" text-anchor="middle">G</text><text class="base linker-text" x="201.7" y="70" text-anchor="middle">T</text><text class="base linker-text" x="209.1" y="70" text-anchor="middle">T</text><text class="base linker-text" x="216.5" y="70" text-anchor="middle">C</text><text class="base linker-text" x="223.9" y="70" text-anchor="middle">A</text><text class="base linker-text" x="231.3" y="70" text-anchor="middle">G</text><text class="base linker-text" x="238.7" y="70" text-anchor="middle">T</text><text class="base linker-text" x="246.1" y="70" text-anchor="middle">T</text><text class="base linker-text" x="253.5" y="70" text-anchor="middle">A</text><text class="base linker-text" x="260.9" y="70" text-anchor="middle">C</text>
+  <rect class="bc" x="269.6" y="56" width="344.4" height="20" rx="3"/>
+  <text class="base bc-text" x="275.3" y="70" text-anchor="middle">A</text><text class="base bc-text" x="282.7" y="70" text-anchor="middle">T</text><text class="base bc-text" x="290.1" y="70" text-anchor="middle">T</text><text class="base bc-text" x="297.5" y="70" text-anchor="middle">G</text><text class="base bc-text" x="304.9" y="70" text-anchor="middle">C</text><text class="base bc-text" x="312.3" y="70" text-anchor="middle">T</text><text class="base bc-text" x="319.7" y="70" text-anchor="middle">A</text><text class="base bc-text" x="327.1" y="70" text-anchor="middle">A</text><text class="base bc-text" x="334.5" y="70" text-anchor="middle">G</text><text class="base bc-text" x="341.9" y="70" text-anchor="middle">G</text><text class="base bc-text" x="349.3" y="70" text-anchor="middle">T</text><text class="base bc-text" x="356.7" y="70" text-anchor="middle">T</text><text class="base bc-text" x="364.1" y="70" text-anchor="middle">A</text><text class="base bc-text" x="371.5" y="70" text-anchor="middle">A</text><text class="base bc-text" x="378.9" y="70" text-anchor="middle">A</text><text class="base bc-text" x="386.3" y="70" text-anchor="middle">A</text><text class="base bc-text" x="393.7" y="70" text-anchor="middle">C</text><text class="base bc-text" x="401.1" y="70" text-anchor="middle">G</text><text class="base bc-text" x="408.5" y="70" text-anchor="middle">A</text><text class="base bc-text" x="415.9" y="70" text-anchor="middle">G</text><text class="base bc-text" x="423.3" y="70" text-anchor="middle">T</text><text class="base bc-text" x="430.7" y="70" text-anchor="middle">C</text><text class="base bc-text" x="438.1" y="70" text-anchor="middle">T</text><text class="base bc-text" x="445.5" y="70" text-anchor="middle">C</text><text class="base bc-text" x="452.9" y="70" text-anchor="middle">T</text><text class="base bc-text" x="460.3" y="70" text-anchor="middle">T</text><text class="base bc-text" x="467.7" y="70" text-anchor="middle">G</text><text class="base bc-text" x="475.1" y="70" text-anchor="middle">G</text><text class="base bc-text" x="482.5" y="70" text-anchor="middle">G</text><text class="base bc-text" x="489.9" y="70" text-anchor="middle">A</text><text class="base bc-text" x="497.3" y="70" text-anchor="middle">C</text><text class="base bc-text" x="504.7" y="70" text-anchor="middle">C</text><text class="base bc-text" x="512.1" y="70" text-anchor="middle">C</text><text class="base bc-text" x="519.5" y="70" text-anchor="middle">A</text><text class="base bc-text" x="526.9" y="70" text-anchor="middle">T</text><text class="base bc-text" x="534.3" y="70" text-anchor="middle">A</text><text class="base bc-text" x="541.7" y="70" text-anchor="middle">G</text><text class="base bc-text" x="549.1" y="70" text-anchor="middle">A</text><text class="base bc-text" x="556.5" y="70" text-anchor="middle">C</text><text class="base bc-text" x="563.9" y="70" text-anchor="middle">A</text><text class="base bc-text" x="571.3" y="70" text-anchor="middle">G</text><text class="base bc-text" x="578.7" y="70" text-anchor="middle">C</text><text class="base bc-text" x="586.1" y="70" text-anchor="middle">A</text><text class="base bc-text" x="593.5" y="70" text-anchor="middle">C</text><text class="base bc-text" x="600.9" y="70" text-anchor="middle">C</text><text class="base bc-text" x="608.3" y="70" text-anchor="middle">T</text>
+  <rect class="cdna" x="617.0" y="56" width="170.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="622.7" y="70" text-anchor="middle">T</text><text class="base cdna-text" x="630.1" y="70" text-anchor="middle">C</text><text class="base cdna-text" x="637.5" y="70" text-anchor="middle">A</text><text class="base cdna-text" x="644.9" y="70" text-anchor="middle">T</text><text class="base cdna-text" x="652.3" y="70" text-anchor="middle">C</text><text class="base cdna-text" x="659.7" y="70" text-anchor="middle">T</text><text class="base cdna-text" x="667.1" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="674.5" y="70" text-anchor="middle">T</text><text class="base cdna-text" x="681.9" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="689.3" y="70" text-anchor="middle">A</text><text class="base cdna-text" x="696.7" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="704.1" y="70" text-anchor="middle">C</text><text class="base cdna-text" x="711.5" y="70" text-anchor="middle">A</text><text class="base cdna-text" x="718.9" y="70" text-anchor="middle">A</text><text class="base cdna-text" x="726.3" y="70" text-anchor="middle">A</text><text class="base cdna-text" x="733.7" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="741.1" y="70" text-anchor="middle">T</text><text class="base cdna-text" x="748.5" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="755.9" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="763.3" y="70" text-anchor="middle">C</text><text class="base cdna-text" x="776.0" y="70" text-anchor="middle">…</text>
+  <path class="axis" d="M124.0 88 H787.0"/>
+  <path class="axis" d="M124.0 83 V88"/>
+  <path class="arrow" d="M788.0 88 l-6 -3.5 v7 z"/>
+  <text class="ink" x="455.5" y="103.0" text-anchor="middle">front window: the first 150 bases</text>
+  <path class="axis" d="M142.0 140 H674.0"/>
+  <path class="axis" d="M149.4 140 V145"/>
+  <path class="axis" d="M186.4 140 V143"/>
+  <path class="axis" d="M223.4 140 V145"/>
+  <path class="axis" d="M267.4 140 V143"/>
+  <path class="axis" d="M304.4 140 V145"/>
+  <path class="axis" d="M341.4 140 V143"/>
+  <path class="axis" d="M378.4 140 V145"/>
+  <path class="axis" d="M415.4 140 V143"/>
+  <path class="axis" d="M452.4 140 V145"/>
+  <path class="axis" d="M489.4 140 V143"/>
+  <path class="axis" d="M526.4 140 V145"/>
+  <path class="axis" d="M563.4 140 V143"/>
+  <path class="axis" d="M603.9 140 V145"/>
+  <path class="axis" d="M644.4 140 V143"/>
+  <path class="axis" d="M674.0 140 V145"/>
+  <text class="tick" x="149.4" y="136.0" text-anchor="middle">430</text>
+  <text class="tick" x="223.4" y="136.0" text-anchor="middle">440</text>
+  <text class="tick" x="304.4" y="136.0" text-anchor="middle">450</text>
+  <text class="tick" x="378.4" y="136.0" text-anchor="middle">460</text>
+  <text class="tick" x="452.4" y="136.0" text-anchor="middle">470</text>
+  <text class="tick" x="526.4" y="136.0" text-anchor="middle">480</text>
+  <text class="tick" x="603.9" y="136.0" text-anchor="middle">490</text>
+  <text class="tick" x="674.0" y="136.0" text-anchor="middle">499</text>
+  <text class="ink" x="104.0" y="144.0" text-anchor="end">base</text>
+  <text class="ink" x="188.5" y="160.0" text-anchor="middle">insert</text>
+  <text class="ink" x="430.2" y="160.0" text-anchor="middle">NB14, reverse complement</text>
+  <text class="ink" x="640.7" y="160.0" text-anchor="middle">adapter</text>
+  <text class="head" x="104.0" y="180.0" text-anchor="end">end</text>
+  <rect class="cdna" x="122.0" y="166" width="133.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="145.7" y="180" text-anchor="middle">C</text><text class="base cdna-text" x="153.1" y="180" text-anchor="middle">A</text><text class="base cdna-text" x="160.5" y="180" text-anchor="middle">G</text><text class="base cdna-text" x="167.9" y="180" text-anchor="middle">T</text><text class="base cdna-text" x="175.3" y="180" text-anchor="middle">T</text><text class="base cdna-text" x="182.7" y="180" text-anchor="middle">G</text><text class="base cdna-text" x="190.1" y="180" text-anchor="middle">A</text><text class="base cdna-text" x="197.5" y="180" text-anchor="middle">A</text><text class="base cdna-text" x="204.9" y="180" text-anchor="middle">T</text><text class="base cdna-text" x="212.3" y="180" text-anchor="middle">C</text><text class="base cdna-text" x="219.7" y="180" text-anchor="middle">A</text><text class="base cdna-text" x="227.1" y="180" text-anchor="middle">C</text><text class="base cdna-text" x="234.5" y="180" text-anchor="middle">C</text><text class="base cdna-text" x="241.9" y="180" text-anchor="middle">A</text><text class="base cdna-text" x="249.3" y="180" text-anchor="middle">C</text><text class="base cdna-text" x="133.0" y="180" text-anchor="middle">…</text>
+  <rect class="bc" x="258.0" y="166" width="344.4" height="20" rx="3"/>
+  <text class="base bc-text" x="263.7" y="180" text-anchor="middle">A</text><text class="base bc-text" x="271.1" y="180" text-anchor="middle">G</text><text class="base bc-text" x="278.5" y="180" text-anchor="middle">G</text><text class="base bc-text" x="285.9" y="180" text-anchor="middle">T</text><text class="base bc-text" x="293.3" y="180" text-anchor="middle">G</text><text class="base bc-text" x="300.7" y="180" text-anchor="middle">C</text><text class="base bc-text" x="308.1" y="180" text-anchor="middle">T</text><text class="base bc-text" x="315.5" y="180" text-anchor="middle">G</text><text class="base bc-text" x="322.9" y="180" text-anchor="middle">T</text><text class="base bc-text" x="330.3" y="180" text-anchor="middle">C</text><text class="base bc-text" x="337.7" y="180" text-anchor="middle">T</text><text class="base bc-text" x="345.1" y="180" text-anchor="middle">A</text><text class="base bc-text" x="352.5" y="180" text-anchor="middle">T</text><text class="base bc-text" x="359.9" y="180" text-anchor="middle">G</text><text class="base bc-text" x="367.3" y="180" text-anchor="middle">G</text><text class="base bc-text" x="374.7" y="180" text-anchor="middle">G</text><text class="base bc-text" x="382.1" y="180" text-anchor="middle">T</text><text class="base bc-text" x="389.5" y="180" text-anchor="middle">C</text><text class="base bc-text" x="396.9" y="180" text-anchor="middle">C</text><text class="base bc-text" x="404.3" y="180" text-anchor="middle">C</text><text class="base bc-text" x="411.7" y="180" text-anchor="middle">A</text><text class="base bc-text" x="419.1" y="180" text-anchor="middle">A</text><text class="base bc-text" x="426.5" y="180" text-anchor="middle">G</text><text class="base bc-text" x="433.9" y="180" text-anchor="middle">A</text><text class="base bc-text" x="441.3" y="180" text-anchor="middle">G</text><text class="base bc-text" x="448.7" y="180" text-anchor="middle">A</text><text class="base bc-text" x="456.1" y="180" text-anchor="middle">C</text><text class="base bc-text" x="463.5" y="180" text-anchor="middle">T</text><text class="base bc-text" x="470.9" y="180" text-anchor="middle">C</text><text class="base bc-text" x="478.3" y="180" text-anchor="middle">G</text><text class="base bc-text" x="485.7" y="180" text-anchor="middle">T</text><text class="base bc-text" x="493.1" y="180" text-anchor="middle">T</text><text class="base bc-text" x="500.5" y="180" text-anchor="middle">T</text><text class="base bc-text" x="507.9" y="180" text-anchor="middle">T</text><text class="base bc-text" x="515.3" y="180" text-anchor="middle">A</text><text class="base bc-text" x="522.7" y="180" text-anchor="middle">A</text><text class="base bc-text" x="530.1" y="180" text-anchor="middle">C</text><text class="base bc-text" x="537.5" y="180" text-anchor="middle">C</text><text class="base bc-text" x="544.9" y="180" text-anchor="middle">T</text><text class="base bc-text" x="552.3" y="180" text-anchor="middle">T</text><text class="base bc-text" x="559.7" y="180" text-anchor="middle">A</text><text class="base bc-text" x="567.1" y="180" text-anchor="middle">G</text><text class="base bc-text" x="574.5" y="180" text-anchor="middle">C</text><text class="base bc-text" x="581.9" y="180" text-anchor="middle">A</text><text class="base bc-text" x="589.3" y="180" text-anchor="middle">A</text><text class="base bc-text" x="596.7" y="180" text-anchor="middle">T</text>
+  <rect class="linker" x="605.4" y="166" width="70.6" height="20" rx="3"/>
+  <text class="base linker-text" x="611.1" y="180" text-anchor="middle">A</text><text class="base linker-text" x="618.5" y="180" text-anchor="middle">C</text><text class="base linker-text" x="625.9" y="180" text-anchor="middle">G</text><text class="base linker-text" x="633.3" y="180" text-anchor="middle">T</text><text class="base linker-text" x="640.7" y="180" text-anchor="middle">A</text><text class="base linker-text" x="648.1" y="180" text-anchor="middle">A</text><text class="base linker-text" x="655.5" y="180" text-anchor="middle">C</text><text class="base linker-text" x="662.9" y="180" text-anchor="middle">T</text><text class="base linker-text" x="670.3" y="180" text-anchor="middle">G</text>
+  <path class="axis" d="M122.0 198 H674.0"/>
+  <path class="arrow" d="M121.0 198 l6 -3.5 v7 z"/>
+  <path class="axis" d="M674.0 193 V198"/>
+  <text class="ink" x="398.0" y="213.0" text-anchor="middle">rear window: the last 150 bases, on either strand</text>
+  <path class="axis" d="M122.0 230 H800.0"/>
+  <text class="head" x="122.0" y="254.0" text-anchor="start">The FASTQ record in demux/NB14.fastq.gz</text>
+  <text class="head" x="104.0" y="282.0" text-anchor="end">SEQ</text>
+  <rect class="cdna" x="122.0" y="268" width="355.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="127.7" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="135.1" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="142.5" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="149.9" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="157.3" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="164.7" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="172.1" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="179.5" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="186.9" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="194.3" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="201.7" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="209.1" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="216.5" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="223.9" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="231.3" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="238.7" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="246.1" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="253.5" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="260.9" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="268.3" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="275.7" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="283.1" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="290.5" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="297.9" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="305.3" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="312.7" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="320.1" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="327.5" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="334.9" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="342.3" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="367.7" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="375.1" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="382.5" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="389.9" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="397.3" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="404.7" y="282" text-anchor="middle">G</text><text class="base cdna-text" x="412.1" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="419.5" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="426.9" y="282" text-anchor="middle">T</text><text class="base cdna-text" x="434.3" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="441.7" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="449.1" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="456.5" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="463.9" y="282" text-anchor="middle">A</text><text class="base cdna-text" x="471.3" y="282" text-anchor="middle">C</text><text class="base cdna-text" x="355.0" y="282" text-anchor="middle">…</text>
+  <text class="ink" x="489.0" y="282.0" text-anchor="start">the 379 bases between the two barcodes</text>
+</svg>

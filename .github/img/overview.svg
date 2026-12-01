@@ -1,0 +1,247 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="733" viewBox="0 0 880 733" role="img" aria-labelledby="title">
+  <title id="title">How unmux works, drawn from one real run on a SPLiT-seq library, 10,000 read pairs of SRR13948565. Input: the command reads splitseq_R1.fastq.gz as input 0, 74 bp of cDNA, and splitseq_R2.fastq.gz as input 1, which holds a 10 bp UMI at cycles 0 to 10 and three 8 bp cell barcodes, round3 at 10 to 18, round2 at 48 to 56 and round1 at 78 to 86, between linkers of 30 and 22 bp. Command: three groups each search one of those windows of input 1 for the 96 tags of a tag file, allowing one substitution, and each must match; in the read pair drawn they match bc83 exactly, bc80 with the first base miscalled as T and corrected to A, and bc70 exactly. Extracts make the streams bc3, bc2 and bc1 from those matches, cdna from all of input 0 and umi from bases 0 to 10 of input 1. The template makes cdna the record&#x27;s bases, the tag CB joins bc1, bc2 and bc3 with their qualities in CY, and the tag RX holds the UMI with its qualities in QX. A sample sheet of 96 rows, one per round-1 barcode, as each round-1 well held one sample, sends this read pair, whose round1 tag is bc70, to the sample MB_nuclei. Output: MB_cells.bam with 1,767 reads, MB_nuclei.bam with 2,652, MT_nuclei.bam with 2,697, unassigned.bam with the 2,884 read pairs that missed a round, and the metrics files per_sample.tsv, summary.tsv and unassigned.tsv. One callout holds the record of SRR13948565.1000015 in MB_nuclei.bam: flag 4, the bases of R1, CB:Z:CATAGCTA-ATAGCGAC-CAAGGAGC, CY:Z:EEEEEAEE EEEEEEEE EEEEEAEE, RX:Z:CATTCAACCG, QX:Z:AAA/A/E/EA and RG:Z:MB_nuclei. The other holds unassigned.tsv, whose rows count 2,621 reads that missed round1, 247 that missed round2 and 16 that missed round3, each for the reason min_finds_per_group.</title>
+  <style>
+    text { font-family: Helvetica, Arial, sans-serif; }
+    .head { fill: #57606a; font-size: 13px; font-weight: 700; }
+    .ink { fill: #57606a; font-size: 12px; }
+    .note { fill: #57606a; font-size: 11px; font-family: Helvetica, Arial, sans-serif; }
+    .tick { fill: #8c8b86; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 10px; }
+    .code { fill: #57606a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 10.5px; }
+    .label { fill: #57606a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 10px; }
+    .dim { fill: #8c8b86; }
+    .strong { font-weight: 700; }
+    .axis { stroke: #8c8b86; stroke-width: 1; fill: none; }
+    .rule { stroke: #12875c; stroke-opacity: 0.35; stroke-width: 1; fill: none; }
+    .lead { stroke: #8c8b86; stroke-width: 1; fill: none; }
+    .tip { fill: #8c8b86; }
+    .cdna { fill: #2a78d6; fill-opacity: 0.14; }
+    .cdna-text { fill: #2a78d6; }
+    .bc { fill: #12875c; fill-opacity: 0.14; }
+    .bc-soft { fill: #12875c; fill-opacity: 0.06; }
+    .bc-text { fill: #12875c; }
+    .umi { fill: #8250df; fill-opacity: 0.14; }
+    .umi-text { fill: #8250df; }
+    .linker { fill: #8c8b86; fill-opacity: 0.11; }
+    .linker-text { fill: #8c8b86; }
+    .panel { fill: #8c8b86; fill-opacity: 0.08; }
+    .file { fill: #8c8b86; fill-opacity: 0.06; stroke: #8c8b86; stroke-opacity: 0.6; stroke-width: 1; }
+    .file-hit { fill: #12875c; fill-opacity: 0.14; stroke: #12875c; stroke-opacity: 0.6; stroke-width: 1; }
+    .fold { fill: none; stroke: #8c8b86; stroke-opacity: 0.6; stroke-width: 1; }
+    .fold-hit { fill: none; stroke: #12875c; stroke-opacity: 0.6; stroke-width: 1; }
+    .err { fill: #cf222e; font-weight: 700; }
+    .fix { fill: #0969da; font-weight: 700; }
+    @media (prefers-color-scheme: dark) {
+      .head, .ink, .note, .code, .label { fill: #c9d1d9; }
+      .tick, .dim, .tip { fill: #8b949e; }
+      .axis, .lead { stroke: #8b949e; }
+      .rule { stroke: #56d364; stroke-opacity: 0.35; }
+      .cdna { fill: #388bfd; fill-opacity: 0.28; }
+      .cdna-text { fill: #79c0ff; }
+      .bc { fill: #2ea043; fill-opacity: 0.30; }
+      .bc-soft { fill: #2ea043; fill-opacity: 0.12; }
+      .bc-text { fill: #56d364; }
+      .umi { fill: #8957e5; fill-opacity: 0.32; }
+      .umi-text { fill: #d2a8ff; }
+      .linker { fill: #ffffff; fill-opacity: 0.12; }
+      .linker-text { fill: #8b949e; }
+      .panel { fill: #ffffff; fill-opacity: 0.06; }
+      .file { fill: #ffffff; fill-opacity: 0.05; stroke: #8b949e; stroke-opacity: 0.75; }
+      .file-hit { fill: #2ea043; fill-opacity: 0.22; stroke: #56d364; stroke-opacity: 0.6; }
+      .fold { stroke: #8b949e; stroke-opacity: 0.75; }
+      .fold-hit { stroke: #56d364; stroke-opacity: 0.6; }
+      .err { fill: #ff7b72; }
+      .fix { fill: #79c0ff; }
+    }
+  </style>
+  <text class="head" x="16" y="24">Input</text>
+  <text class="code" x="100" y="24" xml:space="preserve"><tspan class="strong">unmux</tspan> &quot;splitseq_R1.fastq.gz&quot; &quot;splitseq_R2.fastq.gz&quot;<tspan class="dim"> \</tspan></text>
+  <text class="note dim" x="864" y="24" text-anchor="end">a SPLiT-seq run, 10,000 read pairs of SRR13948565</text>
+  <path class="axis" d="M100 50 H864"/>
+  <path class="axis" d="M100 50 V55"/>
+  <text class="tick" x="100" y="45" text-anchor="middle">0</text>
+  <path class="axis" d="M188.8 50 V55"/>
+  <text class="tick" x="188.8" y="45" text-anchor="middle">10</text>
+  <path class="axis" d="M259.9 50 V55"/>
+  <text class="tick" x="259.9" y="45" text-anchor="middle">18</text>
+  <path class="axis" d="M526.4 50 V55"/>
+  <text class="tick" x="526.4" y="45" text-anchor="middle">48</text>
+  <path class="axis" d="M597.5 50 V55"/>
+  <text class="tick" x="597.5" y="45" text-anchor="middle">56</text>
+  <path class="axis" d="M757.4 50 V55"/>
+  <text class="tick" x="757.4" y="45" text-anchor="middle">74</text>
+  <path class="axis" d="M792.9 50 V55"/>
+  <text class="tick" x="792.9" y="45" text-anchor="middle">78</text>
+  <path class="axis" d="M864 50 V55"/>
+  <text class="tick" x="864" y="45" text-anchor="middle">86</text>
+  <text class="ink" x="88" y="54" text-anchor="end">cycle</text>
+  <text class="head" x="88" y="73" text-anchor="end">R1</text>
+  <text class="tick" x="88" y="85" text-anchor="end">input 0</text>
+  <rect class="cdna" x="101.5" y="62" width="654.4" height="20" rx="3"/>
+  <text class="note cdna-text" x="428.7" y="76" text-anchor="middle">cdna</text>
+  <text class="tick" x="428.7" y="94" text-anchor="middle">74 bp</text>
+  <text class="head" x="88" y="117" text-anchor="end">R2</text>
+  <text class="tick" x="88" y="129" text-anchor="end">input 1</text>
+  <path class="bc-soft" d="M190.3 126 V172 H105 Q100 172 100 177 V263 Q100 268 105 268 H341.7 Q346.7 268 346.7 263 V177 Q346.7 172 341.7 172 H258.4 V126 Z"/>
+  <path class="bc-soft" d="M527.9 126 V172 H363.7 Q358.7 172 358.7 177 V263 Q358.7 268 363.7 268 H600.3 Q605.3 268 605.3 263 V177 Q605.3 172 600.3 172 H596 V126 Z"/>
+  <path class="bc-soft" d="M794.4 126 V172 H622.3 Q617.3 172 617.3 177 V263 Q617.3 268 622.3 268 H859 Q864 268 864 263 V177 Q864 172 859 172 H862.5 V126 Z"/>
+  <rect class="umi" x="101.5" y="106" width="85.8" height="20" rx="3"/>
+  <text class="note umi-text" x="144.4" y="120" text-anchor="middle">umi</text>
+  <text class="tick" x="144.4" y="138" text-anchor="middle">10 bp</text>
+  <rect class="bc" x="190.3" y="106" width="68.1" height="20" rx="3"/>
+  <text class="note bc-text" x="224.4" y="120" text-anchor="middle">round3</text>
+  <text class="tick" x="224.4" y="138" text-anchor="middle">8 bp</text>
+  <rect class="linker" x="261.4" y="106" width="263.5" height="20" rx="3"/>
+  <text class="note linker-text" x="393.2" y="120" text-anchor="middle">linker</text>
+  <text class="tick" x="393.2" y="138" text-anchor="middle">30 bp</text>
+  <rect class="bc" x="527.9" y="106" width="68.1" height="20" rx="3"/>
+  <text class="note bc-text" x="562" y="120" text-anchor="middle">round2</text>
+  <text class="tick" x="562" y="138" text-anchor="middle">8 bp</text>
+  <rect class="linker" x="599" y="106" width="192.4" height="20" rx="3"/>
+  <text class="note linker-text" x="695.2" y="120" text-anchor="middle">linker</text>
+  <text class="tick" x="695.2" y="138" text-anchor="middle">22 bp</text>
+  <rect class="bc" x="794.4" y="106" width="68.1" height="20" rx="3"/>
+  <text class="note bc-text" x="828.5" y="120" text-anchor="middle">round1</text>
+  <text class="tick" x="828.5" y="138" text-anchor="middle">8 bp</text>
+  <text class="code" x="224.4" y="153" text-anchor="middle" xml:space="preserve"><tspan class="bc-text">C</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan></text>
+  <text class="code" x="562" y="153" text-anchor="middle" xml:space="preserve"><tspan class="bc-text err">T</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">C</tspan></text>
+  <text class="code" x="828.5" y="153" text-anchor="middle" xml:space="preserve"><tspan class="bc-text">C</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan></text>
+  <text class="head" x="16" y="153">Command</text>
+  <text class="ink" x="88" y="189" text-anchor="end">groups</text>
+  <text class="code" x="108" y="189" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round3</tspan>=round2_3.tags.txt<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="108" y="204" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round3</tspan>::loc=<tspan class="bc-text strong">1:10:18</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="108" y="219" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round3</tspan>::dist=1<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="108" y="234" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round3</tspan>::minFindsPerGroup=1<tspan class="dim">&quot;</tspan></text>
+  <path class="rule" d="M108 244.5 H338.7"/>
+  <text class="code" x="108" y="259.5" xml:space="preserve"><tspan class="note dim">matches </tspan><tspan class="code">bc83 </tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan></text>
+  <text class="note dim" x="338.7" y="259.5" text-anchor="end">exact</text>
+  <text class="code" x="366.7" y="189" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round2</tspan>=round2_3.tags.txt<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="366.7" y="204" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round2</tspan>::loc=<tspan class="bc-text strong">1:48:56</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="366.7" y="219" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round2</tspan>::dist=1<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="366.7" y="234" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round2</tspan>::minFindsPerGroup=1<tspan class="dim">&quot;</tspan></text>
+  <path class="rule" d="M366.7 244.5 H597.3"/>
+  <text class="code" x="366.7" y="259.5" xml:space="preserve"><tspan class="note dim">matches </tspan><tspan class="code">bc80 </tspan><tspan class="bc-text fix">A</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">C</tspan></text>
+  <text class="note dim" x="597.3" y="259.5" text-anchor="end">1 substitution</text>
+  <text class="code" x="625.3" y="189" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round1</tspan>=round1.tags.txt<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="625.3" y="204" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round1</tspan>::loc=<tspan class="bc-text strong">1:78:86</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="625.3" y="219" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round1</tspan>::dist=1<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="625.3" y="234" xml:space="preserve"><tspan class="dim">--group &quot;</tspan><tspan class="bc-text strong">round1</tspan>::minFindsPerGroup=1<tspan class="dim">&quot;</tspan></text>
+  <path class="rule" d="M625.3 244.5 H856"/>
+  <text class="code" x="625.3" y="259.5" xml:space="preserve"><tspan class="note dim">matches </tspan><tspan class="code">bc70 </tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan></text>
+  <text class="note dim" x="856" y="259.5" text-anchor="end">exact</text>
+  <text class="ink" x="88" y="290" text-anchor="end">extracts</text>
+  <text class="code" x="100" y="290" xml:space="preserve"><tspan class="dim">--extract &quot;</tspan><tspan class="bc-text strong">bc3</tspan>=<tspan class="bc-text">@round3</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="358.7" y="290" xml:space="preserve"><tspan class="dim">--extract &quot;</tspan><tspan class="bc-text strong">bc2</tspan>=<tspan class="bc-text">@round2</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="617.3" y="290" xml:space="preserve"><tspan class="dim">--extract &quot;</tspan><tspan class="bc-text strong">bc1</tspan>=<tspan class="bc-text">@round1</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="100" y="305" xml:space="preserve"><tspan class="dim">--extract &quot;</tspan><tspan class="cdna-text strong">cdna</tspan>=<tspan class="cdna-text">0:0:end</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="358.7" y="305" xml:space="preserve"><tspan class="dim">--extract &quot;</tspan><tspan class="umi-text strong">umi</tspan>=<tspan class="umi-text">1:0:10</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="note dim" x="617.3" y="305">each a stream of bases and qualities</text>
+  <text class="ink" x="88" y="331" text-anchor="end">template</text>
+  <text class="code" x="100" y="331" xml:space="preserve"><tspan class="dim">--template &quot;</tspan><tspan class="cdna-text strong">cdna</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="note dim" x="617.3" y="331">R1 becomes the record&#x27;s SEQ and QUAL</text>
+  <text class="ink" x="88" y="355" text-anchor="end">tags</text>
+  <text class="code" x="100" y="355" xml:space="preserve"><tspan class="dim">--tag &quot;</tspan><tspan class="bc-text strong">CB</tspan>=<tspan class="bc-text">bc1+bc2+bc3</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="358.7" y="355" xml:space="preserve"><tspan class="dim">--tag &quot;</tspan><tspan class="umi-text strong">RX</tspan>=<tspan class="umi-text">umi</tspan><tspan class="dim">&quot;</tspan></text>
+  <text class="note dim" x="617.3" y="355">with their qualities in CY and QX</text>
+  <text class="ink" x="88" y="381" text-anchor="end">samples</text>
+  <text class="code" x="100" y="381" xml:space="preserve"><tspan class="dim">--sample-sheet &quot;</tspan>samples.tsv<tspan class="dim">&quot;</tspan></text>
+  <text class="note dim" x="100" y="396">96 rows, one per round-1 barcode, as</text>
+  <text class="note dim" x="100" y="410">each round-1 well held one sample</text>
+  <rect class="panel" x="358.7" y="368.5" width="125.5" height="87" rx="4"/>
+  <rect class="bc" x="361.7" y="411" width="119.5" height="13.5" rx="2"/>
+  <text class="code dim" x="367.7" y="381">sample</text>
+  <text class="code dim" x="437.2" y="381">round1</text>
+  <text class="code" x="367.7" y="394.5">MB_cells</text>
+  <text class="code bc-text" x="437.2" y="394.5">bc0</text>
+  <text class="code dim" x="367.7" y="408">⋮</text>
+  <text class="code dim" x="437.2" y="408">⋮</text>
+  <text class="code strong" x="367.7" y="421.5">MB_nuclei</text>
+  <text class="code bc-text strong" x="437.2" y="421.5">bc70</text>
+  <text class="code dim" x="367.7" y="435">⋮</text>
+  <text class="code dim" x="437.2" y="435">⋮</text>
+  <text class="code" x="367.7" y="448.5">MT_nuclei</text>
+  <text class="code bc-text" x="437.2" y="448.5">bc95</text>
+  <path class="lead" d="M492.1 418 H609.3"/>
+  <path class="tip" d="M492.1 418 l6 -3.5 v7 Z"/>
+  <text class="code" x="617.3" y="421.5" xml:space="preserve"><tspan class="note dim">this read matched </tspan><tspan class="bc-text strong">bc70</tspan><tspan class="note dim"> in round1,</tspan></text>
+  <text class="code" x="617.3" y="435.5" xml:space="preserve"><tspan class="note dim">so it goes to </tspan><tspan class="code strong">MB_nuclei</tspan></text>
+  <text class="ink" x="88" y="480" text-anchor="end">outputs</text>
+  <text class="code" x="100" y="480" xml:space="preserve"><tspan class="dim">--out &quot;</tspan><tspan class="strong">%sample</tspan>.bam<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="358.7" y="480" xml:space="preserve"><tspan class="dim">--unassigned &quot;</tspan>unassigned.bam<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="100" y="495" xml:space="preserve"><tspan class="dim">--metrics-per-sample &quot;</tspan>per_sample.tsv<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="358.7" y="495" xml:space="preserve"><tspan class="dim">--metrics-summary &quot;</tspan>summary.tsv<tspan class="dim">&quot;</tspan></text>
+  <text class="code" x="617.3" y="495" xml:space="preserve"><tspan class="dim">--metrics-unassigned &quot;</tspan>unassigned.tsv<tspan class="dim">&quot;</tspan></text>
+  <text class="head" x="16" y="529">Output</text>
+  <text class="ink" x="100" y="529">7,116 read pairs went to their samples, and the 2,884 that missed a round to unassigned.bam</text>
+  <path class="file" d="M100 543 H191 L198 550 V579 H100 Z"/>
+  <path class="fold" d="M191 543 V550 H198"/>
+  <text class="label" x="107" y="558">MB_cells.bam</text>
+  <text class="note dim" x="107" y="572">1,767 read pairs</text>
+  <path class="file-hit" d="M209 543 H300 L307 550 V579 H209 Z"/>
+  <path class="fold-hit" d="M300 543 V550 H307"/>
+  <text class="label strong" x="216" y="558">MB_nuclei.bam</text>
+  <text class="note dim" x="216" y="572">2,652 read pairs</text>
+  <path class="file" d="M318 543 H409 L416 550 V579 H318 Z"/>
+  <path class="fold" d="M409 543 V550 H416"/>
+  <text class="label" x="325" y="558">MT_nuclei.bam</text>
+  <text class="note dim" x="325" y="572">2,697 read pairs</text>
+  <path class="file" d="M427 543 H518 L525 550 V579 H427 Z"/>
+  <path class="fold" d="M518 543 V550 H525"/>
+  <text class="label" x="434" y="558">unassigned.bam</text>
+  <text class="note dim" x="434" y="572">2,884 read pairs</text>
+  <path class="file" d="M548 543 H639 L646 550 V579 H548 Z"/>
+  <path class="fold" d="M639 543 V550 H646"/>
+  <text class="label" x="555" y="558">per_sample.tsv</text>
+  <text class="note dim" x="555" y="572">per sample</text>
+  <path class="file" d="M657 543 H748 L755 550 V579 H657 Z"/>
+  <path class="fold" d="M748 543 V550 H755"/>
+  <text class="label" x="664" y="558">summary.tsv</text>
+  <text class="note dim" x="664" y="572">for the pool</text>
+  <path class="file" d="M766 543 H857 L864 550 V579 H766 Z"/>
+  <path class="fold" d="M857 543 V550 H864"/>
+  <text class="label" x="773" y="558">unassigned.tsv</text>
+  <text class="note dim" x="773" y="572">per reason</text>
+  <rect class="panel" x="100" y="603" width="244.3" height="118" rx="4"/>
+  <text class="tick" x="108" y="618.5">$1</text>
+  <text class="code" x="132" y="618.5" xml:space="preserve"><tspan class="code">SRR13948565.1000015</tspan></text>
+  <text class="tick" x="108" y="632">$2</text>
+  <text class="code" x="132" y="632" xml:space="preserve"><tspan class="code">4</tspan></text>
+  <text class="tick" x="108" y="645.5">$10</text>
+  <text class="code" x="132" y="645.5" xml:space="preserve"><tspan class="cdna-text">GAGGAAACTCTGGTGG</tspan><tspan class="dim">…</tspan><tspan class="cdna-text">GGTATAGGGGCGAAA</tspan></text>
+  <text class="tick" x="108" y="659">$12</text>
+  <text class="code" x="132" y="659" xml:space="preserve"><tspan class="code">CB:Z:</tspan><tspan class="bc-text">CATAGCTA-</tspan><tspan class="bc-text fix">A</tspan><tspan class="bc-text">TAGCGAC-CAAGGAGC</tspan></text>
+  <text class="tick" x="108" y="672.5">$13</text>
+  <text class="code" x="132" y="672.5" xml:space="preserve"><tspan class="code">CY:Z:</tspan><tspan class="bc-text">EEEEEAEE EEEEEEEE EEEEEAEE</tspan></text>
+  <text class="tick" x="108" y="686">$14</text>
+  <text class="code" x="132" y="686" xml:space="preserve"><tspan class="code">RX:Z:</tspan><tspan class="umi-text">CATTCAACCG</tspan></text>
+  <text class="tick" x="108" y="699.5">$15</text>
+  <text class="code" x="132" y="699.5" xml:space="preserve"><tspan class="code">QX:Z:</tspan><tspan class="umi-text">AAA/A/E/EA</tspan></text>
+  <text class="tick" x="108" y="713">$16</text>
+  <text class="code" x="132" y="713" xml:space="preserve"><tspan class="code">RG:Z:MB_nuclei</tspan></text>
+  <path class="lead" d="M258 579 V598"/>
+  <path class="tip" d="M254.5 597 L258 603 L261.5 597 Z"/>
+  <rect class="panel" x="428.7" y="603" width="435.3" height="64" rx="4"/>
+  <text class="code dim" x="437.7" y="618.5">pool</text>
+  <text class="code dim" x="501" y="618.5">reason</text>
+  <text class="code dim" x="633.7" y="618.5">group</text>
+  <text class="code dim" x="684.3" y="618.5">stream</text>
+  <text class="code dim" x="734.9" y="618.5">reads</text>
+  <text class="code dim" x="779.1" y="618.5">frac_of_pool</text>
+  <text class="code" x="437.7" y="632">splitseq</text>
+  <text class="code" x="501" y="632">min_finds_per_group</text>
+  <text class="code bc-text" x="633.7" y="632">round1</text>
+  <text class="code" x="734.9" y="632">2621</text>
+  <text class="code" x="779.1" y="632">0.262100</text>
+  <text class="code" x="437.7" y="645.5">splitseq</text>
+  <text class="code" x="501" y="645.5">min_finds_per_group</text>
+  <text class="code bc-text" x="633.7" y="645.5">round2</text>
+  <text class="code" x="734.9" y="645.5">247</text>
+  <text class="code" x="779.1" y="645.5">0.024700</text>
+  <text class="code" x="437.7" y="659">splitseq</text>
+  <text class="code" x="501" y="659">min_finds_per_group</text>
+  <text class="code bc-text" x="633.7" y="659">round3</text>
+  <text class="code" x="734.9" y="659">16</text>
+  <text class="code" x="779.1" y="659">0.001600</text>
+  <path class="lead" d="M815 579 V598"/>
+  <path class="tip" d="M811.5 597 L815 603 L818.5 597 Z"/>
+  <text class="note" x="864" y="689" text-anchor="end" xml:space="preserve"><tspan class="err">red</tspan>: a miscalled base, <tspan class="fix">blue</tspan>: its correction</text>
+</svg>

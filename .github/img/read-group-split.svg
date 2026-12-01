@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="752" height="348" viewBox="52 0 752 348" role="img" aria-labelledby="title">
+  <title id="title">Records of split.sam, a SAM file of 34 aligned and unaligned records, fanning out by their RG tag into one BAM per read group with unmux. The records with RG:Z:grp1 go to by_rg/grp1.bam and those with RG:Z:grp2 to by_rg/grp2.bam, 14 to each, and each file&#x27;s header keeps only its own @RG line. The 6 records with no RG tag, or with RG:Z:grp3, a read group the header lacks, go to by_rg/unknown.bam. Every record is written whole.</title>
+  <style>
+    text { font-family: Helvetica, Arial, sans-serif; }
+    .head { fill: #57606a; font-size: 13px; font-weight: 700; }
+    .ink { fill: #57606a; font-size: 12px; }
+    .mono { fill: #57606a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; }
+    .tick { fill: #8c8b86; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 10px; }
+    .dim { fill: #8c8b86; }
+    .axis { stroke: #8c8b86; stroke-width: 1; fill: none; }
+    .dash { stroke-dasharray: 3 3; }
+    .arrow { fill: #8c8b86; }
+    .base { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; }
+    .cdna { fill: #2a78d6; fill-opacity: 0.14; }
+    .cdna-text { fill: #2a78d6; }
+    .bc { fill: #12875c; fill-opacity: 0.14; }
+    .bc-text { fill: #12875c; }
+    .umi { fill: #8250df; fill-opacity: 0.14; }
+    .umi-text { fill: #8250df; }
+    .linker { fill: #8c8b86; fill-opacity: 0.11; }
+    .linker-text { fill: #8c8b86; }
+    .err { fill: #cf222e; font-weight: 700; }
+    .fix { fill: #0969da; font-weight: 700; }
+    @media (prefers-color-scheme: dark) {
+      .head, .ink, .mono { fill: #c9d1d9; }
+      .tick, .dim { fill: #8b949e; }
+      .axis { stroke: #8b949e; }
+      .arrow { fill: #8b949e; }
+      .cdna { fill: #388bfd; fill-opacity: 0.28; }
+      .cdna-text { fill: #79c0ff; }
+      .bc { fill: #2ea043; fill-opacity: 0.30; }
+      .bc-text { fill: #56d364; }
+      .umi { fill: #8957e5; fill-opacity: 0.32; }
+      .umi-text { fill: #d2a8ff; }
+      .linker { fill: #ffffff; fill-opacity: 0.12; }
+      .linker-text { fill: #8b949e; }
+      .err { fill: #ff7b72; }
+      .fix { fill: #79c0ff; }
+    }
+  </style>
+  <text class="head" x="60.0" y="24.0" text-anchor="start">split.sam</text>
+  <text class="ink" x="136.0" y="24.0" text-anchor="start">34 records, sorted by position</text>
+  <text class="tick" x="60.0" y="46.0" text-anchor="start">QNAME</text>
+  <text class="tick" x="224.0" y="46.0" text-anchor="end">FLAG</text>
+  <text class="tick" x="236.0" y="46.0" text-anchor="start">POS</text>
+  <text class="tick" x="290.0" y="46.0" text-anchor="start">SEQ</text>
+  <text class="tick" x="418.0" y="46.0" text-anchor="start">RG</text>
+  <rect class="linker" x="584.0" y="74" width="216.0" height="46" rx="4"/>
+  <text class="head" x="596.0" y="95.0" text-anchor="start">by_rg/grp1.bam</text>
+  <text class="ink" x="596.0" y="111.0" text-anchor="start">14 records, @RG ID:grp1</text>
+  <rect class="linker" x="584.0" y="140" width="216.0" height="46" rx="4"/>
+  <text class="head" x="596.0" y="161.0" text-anchor="start">by_rg/grp2.bam</text>
+  <text class="ink" x="596.0" y="177.0" text-anchor="start">14 records, @RG ID:grp2</text>
+  <rect class="linker" x="584.0" y="236" width="216.0" height="62" rx="4"/>
+  <text class="head" x="596.0" y="257.0" text-anchor="start">by_rg/unknown.bam</text>
+  <text class="ink" x="596.0" y="273.0" text-anchor="start">6 records: no RG tag, or</text>
+  <text class="ink" x="596.0" y="289.0" text-anchor="start">RG:Z:grp3, not in the header</text>
+  <text class="mono" x="60.0" y="70.0" text-anchor="start">ref1_grp1_p001</text>
+  <text class="mono" x="224.0" y="70.0" text-anchor="end">99</text>
+  <text class="mono" x="236.0" y="70.0" text-anchor="start">ref1:1</text>
+  <rect class="cdna" x="288.0" y="56" width="78.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="70" text-anchor="middle">C</text><text class="base cdna-text" x="301.1" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="308.5" y="70" text-anchor="middle">A</text><text class="base cdna-text" x="315.9" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="323.3" y="70" text-anchor="middle">C</text><text class="base cdna-text" x="330.7" y="70" text-anchor="middle">T</text><text class="base cdna-text" x="338.1" y="70" text-anchor="middle">C</text><text class="base cdna-text" x="345.5" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="352.9" y="70" text-anchor="middle">G</text><text class="base cdna-text" x="360.3" y="70" text-anchor="middle">T</text>
+  <text class="mono" x="418.0" y="70.0" text-anchor="start">RG:Z:grp1</text>
+  <path class="axis" d="M484.0 66.0 C534.0 66.0 534.0 97.0 578.0 97.0"/><path class="arrow" d="M584.0 97.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="96.0" text-anchor="start">ref1_grp2_p001</text>
+  <text class="mono" x="224.0" y="96.0" text-anchor="end">99</text>
+  <text class="mono" x="236.0" y="96.0" text-anchor="start">ref1:3</text>
+  <rect class="cdna" x="288.0" y="82" width="78.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="96" text-anchor="middle">A</text><text class="base cdna-text" x="301.1" y="96" text-anchor="middle">G</text><text class="base cdna-text" x="308.5" y="96" text-anchor="middle">C</text><text class="base cdna-text" x="315.9" y="96" text-anchor="middle">T</text><text class="base cdna-text" x="323.3" y="96" text-anchor="middle">C</text><text class="base cdna-text" x="330.7" y="96" text-anchor="middle">G</text><text class="base cdna-text" x="338.1" y="96" text-anchor="middle">G</text><text class="base cdna-text" x="345.5" y="96" text-anchor="middle">T</text><text class="base cdna-text" x="352.9" y="96" text-anchor="middle">A</text><text class="base cdna-text" x="360.3" y="96" text-anchor="middle">C</text>
+  <text class="mono" x="418.0" y="96.0" text-anchor="start">RG:Z:grp2</text>
+  <path class="axis" d="M484.0 92.0 C534.0 92.0 534.0 163.0 578.0 163.0"/><path class="arrow" d="M584.0 163.0 l-6 -3.5 v7 z"/>
+  <text class="ink" x="60.0" y="122.0" text-anchor="start">… 24 more records, 12 with each read group</text>
+  <path class="axis dash" d="M484.0 118.0 C534.0 118.0 534.0 97.0 578.0 97.0"/><path class="arrow" d="M584.0 97.0 l-6 -3.5 v7 z"/>
+  <path class="axis dash" d="M484.0 118.0 C534.0 118.0 534.0 163.0 578.0 163.0"/><path class="arrow" d="M584.0 163.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="148.0" text-anchor="start">ref2_grp3_p001</text>
+  <text class="mono" x="224.0" y="148.0" text-anchor="end">83</text>
+  <text class="mono" x="236.0" y="148.0" text-anchor="start">ref2:1</text>
+  <rect class="cdna" x="288.0" y="134" width="115.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="148" text-anchor="middle">A</text><text class="base cdna-text" x="301.1" y="148" text-anchor="middle">T</text><text class="base cdna-text" x="308.5" y="148" text-anchor="middle">T</text><text class="base cdna-text" x="315.9" y="148" text-anchor="middle">C</text><text class="base cdna-text" x="323.3" y="148" text-anchor="middle">T</text><text class="base cdna-text" x="330.7" y="148" text-anchor="middle">A</text><text class="base cdna-text" x="338.1" y="148" text-anchor="middle">T</text><text class="base cdna-text" x="345.5" y="148" text-anchor="middle">A</text><text class="base cdna-text" x="352.9" y="148" text-anchor="middle">G</text><text class="base cdna-text" x="360.3" y="148" text-anchor="middle">T</text><text class="base cdna-text" x="367.7" y="148" text-anchor="middle">G</text><text class="base cdna-text" x="375.1" y="148" text-anchor="middle">T</text><text class="base cdna-text" x="382.5" y="148" text-anchor="middle">C</text><text class="base cdna-text" x="389.9" y="148" text-anchor="middle">A</text><text class="base cdna-text" x="397.3" y="148" text-anchor="middle">C</text>
+  <text class="ink" x="418.0" y="148.0" text-anchor="start">no RG</text>
+  <path class="axis" d="M484.0 144.0 C534.0 144.0 534.0 267.0 578.0 267.0"/><path class="arrow" d="M584.0 267.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="174.0" text-anchor="start">ref12_grp1_p001</text>
+  <text class="mono" x="224.0" y="174.0" text-anchor="end">145</text>
+  <text class="mono" x="236.0" y="174.0" text-anchor="start">ref2:2</text>
+  <rect class="cdna" x="288.0" y="160" width="78.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="174" text-anchor="middle">T</text><text class="base cdna-text" x="301.1" y="174" text-anchor="middle">T</text><text class="base cdna-text" x="308.5" y="174" text-anchor="middle">C</text><text class="base cdna-text" x="315.9" y="174" text-anchor="middle">T</text><text class="base cdna-text" x="323.3" y="174" text-anchor="middle">A</text><text class="base cdna-text" x="330.7" y="174" text-anchor="middle">T</text><text class="base cdna-text" x="338.1" y="174" text-anchor="middle">A</text><text class="base cdna-text" x="345.5" y="174" text-anchor="middle">G</text><text class="base cdna-text" x="352.9" y="174" text-anchor="middle">T</text><text class="base cdna-text" x="360.3" y="174" text-anchor="middle">G</text>
+  <text class="mono" x="418.0" y="174.0" text-anchor="start">RG:Z:grp1</text>
+  <path class="axis" d="M484.0 170.0 C534.0 170.0 534.0 97.0 578.0 97.0"/><path class="arrow" d="M584.0 97.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="200.0" text-anchor="start">ref12_grp2_p001</text>
+  <text class="mono" x="224.0" y="200.0" text-anchor="end">145</text>
+  <text class="mono" x="236.0" y="200.0" text-anchor="start">ref2:12</text>
+  <rect class="cdna" x="288.0" y="186" width="78.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="200" text-anchor="middle">T</text><text class="base cdna-text" x="301.1" y="200" text-anchor="middle">C</text><text class="base cdna-text" x="308.5" y="200" text-anchor="middle">A</text><text class="base cdna-text" x="315.9" y="200" text-anchor="middle">C</text><text class="base cdna-text" x="323.3" y="200" text-anchor="middle">C</text><text class="base cdna-text" x="330.7" y="200" text-anchor="middle">T</text><text class="base cdna-text" x="338.1" y="200" text-anchor="middle">A</text><text class="base cdna-text" x="345.5" y="200" text-anchor="middle">A</text><text class="base cdna-text" x="352.9" y="200" text-anchor="middle">A</text><text class="base cdna-text" x="360.3" y="200" text-anchor="middle">T</text>
+  <text class="mono" x="418.0" y="200.0" text-anchor="start">RG:Z:grp2</text>
+  <path class="axis" d="M484.0 196.0 C534.0 196.0 534.0 163.0 578.0 163.0"/><path class="arrow" d="M584.0 163.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="226.0" text-anchor="start">ref2_grp3_p002</text>
+  <text class="mono" x="224.0" y="226.0" text-anchor="end">147</text>
+  <text class="mono" x="236.0" y="226.0" text-anchor="start">ref2:16</text>
+  <rect class="cdna" x="288.0" y="212" width="115.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="226" text-anchor="middle">C</text><text class="base cdna-text" x="301.1" y="226" text-anchor="middle">T</text><text class="base cdna-text" x="308.5" y="226" text-anchor="middle">A</text><text class="base cdna-text" x="315.9" y="226" text-anchor="middle">A</text><text class="base cdna-text" x="323.3" y="226" text-anchor="middle">A</text><text class="base cdna-text" x="330.7" y="226" text-anchor="middle">T</text><text class="base cdna-text" x="338.1" y="226" text-anchor="middle">A</text><text class="base cdna-text" x="345.5" y="226" text-anchor="middle">G</text><text class="base cdna-text" x="352.9" y="226" text-anchor="middle">C</text><text class="base cdna-text" x="360.3" y="226" text-anchor="middle">T</text><text class="base cdna-text" x="367.7" y="226" text-anchor="middle">T</text><text class="base cdna-text" x="375.1" y="226" text-anchor="middle">G</text><text class="base cdna-text" x="382.5" y="226" text-anchor="middle">G</text><text class="base cdna-text" x="389.9" y="226" text-anchor="middle">C</text><text class="base cdna-text" x="397.3" y="226" text-anchor="middle">G</text>
+  <text class="mono" x="418.0" y="226.0" text-anchor="start">RG:Z:grp3</text>
+  <path class="axis" d="M484.0 222.0 C534.0 222.0 534.0 267.0 578.0 267.0"/><path class="arrow" d="M584.0 267.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="252.0" text-anchor="start">ref2_grp3_p001</text>
+  <text class="mono" x="224.0" y="252.0" text-anchor="end">163</text>
+  <text class="mono" x="236.0" y="252.0" text-anchor="start">ref2:31</text>
+  <rect class="cdna" x="288.0" y="238" width="115.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="252" text-anchor="middle">C</text><text class="base cdna-text" x="301.1" y="252" text-anchor="middle">T</text><text class="base cdna-text" x="308.5" y="252" text-anchor="middle">G</text><text class="base cdna-text" x="315.9" y="252" text-anchor="middle">T</text><text class="base cdna-text" x="323.3" y="252" text-anchor="middle">T</text><text class="base cdna-text" x="330.7" y="252" text-anchor="middle">T</text><text class="base cdna-text" x="338.1" y="252" text-anchor="middle">C</text><text class="base cdna-text" x="345.5" y="252" text-anchor="middle">C</text><text class="base cdna-text" x="352.9" y="252" text-anchor="middle">T</text><text class="base cdna-text" x="360.3" y="252" text-anchor="middle">G</text><text class="base cdna-text" x="367.7" y="252" text-anchor="middle">T</text><text class="base cdna-text" x="375.1" y="252" text-anchor="middle">G</text><text class="base cdna-text" x="382.5" y="252" text-anchor="middle">T</text><text class="base cdna-text" x="389.9" y="252" text-anchor="middle">G</text><text class="base cdna-text" x="397.3" y="252" text-anchor="middle">A</text>
+  <text class="ink" x="418.0" y="252.0" text-anchor="start">no RG</text>
+  <path class="axis" d="M484.0 248.0 C534.0 248.0 534.0 267.0 578.0 267.0"/><path class="arrow" d="M584.0 267.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="278.0" text-anchor="start">ref2_grp3_p002</text>
+  <text class="mono" x="224.0" y="278.0" text-anchor="end">99</text>
+  <text class="mono" x="236.0" y="278.0" text-anchor="start">ref2:46</text>
+  <rect class="cdna" x="288.0" y="264" width="115.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="278" text-anchor="middle">C</text><text class="base cdna-text" x="301.1" y="278" text-anchor="middle">T</text><text class="base cdna-text" x="308.5" y="278" text-anchor="middle">G</text><text class="base cdna-text" x="315.9" y="278" text-anchor="middle">T</text><text class="base cdna-text" x="323.3" y="278" text-anchor="middle">T</text><text class="base cdna-text" x="330.7" y="278" text-anchor="middle">T</text><text class="base cdna-text" x="338.1" y="278" text-anchor="middle">C</text><text class="base cdna-text" x="345.5" y="278" text-anchor="middle">C</text><text class="base cdna-text" x="352.9" y="278" text-anchor="middle">T</text><text class="base cdna-text" x="360.3" y="278" text-anchor="middle">G</text><text class="base cdna-text" x="367.7" y="278" text-anchor="middle">T</text><text class="base cdna-text" x="375.1" y="278" text-anchor="middle">G</text><text class="base cdna-text" x="382.5" y="278" text-anchor="middle">T</text><text class="base cdna-text" x="389.9" y="278" text-anchor="middle">G</text><text class="base cdna-text" x="397.3" y="278" text-anchor="middle">A</text>
+  <text class="mono" x="418.0" y="278.0" text-anchor="start">RG:Z:grp3</text>
+  <path class="axis" d="M484.0 274.0 C534.0 274.0 534.0 267.0 578.0 267.0"/><path class="arrow" d="M584.0 267.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="304.0" text-anchor="start">unaligned_grp3_p001</text>
+  <text class="mono" x="224.0" y="304.0" text-anchor="end">77</text>
+  <text class="mono" x="236.0" y="304.0" text-anchor="start">*</text>
+  <rect class="cdna" x="288.0" y="290" width="115.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="304" text-anchor="middle">C</text><text class="base cdna-text" x="301.1" y="304" text-anchor="middle">A</text><text class="base cdna-text" x="308.5" y="304" text-anchor="middle">C</text><text class="base cdna-text" x="315.9" y="304" text-anchor="middle">T</text><text class="base cdna-text" x="323.3" y="304" text-anchor="middle">C</text><text class="base cdna-text" x="330.7" y="304" text-anchor="middle">G</text><text class="base cdna-text" x="338.1" y="304" text-anchor="middle">T</text><text class="base cdna-text" x="345.5" y="304" text-anchor="middle">T</text><text class="base cdna-text" x="352.9" y="304" text-anchor="middle">C</text><text class="base cdna-text" x="360.3" y="304" text-anchor="middle">A</text><text class="base cdna-text" x="367.7" y="304" text-anchor="middle">T</text><text class="base cdna-text" x="375.1" y="304" text-anchor="middle">G</text><text class="base cdna-text" x="382.5" y="304" text-anchor="middle">A</text><text class="base cdna-text" x="389.9" y="304" text-anchor="middle">C</text><text class="base cdna-text" x="397.3" y="304" text-anchor="middle">G</text>
+  <text class="ink" x="418.0" y="304.0" text-anchor="start">no RG</text>
+  <path class="axis" d="M484.0 300.0 C534.0 300.0 534.0 267.0 578.0 267.0"/><path class="arrow" d="M584.0 267.0 l-6 -3.5 v7 z"/>
+  <text class="mono" x="60.0" y="330.0" text-anchor="start">unaligned_grp3_p001</text>
+  <text class="mono" x="224.0" y="330.0" text-anchor="end">141</text>
+  <text class="mono" x="236.0" y="330.0" text-anchor="start">*</text>
+  <rect class="cdna" x="288.0" y="316" width="115.0" height="20" rx="3"/>
+  <text class="base cdna-text" x="293.7" y="330" text-anchor="middle">G</text><text class="base cdna-text" x="301.1" y="330" text-anchor="middle">A</text><text class="base cdna-text" x="308.5" y="330" text-anchor="middle">A</text><text class="base cdna-text" x="315.9" y="330" text-anchor="middle">A</text><text class="base cdna-text" x="323.3" y="330" text-anchor="middle">G</text><text class="base cdna-text" x="330.7" y="330" text-anchor="middle">T</text><text class="base cdna-text" x="338.1" y="330" text-anchor="middle">G</text><text class="base cdna-text" x="345.5" y="330" text-anchor="middle">A</text><text class="base cdna-text" x="352.9" y="330" text-anchor="middle">G</text><text class="base cdna-text" x="360.3" y="330" text-anchor="middle">G</text><text class="base cdna-text" x="367.7" y="330" text-anchor="middle">A</text><text class="base cdna-text" x="375.1" y="330" text-anchor="middle">G</text><text class="base cdna-text" x="382.5" y="330" text-anchor="middle">G</text><text class="base cdna-text" x="389.9" y="330" text-anchor="middle">T</text><text class="base cdna-text" x="397.3" y="330" text-anchor="middle">G</text>
+  <text class="ink" x="418.0" y="330.0" text-anchor="start">no RG</text>
+  <path class="axis" d="M484.0 326.0 C534.0 326.0 534.0 267.0 578.0 267.0"/><path class="arrow" d="M584.0 267.0 l-6 -3.5 v7 z"/>
+</svg>
