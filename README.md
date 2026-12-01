@@ -726,299 +726,6 @@ A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 
 ## Examples
 
-### FASTQ to Unmapped BAM
-
-Store read pairs as one unmapped BAM, with a read group on every record.
-
-<img src=".github/img/fastq-to-ubam.svg" width="100%" alt="A read pair of SRR390728 and the two unmapped BAM records it becomes, flagged 77 and 141, each with its read group.">
-
-<details>
-<summary>Command and output</summary>
-
-```bash
-unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
-  --rg-tag PL=ILLUMINA \
-  --out SRR390728.unmapped.bam
-```
-
-```console
-❯ samtools view -H --no-PG SRR390728.unmapped.bam | grep -v '^@PG'
-@HD	VN:1.6	SO:unsorted	GO:query
-@RG	ID:SRR390728	SM:SRR390728	LB:SRR390728	PL:ILLUMINA
-❯ samtools view SRR390728.unmapped.bam | head -n 1 | verticalize -n
->>> 1
-$1	SRR390728.1
-$2	77
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	CATTCTTCACGTAGTTCTCGAGCCTTGGTTTTCAGC
-$11	;;;;;;;;;;;;;;;;;;;;;;;;;;;9;;665142
-$12	RG:Z:SRR390728
-<<< 1
-```
-
-The read group takes its name from the input names; set it with `--pool`.
-
-</details>
-
-### Read Group Splits
-
-Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
-
-<img src=".github/img/read-group-split.svg" width="100%" alt="Aligned records fanning out by their read group into one BAM per read group, with records of no known read group in unknown.bam.">
-
-<details>
-<summary>Command and output</summary>
-
-```bash
-unmux split.sam \
-  --group "rg=@RG" \
-  --sample-from-group rg \
-  --out "by_rg/%sample.bam" \
-  --unassigned by_rg/unknown.bam
-```
-
-```console
-❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e 'PN:unmux'
-@HD	VN:1.4	SO:coordinate
-@SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
-@SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
-@SQ	SN:ref3_unused	LN:70	M5:5fdd18c2c6ecac4838996d029bf395b5
-@RG	ID:grp1	DS:Group 1	LB:Library 1	SM:Sample
-@PG	ID:prog1	PN:emacs	CL:emacs	VN:23.1.1
-```
-
-- Each file keeps the input's header and records, with only its own `@RG` line.
-- Records with no read group, or one the header lacks, go to `unknown.bam`.
-- With `--group "rg=@RG::SM"` the files are per sample instead.
-
-</details>
-
-### Explaining Assignments
-
-Add `--qc-tag` to record in a `ZS` tag how each read was routed.
-
-<img src=".github/img/qc-tag.svg" width="100%" alt="A read's two index reads against the tags they matched, one with a miscalled base, and the ZS fields that describe the match.">
-
-<details>
-<summary>Command and output</summary>
-
-```bash
-unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
-  --pool lane1 \
-  --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
-  --group "i5=i5.tsv" --group "i5::loc=3:0:8,dist=1" \
-  --group "phix=phix.tsv" --group "phix::loc=0:0:end,dist=1,bothStrands=true" \
-  --extract "r1=0:0:end" --extract "r2=1:0:end" \
-  --template r1 r2 \
-  --sample-sheet samples.tsv \
-  --out "fastq/%sample.R%ordinal.fastq.gz" \
-  --remove "phix=removed/PhiX.%source.fastq.gz" \
-  --unassigned "fastq/Undetermined.%source.fastq.gz" \
-  --qc-tag
-```
-
-```console
-❯ gzip -dc fastq/N702_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:18659:2306 ' | sed 's/.*ZS:Z://' | jq .
-```
-
-```json
-{
-  "v": 1,
-  "outcome": "assigned",
-  "sample": "N702_N504",
-  "sub_sample": null,
-  "groups": [
-    {
-      "g": "i7",
-      "tag": "GCATGATC",
-      "loc": "2:0:8",
-      "obs": "GCATGATC",
-      "sub": 0,
-      "ind": 0
-    },
-    {
-      "g": "i5",
-      "tag": "AGAGTAGA",
-      "loc": "3:0:8",
-      "obs": "AGAATAGA",
-      "sub": 1,
-      "ind": 0
-    }
-  ]
-}
-```
-
-- This read was assigned with one substitution in its i5 index and none in its i7.
-- An unassigned read gives its `reason`, and a removed read the rule that took it.
-
-</details>
-
-### Illumina Dual-Index Demultiplexing
-
-Split an Illumina run into per-sample BAMs by its two index reads and a sample sheet.
-
-<img src=".github/img/illumina-dual-index.svg" width="100%" alt="An Illumina read pair with its i7 and i5 index reads, the sample the two indexes pick from the sheet, and the UMI after the i5 index written to RX.">
-
-<details>
-<summary>Command and output</summary>
-
-```bash
-unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz \
-  Undetermined_S0_L001_I1_001.fastq.gz Undetermined_S0_L001_I2_001.fastq.gz \
-  --pool fig2b \
-  --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
-  --group "i5=i5.tsv" --group "i5::loc=3:0:8,dist=1" \
-  --extract "r1=0:0:end" --extract "r2=1:0:end" --extract "umi=3:8:end" \
-  --template r1 r2 \
-  --tag "RX=umi" \
-  --sample-sheet samples.tsv \
-  --rg-tag PL=ILLUMINA \
-  --out "bam/%sample.unmapped.bam" \
-  --metrics-per-sample metrics.per_sample.tsv
-```
-
-- Each index group searches its own index read, allowing one substitution.
-- A read goes to the sheet row that holds both of its indexes; its UMI goes to `RX`.
-- A `sub_sample` column adds a level, written with `--out "%sample.%sub_sample.bam"`.
-- Add `--metrics-summary` and `--metrics-unassigned` for pool totals and unassigned reasons.
-
-</details>
-
-### RAD-seq Inline Barcodes
-
-Demultiplex RAD-seq reads by the 5 bp barcode at their start, as fqtk does with `5B+T`.
-
-<img src=".github/img/radseq-inline-barcodes.svg" width="100%" alt="A RAD-seq read with its 5 bp barcode, the PstI remnant checked after it, and the insert the record keeps.">
-
-<details>
-<summary>Command and output</summary>
-
-```bash
-unmux pool.fastq.gz \
-  --pool D0BTPACXX.8 \
-  --group "bc=barcodes.tsv" --group "bc::loc=0:0:5,dist=1" \
-  --group "site={PstI=TGCAG}" --group "site::loc=0:5:10,minFindsPerGroup=1" \
-  --extract "barcode=0:0:5" --extract "insert=0:5:end" \
-  --template insert \
-  --tag "BC=barcode" \
-  --sample-from-group bc \
-  --rg-tag PL=ILLUMINA \
-  --out "bam/%sample.unmapped.bam"
-```
-
-```console
-❯ samtools view bam/CR01.unmapped.bam | awk '$1 == "DRR021959.1"' | verticalize -n
->>> 1
-$1	DRR021959.1
-$2	4
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	TGCAGGATATGGGATACAGACTCAGCCTTGTCGCAACCCGCACGGCACATCCGCTGCTCTGCTGGATTGCTGGGGAGTCCCCTGCATGGGAGGTTA
-$11	FFFHHHHHIJJJJHIIGHIJJJJJIJJIJJHHGIIIIJJGGGIIJJHHFFFFDCDDDDDDDDCDDBDDCCCDDD><BDDCCDDDDCCDDD3<@BDD
-$12	BC:Z:AAGAA
-$13	QT:Z:CCCFD
-$14	RG:Z:CR01
-<<< 1
-```
-
-- The site group requires the PstI remnant `TGCAG` after the barcode; the insert keeps it.
-- This read's barcode AAGAA is one substitution from CR01's AAAAA; `BC` keeps it as read.
-
-</details>
-
-### Duplex Sequencing UMIs
-
-Move the UMI at the start of each read into one `RX` tag, R1's first, and trim it off.
-
-<img src=".github/img/duplex-umis.svg" width="100%" alt="A duplex read pair, each read with a 10 bp UMI and a spacer base, joined into one RX tag with the reads trimmed.">
-
-<details>
-<summary>Command and output</summary>
-
-```bash
-unmux SRR6109255_1.fastq.gz SRR6109255_2.fastq.gz \
-  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
-  --extract "r1=0:11:end" --extract "r2=1:11:end" \
-  --template r1 r2 \
-  --tag "RX=umi1+umi2" \
-  --out SRR6109255.unmapped.bam
-```
-
-```console
-❯ samtools view SRR6109255.unmapped.bam | head -n 1 | verticalize -n
->>> 1
-$1	SRR6109255.184
-$2	77
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	AATACTGAGGAAAAGGGAGCATTAAGATCGGAAGAGCACACGTCTGAACTCCAGTCACTACAAGATCTCGTATGCCGTCTTCTGCTTGAAAAAAAAAAACAAAAAAACACTAACAAACACAACCACACAACAAACAATCGCTCACCAACCTCAACCACCCCTCAATCCCCTCCCTTTCATATCTATAGTCACATTCACTCTATAACACCATACTTCCTCTCTCCCCCTCCAACACATTTCACCTCTTTTAAATTTTCTCCTCCACTTAAACCACACTCTACACACAACC
-$11	GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFGGGGGGGGGGCEFFGGGGGGGGGGGFGGGGGGGGGGGGGGGGG@+::4,:>8:F,,,,:,,,,,,,+83F@=3+:+3,,@F,,,++,,8,3,,++,5@F,,**63**6,,7>,:::**:,5,,5,,2,5,?,2,,6,,,,,,,,5,1;,,,,,**3+A++22+2+**/2*/)2*2****))/*0*****0*****)))0*.*))))0.((-*)-.=((-(,48).44(),(-(,
-$12	RX:Z:CGCCATACAA-TAATGCTCCC
-$13	QX:Z:CCCCCGGGGG CCCCCGGGGG
-$14	RG:Z:SRR6109255
-<<< 1
-```
-
-Keep R1's UMI first: fgbio tells a molecule's two strands apart by the order of its UMIs.
-
-For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
-
-<img src=".github/img/duplex-umis-fixed.svg" width="100%" alt="A duplex read pair whose UMIs are each corrected to a fixed list, with the corrected UMIs in RX and the UMIs as read in OX.">
-
-```bash
-unmux synthetic_nonrandom_umi_1.fastq.gz synthetic_nonrandom_umi_2.fastq.gz \
-  --group "umi1=umis.tsv" --group "umi1::loc=0:0:8,dist=1" \
-  --group "umi2=umis.tsv" --group "umi2::loc=1:0:8,dist=1" \
-  --extract "fixed1=@umi1" --extract "fixed2=@umi2" \
-  --extract "seen1=0:0:8" --extract "seen2=1:0:8" \
-  --extract "r1=0:8:end" --extract "r2=1:8:end" \
-  --template r1 r2 \
-  --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
-  --tag "OX=seen1+seen2" \
-  --out umis.unmapped.bam
-```
-
-```console
-❯ samtools view umis.unmapped.bam | awk '$1 == "SRR6109255.1031"' | head -n 1 | verticalize -n
->>> 1
-$1	SRR6109255.1031
-$2	77
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	AGGATGGCAGCTCCAGCTCTGAGGCAAGAGCTGAGAATGTGCTGGCTTGACACATGGATGCTCAAGCCATCCATAAAATATAAAAAGTCAAATTTTAAAAAAGGTTTACTGCAAACTAAAAATAAGCACAAATTTTGATAAAATATTTCACGAAGCTACATATCACAAGTTTACAAGTTATTAGAGGATTCCTTTAACAGCTGGTTGAGATCGGAAGAGCACACGTCTGAACTCCAGTCACTACAAGATCTCGTATGCCGTCTTCTGCTTGAAAAAAAAAAAAAAAAAA
-$11	GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFFFGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFGGGFGGGGGGGFFFFGFGFFGFFFFFCFFBFEFFFFFFFFFFFFFFFFFFEEDFFBFF(-((((-(
-$12	RX:Z:ACGACTTG-CGCATGAT
-$13	OX:Z:ACGACTAG-CGCCTGAT
-$14	BZ:Z:IIIIIIII IIIIIIII
-$15	RG:Z:synthetic_nonrandom_umi
-<<< 1
-```
-
-The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
-
-</details>
-
 ### 10x Genomics Chromium Single Cell 3′
 
 Correct 10x cell barcodes to the 737,280-barcode v2 keeplist and tag each read's UMI.
@@ -1129,6 +836,219 @@ $18	RG:Z:antiCMV_AB
 
 </details>
 
+### Duplex Sequencing UMIs
+
+Move the UMI at the start of each read into one `RX` tag, R1's first, and trim it off.
+
+<img src=".github/img/duplex-umis.svg" width="100%" alt="A duplex read pair, each read with a 10 bp UMI and a spacer base, joined into one RX tag with the reads trimmed.">
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux SRR6109255_1.fastq.gz SRR6109255_2.fastq.gz \
+  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
+  --extract "r1=0:11:end" --extract "r2=1:11:end" \
+  --template r1 r2 \
+  --tag "RX=umi1+umi2" \
+  --out SRR6109255.unmapped.bam
+```
+
+```console
+❯ samtools view SRR6109255.unmapped.bam | head -n 1 | verticalize -n
+>>> 1
+$1	SRR6109255.184
+$2	77
+$3	*
+$4	0
+$5	0
+$6	*
+$7	*
+$8	0
+$9	0
+$10	AATACTGAGGAAAAGGGAGCATTAAGATCGGAAGAGCACACGTCTGAACTCCAGTCACTACAAGATCTCGTATGCCGTCTTCTGCTTGAAAAAAAAAAACAAAAAAACACTAACAAACACAACCACACAACAAACAATCGCTCACCAACCTCAACCACCCCTCAATCCCCTCCCTTTCATATCTATAGTCACATTCACTCTATAACACCATACTTCCTCTCTCCCCCTCCAACACATTTCACCTCTTTTAAATTTTCTCCTCCACTTAAACCACACTCTACACACAACC
+$11	GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFGGGGGGGGGGCEFFGGGGGGGGGGGFGGGGGGGGGGGGGGGGG@+::4,:>8:F,,,,:,,,,,,,+83F@=3+:+3,,@F,,,++,,8,3,,++,5@F,,**63**6,,7>,:::**:,5,,5,,2,5,?,2,,6,,,,,,,,5,1;,,,,,**3+A++22+2+**/2*/)2*2****))/*0*****0*****)))0*.*))))0.((-*)-.=((-(,48).44(),(-(,
+$12	RX:Z:CGCCATACAA-TAATGCTCCC
+$13	QX:Z:CCCCCGGGGG CCCCCGGGGG
+$14	RG:Z:SRR6109255
+<<< 1
+```
+
+Keep R1's UMI first: fgbio tells a molecule's two strands apart by the order of its UMIs.
+
+For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
+
+<img src=".github/img/duplex-umis-fixed.svg" width="100%" alt="A duplex read pair whose UMIs are each corrected to a fixed list, with the corrected UMIs in RX and the UMIs as read in OX.">
+
+```bash
+unmux synthetic_nonrandom_umi_1.fastq.gz synthetic_nonrandom_umi_2.fastq.gz \
+  --group "umi1=umis.tsv" --group "umi1::loc=0:0:8,dist=1" \
+  --group "umi2=umis.tsv" --group "umi2::loc=1:0:8,dist=1" \
+  --extract "fixed1=@umi1" --extract "fixed2=@umi2" \
+  --extract "seen1=0:0:8" --extract "seen2=1:0:8" \
+  --extract "r1=0:8:end" --extract "r2=1:8:end" \
+  --template r1 r2 \
+  --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
+  --tag "OX=seen1+seen2" \
+  --out umis.unmapped.bam
+```
+
+```console
+❯ samtools view umis.unmapped.bam | awk '$1 == "SRR6109255.1031"' | head -n 1 | verticalize -n
+>>> 1
+$1	SRR6109255.1031
+$2	77
+$3	*
+$4	0
+$5	0
+$6	*
+$7	*
+$8	0
+$9	0
+$10	AGGATGGCAGCTCCAGCTCTGAGGCAAGAGCTGAGAATGTGCTGGCTTGACACATGGATGCTCAAGCCATCCATAAAATATAAAAAGTCAAATTTTAAAAAAGGTTTACTGCAAACTAAAAATAAGCACAAATTTTGATAAAATATTTCACGAAGCTACATATCACAAGTTTACAAGTTATTAGAGGATTCCTTTAACAGCTGGTTGAGATCGGAAGAGCACACGTCTGAACTCCAGTCACTACAAGATCTCGTATGCCGTCTTCTGCTTGAAAAAAAAAAAAAAAAAA
+$11	GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFFFGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFGGGFGGGGGGGFFFFGFGFFGFFFFFCFFBFEFFFFFFFFFFFFFFFFFFEEDFFBFF(-((((-(
+$12	RX:Z:ACGACTTG-CGCATGAT
+$13	OX:Z:ACGACTAG-CGCCTGAT
+$14	BZ:Z:IIIIIIII IIIIIIII
+$15	RG:Z:synthetic_nonrandom_umi
+<<< 1
+```
+
+The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
+
+</details>
+
+### Explaining Assignments
+
+Add `--qc-tag` to record in a `ZS` tag how each read was routed.
+
+<img src=".github/img/qc-tag.svg" width="100%" alt="A read's two index reads against the tags they matched, one with a miscalled base, and the ZS fields that describe the match.">
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
+  --pool lane1 \
+  --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
+  --group "i5=i5.tsv" --group "i5::loc=3:0:8,dist=1" \
+  --group "phix=phix.tsv" --group "phix::loc=0:0:end,dist=1,bothStrands=true" \
+  --extract "r1=0:0:end" --extract "r2=1:0:end" \
+  --template r1 r2 \
+  --sample-sheet samples.tsv \
+  --out "fastq/%sample.R%ordinal.fastq.gz" \
+  --remove "phix=removed/PhiX.%source.fastq.gz" \
+  --unassigned "fastq/Undetermined.%source.fastq.gz" \
+  --qc-tag
+```
+
+```console
+❯ gzip -dc fastq/N702_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:18659:2306 ' | sed 's/.*ZS:Z://' | jq .
+```
+
+```json
+{
+  "v": 1,
+  "outcome": "assigned",
+  "sample": "N702_N504",
+  "sub_sample": null,
+  "groups": [
+    {
+      "g": "i7",
+      "tag": "GCATGATC",
+      "loc": "2:0:8",
+      "obs": "GCATGATC",
+      "sub": 0,
+      "ind": 0
+    },
+    {
+      "g": "i5",
+      "tag": "AGAGTAGA",
+      "loc": "3:0:8",
+      "obs": "AGAATAGA",
+      "sub": 1,
+      "ind": 0
+    }
+  ]
+}
+```
+
+- This read was assigned with one substitution in its i5 index and none in its i7.
+- An unassigned read gives its `reason`, and a removed read the rule that took it.
+
+</details>
+
+### FASTQ to Unmapped BAM
+
+Store read pairs as one unmapped BAM, with a read group on every record.
+
+<img src=".github/img/fastq-to-ubam.svg" width="100%" alt="A read pair of SRR390728 and the two unmapped BAM records it becomes, flagged 77 and 141, each with its read group.">
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
+  --rg-tag PL=ILLUMINA \
+  --out SRR390728.unmapped.bam
+```
+
+```console
+❯ samtools view -H --no-PG SRR390728.unmapped.bam | grep -v '^@PG'
+@HD	VN:1.6	SO:unsorted	GO:query
+@RG	ID:SRR390728	SM:SRR390728	LB:SRR390728	PL:ILLUMINA
+❯ samtools view SRR390728.unmapped.bam | head -n 1 | verticalize -n
+>>> 1
+$1	SRR390728.1
+$2	77
+$3	*
+$4	0
+$5	0
+$6	*
+$7	*
+$8	0
+$9	0
+$10	CATTCTTCACGTAGTTCTCGAGCCTTGGTTTTCAGC
+$11	;;;;;;;;;;;;;;;;;;;;;;;;;;;9;;665142
+$12	RG:Z:SRR390728
+<<< 1
+```
+
+The read group takes its name from the input names; set it with `--pool`.
+
+</details>
+
+### Illumina Dual-Index Demultiplexing
+
+Split an Illumina run into per-sample BAMs by its two index reads and a sample sheet.
+
+<img src=".github/img/illumina-dual-index.svg" width="100%" alt="An Illumina read pair with its i7 and i5 index reads, the sample the two indexes pick from the sheet, and the UMI after the i5 index written to RX.">
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz \
+  Undetermined_S0_L001_I1_001.fastq.gz Undetermined_S0_L001_I2_001.fastq.gz \
+  --pool fig2b \
+  --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
+  --group "i5=i5.tsv" --group "i5::loc=3:0:8,dist=1" \
+  --extract "r1=0:0:end" --extract "r2=1:0:end" --extract "umi=3:8:end" \
+  --template r1 r2 \
+  --tag "RX=umi" \
+  --sample-sheet samples.tsv \
+  --rg-tag PL=ILLUMINA \
+  --out "bam/%sample.unmapped.bam" \
+  --metrics-per-sample metrics.per_sample.tsv
+```
+
+- Each index group searches its own index read, allowing one substitution.
+- A read goes to the sheet row that holds both of its indexes; its UMI goes to `RX`.
+- A `sub_sample` column adds a level, written with `--out "%sample.%sub_sample.bam"`.
+- Add `--metrics-summary` and `--metrics-unassigned` for pool totals and unassigned reasons.
+
+</details>
+
 ### inDrop Variable-Length Barcodes
 
 Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first barcode.
@@ -1208,6 +1128,86 @@ unmux reads.fastq.gz \
 
 - The front and rear groups search the first and last 150 bases, allowing 12 edits.
 - The sheet asks for one barcode at both ends; `@front..@rear` keeps the bases between.
+
+</details>
+
+### RAD-seq Inline Barcodes
+
+Demultiplex RAD-seq reads by the 5 bp barcode at their start, as fqtk does with `5B+T`.
+
+<img src=".github/img/radseq-inline-barcodes.svg" width="100%" alt="A RAD-seq read with its 5 bp barcode, the PstI remnant checked after it, and the insert the record keeps.">
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux pool.fastq.gz \
+  --pool D0BTPACXX.8 \
+  --group "bc=barcodes.tsv" --group "bc::loc=0:0:5,dist=1" \
+  --group "site={PstI=TGCAG}" --group "site::loc=0:5:10,minFindsPerGroup=1" \
+  --extract "barcode=0:0:5" --extract "insert=0:5:end" \
+  --template insert \
+  --tag "BC=barcode" \
+  --sample-from-group bc \
+  --rg-tag PL=ILLUMINA \
+  --out "bam/%sample.unmapped.bam"
+```
+
+```console
+❯ samtools view bam/CR01.unmapped.bam | awk '$1 == "DRR021959.1"' | verticalize -n
+>>> 1
+$1	DRR021959.1
+$2	4
+$3	*
+$4	0
+$5	0
+$6	*
+$7	*
+$8	0
+$9	0
+$10	TGCAGGATATGGGATACAGACTCAGCCTTGTCGCAACCCGCACGGCACATCCGCTGCTCTGCTGGATTGCTGGGGAGTCCCCTGCATGGGAGGTTA
+$11	FFFHHHHHIJJJJHIIGHIJJJJJIJJIJJHHGIIIIJJGGGIIJJHHFFFFDCDDDDDDDDCDDBDDCCCDDD><BDDCCDDDDCCDDD3<@BDD
+$12	BC:Z:AAGAA
+$13	QT:Z:CCCFD
+$14	RG:Z:CR01
+<<< 1
+```
+
+- The site group requires the PstI remnant `TGCAG` after the barcode; the insert keeps it.
+- This read's barcode AAGAA is one substitution from CR01's AAAAA; `BC` keeps it as read.
+
+</details>
+
+### Read Group Splits
+
+Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
+
+<img src=".github/img/read-group-split.svg" width="100%" alt="Aligned records fanning out by their read group into one BAM per read group, with records of no known read group in unknown.bam.">
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux split.sam \
+  --group "rg=@RG" \
+  --sample-from-group rg \
+  --out "by_rg/%sample.bam" \
+  --unassigned by_rg/unknown.bam
+```
+
+```console
+❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e 'PN:unmux'
+@HD	VN:1.4	SO:coordinate
+@SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
+@SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
+@SQ	SN:ref3_unused	LN:70	M5:5fdd18c2c6ecac4838996d029bf395b5
+@RG	ID:grp1	DS:Group 1	LB:Library 1	SM:Sample
+@PG	ID:prog1	PN:emacs	CL:emacs	VN:23.1.1
+```
+
+- Each file keeps the input's header and records, with only its own `@RG` line.
+- Records with no read group, or one the header lacks, go to `unknown.bam`.
+- With `--group "rg=@RG::SM"` the files are per sample instead.
 
 </details>
 
