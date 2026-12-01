@@ -23,12 +23,13 @@
     - {key: duplex_fixed, title: "Fixed duplex UMIs corrected to a list"}
 - section: Single cell
   rules: single_cell
-  intro: "Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool and antibody-tag libraries."
+  intro: "Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool, antibody-tag and inDrop libraries."
   recipes:
     - {key: tenx, title: "10x Chromium cell barcodes and UMIs"}
     - {key: splitseq, title: "SPLiT-seq barcodes in three rounds"}
     - {key: match, title: "Keep the reads of called cells with a joined match"}
     - {key: cite, title: "CITE-seq antibody barcodes"}
+    - {key: indrop, title: "inDrop barcodes at a variable position"}
 - section: Long reads
   rules: long_reads
   intro: "Nanopore and PacBio reads: barcodes at both ends, U bases, and tags carried in FASTQ comments."

@@ -270,3 +270,71 @@ rule cite_run:
         templates={},
     run:
         cookbook.record_rule(CACHE, output, params, log)
+
+
+INDROP_INPUTS = [
+    ("sra-SRR1784313", "SRR1784313_1.fastq", "SRR1784313_1.fastq.gz"),
+    ("sra-SRR1784313", "SRR1784313_2.fastq", "SRR1784313_2.fastq.gz"),
+    ("indrops", "gel_barcode1_list.txt", "gel_barcode1_list.txt"),
+    ("indrops", "gel_barcode2_list.txt", "gel_barcode2_list.txt"),
+]
+INDROP_PREP = """for n in 1 2; do
+  tr -d '\\r' < gel_barcode${n}_list.txt | rev | tr ACGT TGCA \\
+    | awk -v n=$n 'BEGIN { print "id\\tseq" } { printf "bc%d-%03d\\t%s\\n", n, NR, $1 }' > gel_barcode${n}.tsv
+done"""
+INDROP_COMMAND = """unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \\
+  --group "bc1=gel_barcode1.tsv" \\
+  --group "bc1::loc=0:0:11,anchor=5p,dist=1,next=w1:0-22,minFindsPerGroup=1" \\
+  --group "w1={GAGTGATTGCTTGTGACGCCTT}" \\
+  --group "w1::dist=2,next=bc2:0-8,minFindsPerGroup=1" \\
+  --group "bc2=gel_barcode2.tsv" \\
+  --group "bc2::dist=1,minFindsPerGroup=1" \\
+  --extract "bc1=@bc1" \\
+  --extract "bc2=@bc2" \\
+  --extract "umi=@bc2+0:6" \\
+  --extract "cdna=1:0:end" \\
+  --template cdna \\
+  --tag "CB=bc1+bc2" \\
+  --tag "RX=umi" \\
+  --out SRR1784313.unmapped.bam"""
+INDROP = {
+    "input": "gzip -dc SRR1784313_1.fastq.gz | paste - - - - | grep -E '^@SRR1784313\\.(1|67)[[:space:]]' | cut -f 1,2",
+    "prep": f"{INDROP_PREP}\nhead -n 3 gel_barcode1.tsv",
+    "tag": INDROP_COMMAND,
+    "view": "samtools view SRR1784313.unmapped.bam | grep -E '^SRR1784313\\.(1|67)[[:space:]]' | cut -f 1,2,12-",
+    "lengths": "samtools view SRR1784313.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c",
+}
+
+
+rule indrop_fetch:
+    input:
+        downloads(INDROP_INPUTS),
+    output:
+        [work("indrop", path) for _, _, path in INDROP_INPUTS],
+    log:
+        logfile("indrop.fetch"),
+    params:
+        inputs=INDROP_INPUTS,
+        recipe="indrop",
+        copies=[],
+        after=[],
+    run:
+        cookbook.stage_rule(CACHE, params, log)
+
+
+rule indrop_run:
+    input:
+        rules.indrop_fetch.output,
+        TOOLS,
+    output:
+        run=work("indrop", "run.json"),
+    threads: 8
+    log:
+        logfile("indrop.run"),
+    params:
+        commands=INDROP,
+        used=INDROP_INPUTS,
+        recipe="indrop",
+        templates={},
+    run:
+        cookbook.record_rule(CACHE, output, params, log)

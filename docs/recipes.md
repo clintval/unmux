@@ -28,16 +28,17 @@ Commands are bash and run in a directory that holds their inputs. Log lines appe
   - [12. SPLiT-seq barcodes in three rounds](#12-split-seq-barcodes-in-three-rounds)
   - [13. Keep the reads of called cells with a joined match](#13-keep-the-reads-of-called-cells-with-a-joined-match)
   - [14. CITE-seq antibody barcodes](#14-cite-seq-antibody-barcodes)
+  - [15. inDrop barcodes at a variable position](#15-indrop-barcodes-at-a-variable-position)
 - [Long reads](#long-reads)
-  - [15. Nanopore native barcodes at both ends](#15-nanopore-native-barcodes-at-both-ends)
-  - [16. PacBio barcode pairs, compared with lima](#16-pacbio-barcode-pairs-compared-with-lima)
-  - [17. Direct RNA reads with U bases to BAM](#17-direct-rna-reads-with-u-bases-to-bam)
-  - [18. Lift SAM tags from FASTQ comments back onto records](#18-lift-sam-tags-from-fastq-comments-back-onto-records)
+  - [16. Nanopore native barcodes at both ends](#16-nanopore-native-barcodes-at-both-ends)
+  - [17. PacBio barcode pairs, compared with lima](#17-pacbio-barcode-pairs-compared-with-lima)
+  - [18. Direct RNA reads with U bases to BAM](#18-direct-rna-reads-with-u-bases-to-bam)
+  - [19. Lift SAM tags from FASTQ comments back onto records](#19-lift-sam-tags-from-fastq-comments-back-onto-records)
 - [Diagnostics](#diagnostics)
-  - [19. Explain one read's assignment with --qc-tag](#19-explain-one-reads-assignment-with---qc-tag)
-  - [20. Read the metrics files](#20-read-the-metrics-files)
-  - [21. The tag-collision check](#21-the-tag-collision-check)
-  - [22. Search windows wider than their tags](#22-search-windows-wider-than-their-tags)
+  - [20. Explain one read's assignment with --qc-tag](#20-explain-one-reads-assignment-with---qc-tag)
+  - [21. Read the metrics files](#21-read-the-metrics-files)
+  - [22. The tag-collision check](#22-the-tag-collision-check)
+  - [23. Search windows wider than their tags](#23-search-windows-wider-than-their-tags)
 - [Data sources](#data-sources)
 - [Regenerating this page](#regenerating-this-page)
 
@@ -66,8 +67,8 @@ Each row counts, read by read, how unmux's calls compare with another tool's or 
 | [11](#11-10x-chromium-cell-barcodes-and-umis) | the whole 10x keeplist | 100,000 | 97,291 | 0 | 0 | 0 | 2,709 | 100% | none |
 | [12](#12-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, tutorial files | 10,000 | 3,473 | 6 | 3,637 | 211 | 2,673 | 47.40% | 43 of the tutorial's 192 round-1 barcodes are this library's |
 | [12](#12-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, this library's lists | 10,000 | 7,116 | 0 | 0 | 0 | 2,884 | 100% | none |
-| [15](#15-nanopore-native-barcodes-at-both-ends) | the run each read came from | 4,800 | 4,748 | 0 | 0 | 52 | 0 | 98.91% | reads left unclassified (52) |
-| [16](#16-pacbio-barcode-pairs-compared-with-lima) | lima 26.2.1 | 1,922 | 1,253 | 0 | 11 | 8 | 650 | 98.50% | lima's score filter (11); one end beyond unmux's budget (8) |
+| [16](#16-nanopore-native-barcodes-at-both-ends) | the run each read came from | 4,800 | 4,748 | 0 | 0 | 52 | 0 | 98.91% | reads left unclassified (52) |
+| [17](#17-pacbio-barcode-pairs-compared-with-lima) | lima 26.2.1 | 1,922 | 1,253 | 0 | 11 | 8 | 650 | 98.50% | lima's score filter (11); one end beyond unmux's budget (8) |
 
 Agreement is the share of same calls among the reads that at least one side calls; reads that neither calls are left out of it.
 
@@ -1093,7 +1094,7 @@ What CorrectUmis and fgumi correct do that unmux does not: they correct UMIs alr
 
 ## Single cell
 
-Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool and antibody-tag libraries.
+Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool, antibody-tag and inDrop libraries.
 
 ### 11. 10x Chromium cell barcodes and UMIs
 
@@ -1438,11 +1439,110 @@ samtools view adt.unmapped.bam | grep -o 'fx:Z:[^[:space:]]*' \
 > [!NOTE]
 > The tags fb and fx follow Cell Ranger's names for a feature barcode and its feature. Any two-letter tag works; lowercase ones are free for local use.
 
+### 15. inDrop barcodes at a variable position
+
+Use this for inDrop reads, whose first cell barcode is 8 to 11 bp long, so everything after it in R1 shifts with its length.
+
+**Data:** the first 10,000 read pairs of SRA run [SRR1784313](https://www.ncbi.nlm.nih.gov/sra/SRR1784313), from Klein et al. 2015: mouse ES cells two days after LIF withdrawal ([GSM1599497](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1599497)), sequenced on a MiSeq. R1 holds gel barcode 1 (8 to 11 bp), the 22 bp W1 linker, gel barcode 2 (8 bp), a 6 bp UMI and poly-T; R2 holds the cDNA. The barcodes are the inDrops gel barcode lists ([gel_barcode1_list.txt](https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode1_list.txt), [gel_barcode2_list.txt](https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode2_list.txt)).
+
+```bash
+fg-sra fastq --min-spot-id 1 --max-spot-id 10000 --r1 SRR1784313_1.fastq --r2 SRR1784313_2.fastq SRR1784313
+```
+
+W1 starts after 11 bases in read 1 and after 8 in read 67:
+
+```bash
+gzip -dc SRR1784313_1.fastq.gz | paste - - - - | grep -E '^@SRR1784313\.(1|67)[[:space:]]' | cut -f 1,2
+```
+
+```text
+@SRR1784313.1	TGAAGGAGCTTGAGTGATTGCTTGTGACGCCTTTGTGGCTATCATTTTTTTTTTT
+@SRR1784313.67	TGACCAGTGAGTGATTGCTTGTGACGCCTTGAATCCGCCTCCGATTTTTTTTTTT
+```
+
+Make a tag file from each list:
+
+```bash
+for n in 1 2; do
+  tr -d '\r' < gel_barcode${n}_list.txt | rev | tr ACGT TGCA \
+    | awk -v n=$n 'BEGIN { print "id\tseq" } { printf "bc%d-%03d\t%s\n", n, NR, $1 }' > gel_barcode${n}.tsv
+done
+head -n 3 gel_barcode1.tsv
+```
+
+```tsv
+id	seq
+bc1-001	GTTTGTTT
+bc1-002	ACCGTGTTT
+```
+
+```bash
+unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \
+  --group "bc1=gel_barcode1.tsv" \
+  --group "bc1::loc=0:0:11,anchor=5p,dist=1,next=w1:0-22,minFindsPerGroup=1" \
+  --group "w1={GAGTGATTGCTTGTGACGCCTT}" \
+  --group "w1::dist=2,next=bc2:0-8,minFindsPerGroup=1" \
+  --group "bc2=gel_barcode2.tsv" \
+  --group "bc2::dist=1,minFindsPerGroup=1" \
+  --extract "bc1=@bc1" \
+  --extract "bc2=@bc2" \
+  --extract "umi=@bc2+0:6" \
+  --extract "cdna=1:0:end" \
+  --template cdna \
+  --tag "CB=bc1+bc2" \
+  --tag "RX=umi" \
+  --out SRR1784313.unmapped.bam
+```
+
+```bash
+samtools view SRR1784313.unmapped.bam | grep -E '^SRR1784313\.(1|67)[[:space:]]' | cut -f 1,2,12-
+```
+
+```text
+SRR1784313.1	4	CB:Z:TGAAGGAGCTT-TGTGGCTA	CY:Z:8-6-A9,,9CE F9E8,:C,	RX:Z:TCATTT	QX:Z:CE,EFF	RG:Z:SRR1784313
+SRR1784313.67	4	CB:Z:TGACCAGT-GAATACGC	CY:Z:@--@@98; ,,;C,;7,	RX:Z:CTCCGA	QX:Z:@8@F:6	RG:Z:SRR1784313
+```
+
+Read 1 has an 11 bp barcode 1, and its barcodes and W1 match exactly. Read 67 has an 8 bp barcode 1, and its barcode 2, read as `GAATCCGC` with a Q11 C at the fifth base, was corrected to `GAATACGC`.
+
+The lengths of barcode 1 across the written reads:
+
+```bash
+samtools view SRR1784313.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c
+```
+
+```text
+2083 8
+1512 9
+1604 10
+1813 11
+```
+
+- The barcode-1 list holds tags of 8 to 11 bp, and `anchor=5p` pins each at base 0, so all four lengths share one list.
+- Each `next=` link searches the next group right after a match, in a window that must hold the whole target: `0-22` for W1 and `0-8` for barcode 2.
+- The stream `@bc2+0:6` takes the 6 bp just past barcode 2, wherever it falls.
+- The inDrops lists give each barcode as the reverse complement of what R1 reads, so the loop above reverses and complements them after dropping their carriage returns.
+- The tag-pair warnings are expected with these lists: one read can match both tags of 115 barcode-2 pairs within one substitution, and of 154 barcode-1 pairs, counting a shorter tag against a longer one's first bases. Under `mode=nearest`, the default, such a read is left unassigned.
+
+7,012 of 10,000 reads were written. The workflow parses R1 on its own: each of the 6,322 reads whose R1 holds a listed barcode 1, W1 and a listed barcode 2, all exact, and then 6 more bases, is written with those barcodes in CB and those 6 bases in RX. On every record, each half of CB is a listed barcode within one substitution of R1 at its place, CY, RX and QX come from R1 at the same places, and the record holds R2. RX has 6 bases on all but 10 records, whose R1 ends 4 or 5 bases past barcode 2.
+
+unmux lists the first 10 pairs of each group and counts the rest, then warns that 29.9% of the reads were unassigned. Of these 2,988 reads, 2,549 have no W1 within two substitutions after 8 to 11 bases, so they lack the barcode layout of a bead:
+
+```text
+[WARN  unmux::demux] group `bc1`: tags `GTTTGTTT` and `GATCGTTT` can both match one read within dist=1 (the bases `GATTGTTT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
+…
+[WARN  unmux::demux] group `bc1`: 144 more pairs of tags can both match one read within dist=1; mode=nearest leaves ambiguous reads unassigned unless delta separates them
+[WARN  unmux::demux] group `bc2`: tags `GTTTGTTT` and `GATCGTTT` can both match one read within dist=1 (the bases `GATTGTTT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
+…
+[WARN  unmux::demux] group `bc2`: 105 more pairs of tags can both match one read within dist=1; mode=nearest leaves ambiguous reads unassigned unless delta separates them
+[WARN  unmux::metrics] metrics pool=SRR1784313: 29.9% of reads were unassigned (>= 20%)
+```
+
 ## Long reads
 
 Nanopore and PacBio reads: barcodes at both ends, U bases, and tags carried in FASTQ comments.
 
-### 15. Nanopore native barcodes at both ends
+### 16. Nanopore native barcodes at both ends
 
 Use this to demultiplex Nanopore reads from a native barcoding kit, where each read starts with the barcode and ends with its reverse complement, and to trim the barcodes off.
 
@@ -1519,7 +1619,7 @@ The 150-base windows are more than three times as wide as the 46 bp tags, as lon
 > [!TIP]
 > With `dist=8:8:8`, 4,351 reads go to the barcode of their run, none to another, and 449 are unclassified: a tighter budget costs reads here without saving any from a wrong barcode.
 
-What a trim does to the basecaller's tags, on the ten modkit reads of [recipe 18](#18-lift-sam-tags-from-fastq-comments-back-onto-records), before and after a 20-base trim:
+What a trim does to the basecaller's tags, on the ten modkit reads of [recipe 19](#19-lift-sam-tags-from-fastq-comments-back-onto-records), before and after a 20-base trim:
 
 ```bash
 unmux modbam.unmapped.bam --out kept.bam
@@ -1540,7 +1640,7 @@ RG qs ns ts mx ch st du rn f5 sm sd sv
 > [!WARNING]
 > A `--template` record keeps the tags of its read, but per-base tags such as MM, ML and the move table mv describe the read's bases one by one, so unmux leaves them out of a record that does not copy its read exactly, with one warning for the run. Demultiplex without a template to keep the modification calls; the barcodes then stay in the reads.
 
-### 16. PacBio barcode pairs, compared with lima
+### 17. PacBio barcode pairs, compared with lima
 
 Use this to demultiplex PacBio HiFi reads that still carry their barcodes, one at each end, as lima does, here with a different barcode at each end of a sample's amplicons.
 
@@ -1630,7 +1730,7 @@ How unmux expresses lima's settings:
 
 | Setting | lima | unmux |
 | --- | --- | --- |
-| The same barcode at both ends | `--hifi-preset SYMMETRIC`, which sets `--same` | a sheet row with that barcode in both groups, as in [recipe 15](#15-nanopore-native-barcodes-at-both-ends) |
+| The same barcode at both ends | `--hifi-preset SYMMETRIC`, which sets `--same` | a sheet row with that barcode in both groups, as in [recipe 16](#16-nanopore-native-barcodes-at-both-ends) |
 | A different barcode at each end | `--hifi-preset ASYMMETRIC`, which sets `--different` | a sheet row for the pair in each order, since a read can come from either strand |
 | The reverse-complemented barcode at the far end | searched by default | `bothStrands=true` on the end group |
 | Where to search | `-W` in bases, or `-w` as a multiple of the barcode length | `loc=0:0:N` for the start and `loc=0:-N:end` for the end |
@@ -1645,7 +1745,7 @@ How unmux expresses lima's settings:
 > [!NOTE]
 > Both tools keep the tags PacBio wrote (ec, np, rq, sn, we, ws, zm) on the reads they clip, and lima adds its own. unmux sets RG to the sample's read group.
 
-### 17. Direct RNA reads with U bases to BAM
+### 18. Direct RNA reads with U bases to BAM
 
 Use this to store direct RNA reads, which basecallers can write with U for uracil, in an unmapped BAM.
 
@@ -1674,7 +1774,7 @@ GTTATGTTAGTCTACCTTGGTTGCAAGTTGTGGTGCTTGCTGGTTTTTGGCTTGAAGTCT
 8623ac42-0956-4692-9a93-bdd99bf1a94e	4	st:Z:2023-06-22T07:17:48.308+00:00	RG:Z:direct_rna
 ```
 
-BAM has no code for U, so all 1,473 U bases are stored as T, as `samtools import` stores them. The tags in the comment become SAM tags (more in [recipe 18](#18-lift-sam-tags-from-fastq-comments-back-onto-records)), and RG:Z is replaced by the pool, as for any input.
+BAM has no code for U, so all 1,473 U bases are stored as T, as `samtools import` stores them. The tags in the comment become SAM tags (more in [recipe 19](#19-lift-sam-tags-from-fastq-comments-back-onto-records)), and RG:Z is replaced by the pool, as for any input.
 
 SAM and FASTQ output keep the U as read:
 
@@ -1693,7 +1793,7 @@ GUUAUGUUAGUCUACCUUGGUUGCAAGUUGUGGUGCUUGC
 > [!TIP]
 > When matching, U in a read or a tag counts as T, so DNA barcodes find RNA reads written with U, on either strand. The workflow checks this with a 24-mer of this read's reverse complement written with T.
 
-### 18. Lift SAM tags from FASTQ comments back onto records
+### 19. Lift SAM tags from FASTQ comments back onto records
 
 Use this when reads went through FASTQ with their SAM tags in the name comment, as `samtools fastq -T` and basecallers write them, and the tags, MM and ML among them, should be SAM tags again.
 
@@ -1764,7 +1864,7 @@ On all 10 reads the bases, qualities and tags, MM and ML included, equal the ori
 
 Ways to see what a run did and why.
 
-### 19. Explain one read's assignment with --qc-tag
+### 20. Explain one read's assignment with --qc-tag
 
 Use this to see why a read went where it did. The `--qc-tag` option writes a JSON summary of the match into a tag, ZS unless another is given, in the FASTQ comment or on the SAM record.
 
@@ -1803,7 +1903,7 @@ gzip -dc removed/PhiX.0.fastq.gz | grep '^@M03958:36:000000000-B85D5:1:1101:1968
 
 Each matched group lists the tag it matched, where (`loc` is file, start and end), the observed bases, and the substitutions and indels it took; a `str` field marks a match on the reverse strand. The fig2c read matched neither index, so no sample claims it and its reason is `no_sample`. A removed read gives the `--remove` rule that took it. The PhiX read lists no groups: neither index matched, and the read holds 11 of the PhiX k-mers exactly, so under `mode=nearest`, the default, the `phix` group settles on none of them, and the whole-group rule `--remove phix` removes a read on any match within `dist`. The last read holds only one PhiX k-mer within one substitution, the one its record gives: such a record is how to find out why a read was removed by mistake. The workflow checks each record's outcome against the file it is in.
 
-### 20. Read the metrics files
+### 21. Read the metrics files
 
 Use the three metrics files to check a run: how many reads each sample got, how many matched no sample and why, and the totals.
 
@@ -1842,9 +1942,9 @@ pool	reason	group	stream	reads	frac_of_pool
 lane1	no_sample			5000	0.185185
 ```
 
-The per-sample reads add up to `reads_assigned` (19,997), the reasons to `reads_unassigned` (5,000), and with the 2,003 removed they make up all 27,000 pairs of the pool; each sample's count, the removed count and the unassigned count also equal the pairs in its files. A reason of `no_sample` means no sample claimed what the groups matched; a group with `minFindsPerGroup` adds rows that give the group and the bound it missed, and, under `mode=nearest`, the default, a `nearest_tie` row for the reads whose best match in the group tied, which [recipe 22](#22-search-windows-wider-than-their-tags) counts by round.
+The per-sample reads add up to `reads_assigned` (19,997), the reasons to `reads_unassigned` (5,000), and with the 2,003 removed they make up all 27,000 pairs of the pool; each sample's count, the removed count and the unassigned count also equal the pairs in its files. A reason of `no_sample` means no sample claimed what the groups matched; a group with `minFindsPerGroup` adds rows that give the group and the bound it missed, and, under `mode=nearest`, the default, a `nearest_tie` row for the reads whose best match in the group tied, which [recipe 23](#23-search-windows-wider-than-their-tags) counts by round.
 
-### 21. The tag-collision check
+### 22. The tag-collision check
 
 Before it reads a record, unmux checks the tags of each group for pairs that one read can match together within `dist`, and refuses a window that none of the group's tags fits in. What it does with such a pair depends on the mode. Under `mode=nearest`, the default, a read that two tags match equally well is left unassigned, so the pairs are only warned about; under `mode=all` such a read would go to one of the tags by tie-break, so that mode refuses a pair that one read can match without an indel.
 
@@ -1917,7 +2017,7 @@ unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
 [WARN  unmux::demux] group `round1`: 823 pairs of tags can match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)
 ```
 
-Rounds 2 and 3 warn the same way, and [recipe 22](#22-search-windows-wider-than-their-tags) compares the two modes in windows wider than the tags.
+Rounds 2 and 3 warn the same way, and [recipe 23](#23-search-windows-wider-than-their-tags) compares the two modes in windows wider than the tags.
 
 A window that no tag fits in is refused too, as its group could never match. The README command of [recipe 12](#12-split-seq-barcodes-in-three-rounds) with the round-1 window one base short of the barcode, `loc=1:78:85`:
 
@@ -1964,7 +2064,7 @@ For each refusal the workflow checks the exit status, the message, and that no f
 > [!TIP]
 > For a set designed to be far apart, such as Illumina indexes, a warning about pairs of its tags usually means `dist` is too large for the set.
 
-### 22. Search windows wider than their tags
+### 23. Search windows wider than their tags
 
 Widening a window lets a barcode that an insertion or deletion shifted still be found. But in a window wider than its tags, a read with an error in its barcode can also match another tag, shifted, as closely as its own. unmux estimates how often that happens and warns.
 
@@ -2007,7 +2107,7 @@ unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
 [WARN  unmux::demux] group `round3`: the loc window is 2 bp wider than the tags, so for an estimated 15.7% of reads with an error in the barcode another tag matches at a shifted position as closely as the true tag, and the leftmost match wins; remove mode=all
 ```
 
-The run also prints 36 warnings about tag pairs that one read can match only through an indel, as [recipe 21](#21-the-tag-collision-check) explains. As the warnings advise, the next command sets `mode=nearest`, the default, in each round:
+The run also prints 36 warnings about tag pairs that one read can match only through an indel, as [recipe 22](#22-the-tag-collision-check) explains. As the warnings advise, the next command sets `mode=nearest`, the default, in each round:
 
 <details>
 <summary>The command</summary>
@@ -2097,6 +2197,9 @@ Every download is pinned: GitHub files by commit, SRA runs by accession and spot
 | nf-core/test-datasets (modules) 10x antibody reads, read 1 | <https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/fastqs/ab/subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz> |
 | nf-core/test-datasets (modules) 10x antibody reads, read 2 | <https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/fastqs/ab/subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz> |
 | nf-core/test-datasets (modules) antibody feature reference | <https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv> |
+| SRA run SRR1784313, spots 1 to 10,000 | <https://www.ncbi.nlm.nih.gov/sra/SRR1784313> |
+| inDrops gel barcode 1 list, 8 to 11 bp | <https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode1_list.txt> |
+| inDrops gel barcode 2 list, 8 bp | <https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode2_list.txt> |
 | SRA run SRR27862880, spots 1 to 2,000 | <https://www.ncbi.nlm.nih.gov/sra/SRR27862880> |
 | NCBI RefSeq NC_001422.1, the PhiX174 genome | <https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_001422.1&rettype=fasta&retmode=text> |
 | UDiTaS demultiplexing rules, demultiplex() | <https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/uditas/uditas_helpers.py> |

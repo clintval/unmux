@@ -645,6 +645,34 @@
   url: "https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv"
   commit: e8d2f4f2af42cc757ed2448c2398e282e9990235
   sha256: 167c46e917b3879b7b5416eba04a33388d624a1dce481e211a8bdfff0022aaf7
+- key: sra-SRR1784313
+  name: "SRR1784313_1.fastq"
+  label: "SRA run SRR1784313, spots 1 to 10,000"
+  url: "https://www.ncbi.nlm.nih.gov/sra/SRR1784313"
+  accession: SRR1784313
+  spots: [1, 10000]
+  fetch: "fg-sra fastq --min-spot-id 1 --max-spot-id 10000 --r1 SRR1784313_1.fastq --r2 SRR1784313_2.fastq SRR1784313"
+  sha256: e939b7007cd8fc9565ba136913d41af41d47503bd4ac2a6df4bbd512028b44ef
+- key: sra-SRR1784313
+  name: "SRR1784313_2.fastq"
+  label: "SRA run SRR1784313, spots 1 to 10,000"
+  url: "https://www.ncbi.nlm.nih.gov/sra/SRR1784313"
+  accession: SRR1784313
+  spots: [1, 10000]
+  fetch: "fg-sra fastq --min-spot-id 1 --max-spot-id 10000 --r1 SRR1784313_1.fastq --r2 SRR1784313_2.fastq SRR1784313"
+  sha256: dbb4573318ca642f7d610b94615072118804cc09e12fd0bf11a9cce1ba55c6d3
+- key: indrops
+  name: "gel_barcode1_list.txt"
+  label: "inDrops gel barcode 1 list, 8 to 11 bp"
+  url: "https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode1_list.txt"
+  commit: eeaead84c004a1b279c6e15b8be9b686999c941c
+  sha256: 0200b2488c9f819bd669d926de74d8e81fee518e6e9070cd1d5f86ef400ad918
+- key: indrops
+  name: "gel_barcode2_list.txt"
+  label: "inDrops gel barcode 2 list, 8 bp"
+  url: "https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode2_list.txt"
+  commit: eeaead84c004a1b279c6e15b8be9b686999c941c
+  sha256: 2d91ecdb4cd3fbd975a79c55d925182b25ed95ef8b0649c62bf6d618ae31ae47
 - key: sra-SRR27862880
   name: "SRR27862880_1.fastq"
   label: "SRA run SRR27862880, spots 1 to 2,000"
