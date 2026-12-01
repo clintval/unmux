@@ -11,7 +11,7 @@
 
 Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
 
-## Introduction
+# Introduction
 
 The tool `unmux` finds barcodes, UMIs and adapters in reads, allowing for sequencing errors.
 
@@ -616,13 +616,13 @@ MIT License 2026 · Clint Valentine
 
 </details>
 
-## How It Works
+# How It Works
 
 <img src=".github/img/overview.svg" width="100%" alt="One SPLiT-seq command listed line by line beside what each step does to one read pair: find its barcodes, extract them, build its record, route it to a sample and write it.">
 
 Flags repeat, and one flag can set several attributes: `--group "bc::loc=0:0:8,dist=1"`.
 
-## Basic Usage
+# Basic Usage
 
 Sort three reads by the 8 bp barcode at their start, allowing one substitution:
 
@@ -665,7 +665,7 @@ unassigned.sam:r3	GGGGGGGGTTTTACGTACGT	RG:Z:reads
 - Each record keeps the read's insert, with its barcode in `BC` and qualities as read in `QT`.
 - Read r2 had a miscalled base and was corrected to s2; r3 matched neither barcode.
 
-## Quick Start
+# Quick Start
 
 Process a SPLiT-seq run, with cDNA on R1 and a UMI and three cell barcodes on R2:
 
@@ -708,9 +708,9 @@ squint --tags -n 1 sampleA.unmapped.bam
 
 <img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group and the UMI in RX.">
 
-## Examples
+# Examples
 
-### 10x Genomics Chromium Single Cell 3′
+## 10x Genomics Chromium Single Cell 3′
 
 Correct 10x cell barcodes to the 737,280-barcode v2 keeplist and tag each read's UMI.
 
@@ -742,7 +742,7 @@ samtools view -h sampleA.unmapped.bam \
 
 This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keeps it as read.
 
-### CITE-seq
+## CITE-seq
 
 Find each antibody barcode in R2, correct it, and tag the record with the antibody's name.
 
@@ -774,7 +774,7 @@ squint --tags -n 1 sampleA.unmapped.bam
 - The stream `@ab::id` writes the matched antibody's `id` to `fx` as text.
 - The tag `fb` holds the corrected antibody barcode.
 
-### Duplex Sequencing UMIs
+## Duplex Sequencing UMIs
 
 Move the UMI at the start of each read into one `RX` tag, R1's first, and trim it off.
 
@@ -824,7 +824,7 @@ samtools view -h sampleA.unmapped.bam \
 
 The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
 
-### Explaining Assignments
+## Explaining Assignments
 
 Add `--qc-tag` to record in a `ZS` tag how each read was routed.
 
@@ -879,7 +879,7 @@ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
 - This read was assigned with one substitution in its i5 index and none in its i7.
 - An unassigned read gives its `reason`, and a removed read the rule that took it.
 
-### FASTQ to Unmapped BAM
+## FASTQ to Unmapped BAM
 
 Store read pairs as one unmapped BAM, with a read group on every record.
 
@@ -905,7 +905,7 @@ squint --tags -n 1 sampleA.unmapped.bam
 
 The read group takes its name from the input names; set it with `--pool`.
 
-### Illumina Dual-Index Demultiplexing
+## Illumina Dual-Index Demultiplexing
 
 Split an Illumina run into per-sample BAMs by its two index reads and a sample sheet.
 
@@ -939,7 +939,7 @@ samtools view -h bam/N712_N504.unmapped.bam \
 - A `sub_sample` column adds a level, written with `--out "%sample.%sub_sample.bam"`.
 - Add `--metrics-summary` and `--metrics-unassigned` for pool totals and unassigned reasons.
 
-### inDrop Variable-Length Barcodes
+## inDrop Variable-Length Barcodes
 
 Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first barcode.
 
@@ -976,7 +976,7 @@ samtools view -h sampleA.unmapped.bam \
 - The UMI is the 6 bp just past `bc2`, taken by `@bc2+0:6` wherever that falls.
 - The tag files hold the inDrops gel barcode lists, reverse-complemented to read as R1 does.
 
-### Oxford Nanopore Native Barcoding
+## Oxford Nanopore Native Barcoding
 
 Demultiplex ONT reads by the native barcode at each end, and trim both barcodes off.
 
@@ -1006,7 +1006,7 @@ samtools import -0 demux/NB14.fastq.gz \
 - The front and rear groups search the first and last 150 bases, allowing 12 edits.
 - The sheet asks for one barcode at both ends; `@front..@rear` keeps the bases between.
 
-### RAD-seq Inline Barcodes
+## RAD-seq Inline Barcodes
 
 Demultiplex RAD-seq reads by the 5 bp barcode at their start, as fqtk does with `5B+T`.
 
@@ -1034,7 +1034,7 @@ squint --tags -n 1 bam/CR01.unmapped.bam
 - The site group requires the PstI remnant `TGCAG` after the barcode; the insert keeps it.
 - This read's barcode AAGAA is one substitution from CR01's AAAAA; `BC` keeps it as read.
 
-### Read Group Splits
+## Read Group Splits
 
 Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
 
@@ -1061,6 +1061,6 @@ unmux sampleA.sam \
 - Records with no read group, or one the header lacks, go to `unknown.bam`.
 - With `--group "rg=@RG::SM"` the files are per sample instead.
 
-## Development and Testing
+# Development and Testing
 
 See the [contributing guide](./CONTRIBUTING.md) for more information.
