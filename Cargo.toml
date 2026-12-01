@@ -6,7 +6,7 @@ edition = "2021"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/clintval/unmux"
-description = "Flexible read parsing and demultiplexing to FASTX/SAM/BAM/CRAM, splitcode-style."
+description = "Flexible read parsing and demultiplexing to FASTX/SAM/BAM/CRAM."
 categories = ["command-line-utilities", "science"]
 keywords = ["bioinformatics", "demultiplex", "barcode", "fastq", "splitcode"]
 

@@ -126,7 +126,7 @@ struct Cli {
 struct DemuxCmd {
     /// Input files, positional (FASTX/SAM/BAM/CRAM; auto-detected).
     ///
-    /// 0-based by order, the first file is index 0 (splitcode-style). With no
+    /// 0-based by order, the first file is index 0. With no
     /// inputs at all, file 0 defaults to stdin, so bare unmux reads stdin.
     /// Mutually exclusive with `--in`. Inputs must agree on yes/no qualities
     /// FASTA cannot blend with a quality-containing FASTQ/SAM/BAM/CRAM.

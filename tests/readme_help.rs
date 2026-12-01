@@ -5,7 +5,7 @@ use std::path::Path;
 
 use assert_cmd::Command;
 
-const START: &str = "<!-- help:start -->\n\n```text\n";
+const START: &str = "<!-- help:start -->\n\n```console\n❯ unmux --help\n";
 const END: &str = "```\n\n<!-- help:end -->";
 
 /// The output of `unmux --help` without color, as a reader who pipes it sees it.
