@@ -700,29 +700,15 @@ unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --out "splitseq.unmapped.bam"
 ```
 
-```console
-❯ samtools view splitseq.unmapped.bam | head -n 1 | verticalize -n
->>> 1
-$1	SRR13948565.1000001
-$2	4
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	GGAGGTGGAGCACGAGCGTACGCGTTAGGACCCGAAAGATGGTGAACTATGCCTGGGCAGGGCGAAGCCAGAGG
-$11	AAAAAAEEEEEEEA/EEEEEEEEAEEEEEAEEEEEEEEEEEEEEEAEEEEE/EEEEAEEEEEA6E<EEAA//66
-$12	CB:Z:CGTGGTTG-ATCATTCC-CTGGCATA
-$13	CY:Z:EEEEEEEA EEAEEEA< EEEEEEEE
-$14	RX:Z:TAATATCTTA
-$15	QX:Z:66AAAEEEEE
-$16	RG:Z:splitseq
-<<< 1
+A read that misses a round fails `minFindsPerGroup=1` and is dropped.
+
+Draw the first record with [squint](https://github.com/clintval/squint):
+
+```bash
+squint --tags -n 1 splitseq.unmapped.bam
 ```
 
-A read that misses a round fails `minFindsPerGroup=1` and is dropped.
+<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group and the UMI in RX.">
 
 ## Examples
 
@@ -751,29 +737,13 @@ unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
   --out S10.unmapped.bam
 ```
 
-```console
-❯ samtools view S10.unmapped.bam | awk '$1 == "A00111:245:HGKNTDMXX:1:1101:19461:23296"' | verticalize -n
->>> 1
-$1	A00111:245:HGKNTDMXX:1:1101:19461:23296
-$2	4
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	GTGCGCATTGCATTGGAGTGACTGAACAACAAGGCTGTCACCAAATCCCACACATTTTATTAAGAAATGTTTCCTAAGGGAGCATTTTTG
-$11	FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
-$12	CB:Z:ACTGCTCCATCACCCT
-$13	CY:Z:FFFFFFF,FFFFFFFF
-$14	CR:Z:ACTGCTCTATCACCCT
-$15	UR:Z:CTCACTTGTA
-$16	UY:Z:FFFFFFFFFF
-$17	UB:Z:CTCACTTGTA
-$18	RG:Z:S10_L001
-<<< 1
+```bash
+samtools view -h S10.unmapped.bam \
+  | grep -e '^@' -e 'A00111:245:HGKNTDMXX:1:1101:19461:23296' \
+  | squint --tags
 ```
+
+<img src=".github/img/squint-10x.svg" width="100%" alt="squint's card for a 10x read: its 90 cDNA bases with a quality strip, then the corrected barcode in CB and the barcode as read in CR, each quality strip marking the miscalled base, and the UMI in UR and UB.">
 
 This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keeps it as read.
 
@@ -807,29 +777,11 @@ unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \
   --out adt.unmapped.bam
 ```
 
-```console
-❯ samtools view adt.unmapped.bam | head -n 1 | verticalize -n
->>> 1
-$1	A00519:1254:HLVWHDSX3:4:1101:3296:1000
-$2	4
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	TTCATACTTGTCGCAACTTGATGATGGCAGAGTGAAGGTATAAGTTAGCATAGCGAACAAGCGCACCTTATTAAGATCTGAAGAGAGTCG
-$11	F:::FFFF,,,FFFFF:FFFFF:FF,,FFFFFFF,,F,FFF,FF,,,FFFF:,,FFFFFF,F::F,FFFFF,,FFFF:FFFFFFFFFF,F
-$12	CR:Z:NAATAAGGTGCGCTTG
-$13	CY:Z:#:FFFFFF:FFFFFFF
-$14	UR:Z:TTCGCTATGCTA
-$15	UY:Z:,FFFFFFFFF,,
-$16	fb:Z:GCGCAACTTGATGAT
-$17	fx:Z:CD8
-$18	RG:Z:antiCMV_AB
-<<< 1
+```bash
+squint --tags -n 1 adt.unmapped.bam
 ```
+
+<img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for a CITE-seq read: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR and the antibody CD8 in fx.">
 
 - The stream `@ab::id` writes the matched antibody's `id` to `fx` as text.
 - The tag `fb` holds the corrected antibody barcode.
@@ -854,25 +806,11 @@ unmux SRR6109255_1.fastq.gz SRR6109255_2.fastq.gz \
   --out SRR6109255.unmapped.bam
 ```
 
-```console
-❯ samtools view SRR6109255.unmapped.bam | head -n 1 | verticalize -n
->>> 1
-$1	SRR6109255.184
-$2	77
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	AATACTGAGGAAAAGGGAGCATTAAGATCGGAAGAGCACACGTCTGAACTCCAGTCACTACAAGATCTCGTATGCCGTCTTCTGCTTGAAAAAAAAAAACAAAAAAACACTAACAAACACAACCACACAACAAACAATCGCTCACCAACCTCAACCACCCCTCAATCCCCTCCCTTTCATATCTATAGTCACATTCACTCTATAACACCATACTTCCTCTCTCCCCCTCCAACACATTTCACCTCTTTTAAATTTTCTCCTCCACTTAAACCACACTCTACACACAACC
-$11	GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFGGGGGGGGGGCEFFGGGGGGGGGGGFGGGGGGGGGGGGGGGGG@+::4,:>8:F,,,,:,,,,,,,+83F@=3+:+3,,@F,,,++,,8,3,,++,5@F,,**63**6,,7>,:::**:,5,,5,,2,5,?,2,,6,,,,,,,,5,1;,,,,,**3+A++22+2+**/2*/)2*2****))/*0*****0*****)))0*.*))))0.((-*)-.=((-(,48).44(),(-(,
-$12	RX:Z:CGCCATACAA-TAATGCTCCC
-$13	QX:Z:CCCCCGGGGG CCCCCGGGGG
-$14	RG:Z:SRR6109255
-<<< 1
+```bash
+squint --tags -n 1 SRR6109255.unmapped.bam
 ```
+
+<img src=".github/img/squint-duplex.svg" width="100%" alt="squint's card for read pair SRR6109255.184: both reads with their quality strips, each with the joined UMIs CGCCATACAA-TAATGCTCCC in RX and their qualities in QX.">
 
 Keep R1's UMI first: fgbio tells a molecule's two strands apart by the order of its UMIs.
 
@@ -893,26 +831,13 @@ unmux synthetic_nonrandom_umi_1.fastq.gz synthetic_nonrandom_umi_2.fastq.gz \
   --out umis.unmapped.bam
 ```
 
-```console
-❯ samtools view umis.unmapped.bam | awk '$1 == "SRR6109255.1031"' | head -n 1 | verticalize -n
->>> 1
-$1	SRR6109255.1031
-$2	77
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	AGGATGGCAGCTCCAGCTCTGAGGCAAGAGCTGAGAATGTGCTGGCTTGACACATGGATGCTCAAGCCATCCATAAAATATAAAAAGTCAAATTTTAAAAAAGGTTTACTGCAAACTAAAAATAAGCACAAATTTTGATAAAATATTTCACGAAGCTACATATCACAAGTTTACAAGTTATTAGAGGATTCCTTTAACAGCTGGTTGAGATCGGAAGAGCACACGTCTGAACTCCAGTCACTACAAGATCTCGTATGCCGTCTTCTGCTTGAAAAAAAAAAAAAAAAAA
-$11	GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFFFGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGFGGGFGGGGGGGFFFFGFGFFGFFFFFCFFBFEFFFFFFFFFFFFFFFFFFEEDFFBFF(-((((-(
-$12	RX:Z:ACGACTTG-CGCATGAT
-$13	OX:Z:ACGACTAG-CGCCTGAT
-$14	BZ:Z:IIIIIIII IIIIIIII
-$15	RG:Z:synthetic_nonrandom_umi
-<<< 1
+```bash
+samtools view -h umis.unmapped.bam \
+  | grep -e '^@' -e '^SRR6109255\.1031[[:space:]]' \
+  | squint --tags
 ```
+
+<img src=".github/img/squint-duplex-fixed.svg" width="100%" alt="squint's card for read pair SRR6109255.1031: both reads, each with the corrected UMIs in RX and the UMIs as read in OX, with their qualities in BZ.">
 
 The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
 
@@ -997,22 +922,13 @@ unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
 ❯ samtools view -H --no-PG SRR390728.unmapped.bam | grep -v '^@PG'
 @HD	VN:1.6	SO:unsorted	GO:query
 @RG	ID:SRR390728	SM:SRR390728	LB:SRR390728	PL:ILLUMINA
-❯ samtools view SRR390728.unmapped.bam | head -n 1 | verticalize -n
->>> 1
-$1	SRR390728.1
-$2	77
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	CATTCTTCACGTAGTTCTCGAGCCTTGGTTTTCAGC
-$11	;;;;;;;;;;;;;;;;;;;;;;;;;;;9;;665142
-$12	RG:Z:SRR390728
-<<< 1
 ```
+
+```bash
+squint --tags -n 1 SRR390728.unmapped.bam
+```
+
+<img src=".github/img/squint-fastq-to-ubam.svg" width="100%" alt="squint's card for read pair SRR390728.1: R1 and R2, each 36 bases over a cycle axis with a quality strip and the read group.">
 
 The read group takes its name from the input names; set it with `--pool`.
 
@@ -1076,26 +992,13 @@ unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \
   --out SRR1784313.unmapped.bam
 ```
 
-```console
-❯ samtools view SRR1784313.unmapped.bam | grep -E '^SRR1784313\.(1|67)[[:space:]]' | cut -f 1,12- | verticalize -n
->>> 1
-$1	SRR1784313.1
-$2	CB:Z:TGAAGGAGCTT-TGTGGCTA
-$3	CY:Z:8-6-A9,,9CE F9E8,:C,
-$4	RX:Z:TCATTT
-$5	QX:Z:CE,EFF
-$6	RG:Z:SRR1784313
-<<< 1
-
->>> 2
-$1	SRR1784313.67
-$2	CB:Z:TGACCAGT-GAATACGC
-$3	CY:Z:@--@@98; ,,;C,;7,
-$4	RX:Z:CTCCGA
-$5	QX:Z:@8@F:6
-$6	RG:Z:SRR1784313
-<<< 2
+```bash
+samtools view -h SRR1784313.unmapped.bam \
+  | grep -E -e '^@' -e '^SRR1784313\.(1|67)[[:space:]]' \
+  | squint --tags
 ```
+
+<img src=".github/img/squint-indrop.svg" width="100%" alt="squint's cards for inDrop reads 1 and 67: each read's cDNA with a quality strip, then CB joining both barcodes with their qualities, the read group and the 6 bp UMI in RX.">
 
 - The `bc1` list holds tags of 8 to 11 bp, and `anchor=5p` starts each at base 0.
 - Each `next=` link searches the next group just past a match, in a window as wide as its tag.
@@ -1153,25 +1056,11 @@ unmux pool.fastq.gz \
   --out "bam/%sample.unmapped.bam"
 ```
 
-```console
-❯ samtools view bam/CR01.unmapped.bam | awk '$1 == "DRR021959.1"' | verticalize -n
->>> 1
-$1	DRR021959.1
-$2	4
-$3	*
-$4	0
-$5	0
-$6	*
-$7	*
-$8	0
-$9	0
-$10	TGCAGGATATGGGATACAGACTCAGCCTTGTCGCAACCCGCACGGCACATCCGCTGCTCTGCTGGATTGCTGGGGAGTCCCCTGCATGGGAGGTTA
-$11	FFFHHHHHIJJJJHIIGHIJJJJJIJJIJJHHGIIIIJJGGGIIJJHHFFFFDCDDDDDDDDCDDBDDCCCDDD><BDDCCDDDDCCDDD3<@BDD
-$12	BC:Z:AAGAA
-$13	QT:Z:CCCFD
-$14	RG:Z:CR01
-<<< 1
+```bash
+squint --tags -n 1 bam/CR01.unmapped.bam
 ```
+
+<img src=".github/img/squint-radseq.svg" width="100%" alt="squint's card for read DRR021959.1: its 96 bases, starting with the PstI remnant TGCAG, then the barcode as read in BC with its qualities and the read group CR01.">
 
 - The site group requires the PstI remnant `TGCAG` after the barcode; the insert keeps it.
 - This read's barcode AAGAA is one substitution from CR01's AAAAA; `BC` keeps it as read.
