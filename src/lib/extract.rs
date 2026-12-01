@@ -738,6 +738,30 @@ mod tests {
     }
 
     #[test]
+    fn test_fixed_len_is_set_only_by_a_span_that_fixes_its_length() {
+        for (value, len) in [
+            ("0:8:14", Some(6)),
+            ("1:0:8", Some(8)),
+            ("0:8:4", Some(0)),
+            ("@grp+19:9", Some(9)),
+            ("@grp-0:9", Some(9)),
+            ("0:8:end", None),
+            ("0:5:-2", None),
+            ("0:-10:end", None),
+            ("0:-10:-2", None),
+            ("0:-10:20", None),
+            ("@grp+0:end", None),
+            ("@grp-2:end", None),
+            ("@grp", None),
+            ("@a..@b", None),
+            ("@grp::cell", None),
+            ("%sample::note", None),
+        ] {
+            assert_eq!(fixed_len(&sp(value)), len, "{value}");
+        }
+    }
+
+    #[test]
     fn test_column_span_has_no_source_range() {
         let (hits, index) = anchors(&[(
             "grp",

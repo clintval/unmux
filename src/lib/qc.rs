@@ -367,6 +367,19 @@ mod tests {
             ),
             r#"{"v":1,"outcome":"unassigned","reason":"missing_stream","stream":"bc","groups":[]}"#
         );
+        assert_eq!(
+            unassigned_slug(
+                &groups,
+                &no_hits,
+                &[],
+                &Unassigned::ShortStream {
+                    stream: "umi".to_string(),
+                    length: 6,
+                    found: 3,
+                }
+            ),
+            r#"{"v":1,"outcome":"unassigned","reason":"short_stream","stream":"umi","length":6,"found":3,"groups":[]}"#
+        );
     }
 
     #[test]

@@ -567,17 +567,24 @@ mod tests {
                 bound,
             },
         };
+        let short = |found| Unassigned::ShortStream {
+            stream: "umi".to_string(),
+            length: 6,
+            found,
+        };
         let mut metrics = Metrics::new("p", &[]);
         for _ in 0..10 {
             metrics.record_processed();
         }
         // Out of row order, and with observed counts that must not split rows.
         metrics.record_unassigned(&Unassigned::NoSample);
+        metrics.record_unassigned(&short(3));
         metrics.record_unassigned(&Unassigned::MissingStream("umi".to_string()));
         metrics.record_unassigned(&constraint(1, FindKind::MinPerGroup, 0, 1));
         metrics.record_unassigned(&constraint(0, FindKind::MaxPerGroup, 2, 1));
         metrics.record_unassigned(&constraint(0, FindKind::MaxPerGroup, 3, 1));
         metrics.record_unassigned(&constraint(0, FindKind::MinPerGroup, 0, 1));
+        metrics.record_unassigned(&short(5));
 
         let path = dir.path().join("unassigned.tsv");
         metrics.write_unassigned_tsv(&path, &groups).unwrap();
@@ -589,6 +596,7 @@ mod tests {
                 "p\tmax_finds_per_group\tbc1\t\t2\t0.200000",
                 "p\tmin_finds_per_group\tbc2\t\t1\t0.100000",
                 "p\tmissing_stream\t\tumi\t1\t0.100000",
+                "p\tshort_stream\t\tumi\t2\t0.200000",
                 "p\tno_sample\t\t\t1\t0.100000",
             ]
         );

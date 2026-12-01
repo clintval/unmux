@@ -448,25 +448,25 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
 
 #[rstest]
 #[case::paired_fastq(
-    "6e2d7a8606af3af998aea22a8be04d97",
+    "ac1e0a4c4fdc1e18c050def366facb8a",
     "{in}/r1.fq {in}/r2.fq {BC} {CUT} \
     --template a b --tag RX=umi --tag BC=s --sample-from-group bc --out %sample.R%ordinal.fq.gz \
     {BINS} {METRICS}"
 )]
 #[case::gzip_to_fastq(
-    "d78d615bf817217085361d8ebcf42a67",
+    "91b9447ef386ed129a3ee5ee45208279",
     "{in}/r1.fq.gz {in}/r2.bgzf.fq.gz {BC} \
     {CUT} --template a b --tag RX=umi --sample-from-group bc --out %sample.R%ordinal.fq \
     --unassigned un.fq {METRICS}"
 )]
 #[case::gzip_members_to_bam(
-    "7f241fff53dfa9312c561ad1d92ee077",
+    "ff16d85b861b8b924962f65210912517",
     "{in}/r1.members.fq.gz {in}/r2.fq \
     {BC} {CUT} --template a b --tag BC=s --tag RX=umi --sample-from-group bc --out %sample.bam \
     {BINS} {METRICS}"
 )]
 #[case::mixed_gzip_to_one_bam(
-    "096cf58830be5644eca3b52913a11f01",
+    "3f9f9cc92f1753fb168887d6792d6bbb",
     "{in}/r1.mixed.fq.gz \
     {in}/r2.bgzf.fq.gz {BC} {CUT} --template ~b a+s --tag BC=~s --tag OX=umi+s \
     --sample-from-group bc --out all.bam --unassigned un.bam"
@@ -490,7 +490,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     {METRICS}"
 )]
 #[case::index_reads_matched_joined(
-    "adb5e05cf4cbe48e7cfabde19ad6ee39",
+    "9d2c2036b83d99c9a262feb37fdebbab",
     "{in}/r1.fq {in}/r2.fq \
     {in}/i1.fq {in}/i2.fq --group bc={in}/bc.tsv --group bc::match=x+y --group bc::dist=1 \
     --group bc::mode=nearest --extract x=2:0:4 --extract y=2:4:8 --extract a=0:0:end \
@@ -522,7 +522,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-from-group b1 --out %sample.fq.gz --unassigned un.%source.fq --qc-tag {METRICS}"
 )]
 #[case::anywhere_on_both_strands(
-    "38e250fe91c23bacfa95b118126a3be7",
+    "9ee0d435fb8a3dd946049b14f6445022",
     "{in}/any.fq \
     --group bc={in}/bc.tsv --group bc::dist=1 --group bc::bothStrands=true \
     --group bc::mode=nearest --extract s=@bc --extract r=0:0:end --extract l=@bc-0:9 --template r \

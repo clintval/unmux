@@ -5398,23 +5398,37 @@ mod tests {
         .map(String::from)
         .to_vec();
         args.out = Some(out.display().to_string());
+        let short = dir.path().join("short.sam");
+        args.unassigned = Some(short.display().to_string());
         run_demux(args).unwrap();
 
-        let text = std::fs::read_to_string(&out).unwrap();
-        let records: Vec<Vec<&str>> = text
-            .lines()
-            .filter(|line| !line.starts_with('@'))
-            .map(|line| line.split('\t').skip(11).collect())
-            .collect();
-        assert_eq!(records.len(), 600);
-        for pair in records.chunks(2) {
-            assert_eq!(pair[0], pair[1]);
+        let records = |path: &Path| -> Vec<Vec<String>> {
+            std::fs::read_to_string(path)
+                .unwrap()
+                .lines()
+                .filter(|line| !line.starts_with('@'))
+                .map(|line| line.split('\t').map(str::to_string).collect())
+                .collect()
+        };
+        let (written, short) = (records(&out), records(&short));
+        assert_eq!(written.len() + short.len(), 600);
+        // A read with under 6 bases upstream of the adapter is short for `up` on either strand.
+        for pair in written.chunks(2).chain(short.chunks(2)) {
+            assert_eq!(pair[0][0][1..], pair[1][0][1..]);
         }
-        let barcoded = records
+        for pair in written.chunks(2) {
+            assert_eq!(pair[0][11..], pair[1][11..]);
+        }
+        let barcoded = written
             .iter()
-            .filter(|tags| tags.iter().any(|tag| tag.starts_with("CB:Z:")))
+            .filter(|fields| fields[11..].iter().any(|tag| tag.starts_with("CB:Z:")))
             .count();
-        assert!(barcoded > 500, "{barcoded} of 600 records carry a CB");
+        assert!(!short.is_empty(), "no read is short for `up`");
+        assert!(
+            barcoded * 6 > written.len() * 5,
+            "{barcoded} of {} records carry a CB",
+            written.len()
+        );
     }
 
     #[test]
