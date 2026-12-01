@@ -720,6 +720,24 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
+The first rows of `round1.tags.txt`:
+
+```tsv
+id	seq
+bc0	ACTCGTAA
+bc1	AAACGATA
+bc2	TTACCTCG
+```
+
+The first rows of `round2_3.tags.txt`:
+
+```tsv
+id	seq
+bc1	AACGTGAT
+bc2	AAACATCG
+bc3	ATGCCTAA
+```
+
 A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 
 ```bash
@@ -750,6 +768,15 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --tag "UR=umi" --tag "UR::qual=UY" \
   --tag "UB=umi" \
   --out sampleA.unmapped.bam
+```
+
+The first rows of `cells.tsv`:
+
+```tsv
+id	seq
+AAACCTGAGAAACCAT	AAACCTGAGAAACCAT
+AAACCTGAGAAACCGC	AAACCTGAGAAACCGC
+AAACCTGAGAAACCTA	AAACCTGAGAAACCTA
 ```
 
 ```bash
@@ -783,6 +810,15 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --tag "fb=barcode" \
   --tag "fx=antibody" \
   --out sampleA.unmapped.bam
+```
+
+The first rows of `antibodies.tsv`:
+
+```tsv
+id	seq
+CD3	CTCATTGTAACTCCT
+CD4	TGTTCCCGCTCAACT
+CD8	GCGCAACTTGATGAT
 ```
 
 ```bash
@@ -834,6 +870,15 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
+The first rows of `umis.tsv`:
+
+```tsv
+id	seq
+GAGACGAT	GAGACGAT
+TTCCAAGG	TTCCAAGG
+CGCATGAT	CGCATGAT
+```
+
 ```bash
 samtools view -h sampleA.unmapped.bam \
   | grep -e '^@' -e '^SRR6109255\.1031[[:space:]]' \
@@ -863,6 +908,40 @@ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
   --remove "phix=removed/PhiX.%source.fastq.gz" \
   --unassigned "fastq/Undetermined.%source.fastq.gz" \
   --qc-tag
+```
+
+The first rows of `i7.tsv`:
+
+```tsv
+id	seq
+N701	ATTCCGCT
+N702	GCATGATC
+N703	TCCGTCTT
+```
+
+The file `i5.tsv`:
+
+```tsv
+id	seq
+N504	AGAGTAGA
+```
+
+The first rows of `phix.tsv`:
+
+```tsv
+id	seq
+phix_1	GAGTTTTATCGCTTCCATGACGCA
+phix_13	TTCCATGACGCAGAAGTTAACACT
+phix_25	GAAGTTAACACTTTCGGATATTTC
+```
+
+The first rows of `samples.tsv`:
+
+```tsv
+sample	i7	i5
+N701_N504	N701	N504
+N702_N504	N702	N504
+N703_N504	N703	N504
 ```
 
 ```console
@@ -946,6 +1025,31 @@ unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz 
   --metrics-per-sample metrics.per_sample.tsv
 ```
 
+The first rows of `i7.tsv`:
+
+```tsv
+id	seq
+N701	ATTCCGCT
+N702	GCATGATC
+N703	TCCGTCTT
+```
+
+The file `i5.tsv`:
+
+```tsv
+id	seq
+N504	AGAGTAGA
+```
+
+The first rows of `samples.tsv`:
+
+```tsv
+sample	i7	i5
+N701_N504	N701	N504
+N702_N504	N702	N504
+N703_N504	N703	N504
+```
+
 ```bash
 samtools view -h bam/N712_N504.unmapped.bam \
   | grep -e '^@' -e 'M03958:36:000000000-B85D5:1:1101:19875:5628' \
@@ -983,6 +1087,24 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
+The first rows of `gel_barcode1.tsv`:
+
+```tsv
+id	seq
+bc1-001	GTTTGTTT
+bc1-002	ACCGTGTTT
+bc1-003	GATAGTGTTT
+```
+
+The first rows of `gel_barcode2.tsv`:
+
+```tsv
+id	seq
+bc2-001	GTTTGTTT
+bc2-002	CCGTGTTT
+bc2-003	TAGTGTTT
+```
+
 ```bash
 samtools view -h sampleA.unmapped.bam \
   | grep -E -e '^@' -e '^SRR1784313\.(1|67)[[:space:]]' \
@@ -1015,6 +1137,24 @@ unmux reads.fastq.gz \
   --unassigned demux/unclassified.fastq.gz
 ```
 
+The first rows of `native_barcodes.tsv`:
+
+```tsv
+id	seq
+NB01	ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT
+NB02	ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT
+NB03	ATTGCTAAGGTTAACCTGGTAACTGGGACACAAGACTCCAGCACCT
+```
+
+The first rows of `barcode_pairs.tsv`:
+
+```tsv
+sample	front	rear
+NB01	NB01	NB01
+NB02	NB02	NB02
+NB03	NB03	NB03
+```
+
 ```bash
 samtools import -0 demux/NB14.fastq.gz \
   | grep -e '^@' -e '^SRR14560523\.12[[:space:]]' \
@@ -1043,6 +1183,15 @@ unmux pool.fastq.gz \
   --sample-from-group bc \
   --rg-tag PL=ILLUMINA \
   --out "bam/%sample.unmapped.bam"
+```
+
+The first rows of `barcodes.tsv`:
+
+```tsv
+id	seq
+CR01	AAAAA
+CR02	AACCC
+CR03	AAGGG
 ```
 
 ```bash
