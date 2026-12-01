@@ -1,6 +1,6 @@
 //! The demux engine: parse records, extract tags/UMIs (carrying qualities), and
 //! fan out to per-sample FASTX/SAM/BAM/CRAM (SAM/BAM/CRAM written unmapped,
-//! except an aligned `@RG` split, which keeps its alignments), splitcode-style,
+//! except an aligned `@RG` split, which keeps its alignments),
 //! on the `sassy` matcher.
 //!
 //! [`run_demux`] parses the quote-free flag surface into a
@@ -33,7 +33,7 @@ use thousands::Separable;
 
 use crate::chunks::{Chunk, FastqSource};
 use crate::extract::{
-    extract, span_range, Corrected, Extracted, GroupHit, GroupHits, MatchSpan, Segment,
+    extract, fixed_len, span_range, Corrected, Extracted, GroupHit, GroupHits, MatchSpan, Segment,
 };
 use crate::fanout::{
     compile_routing, expand_from_group, load_sample_sheet_columns, shadowed_warnings, Disposition,
@@ -48,8 +48,8 @@ use crate::input::{
     PendingRecord, SniffedFormat,
 };
 use crate::matcher::{
-    match_verdict, match_verdict_after, search_patterns, CompiledGroup, FindFailure, GroupVerdict,
-    MatchStrand, Prereq, RelativeWindow, Scratch,
+    match_verdict, match_verdict_after, search_patterns, CompiledGroup, GroupVerdict, MatchStrand,
+    Prereq, RelativeWindow, Scratch,
 };
 use crate::metrics::Metrics;
 use crate::output::{
@@ -2514,20 +2514,20 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     staged.commit()
 }
 
-/// The result of matching every group against one record: either a
-/// find-constraint failure (the record is unassigned) or the per-group hits,
-/// indexed positionally by canonical group index, that drive routing and body
+/// The result of matching every group against one record: either a group
+/// failure (the record is unassigned) or the per-group hits, indexed
+/// positionally by canonical group index, that drive routing and body
 /// assembly. Owned (one `Vec<Option<GroupHit>>`, no per-record heap maps or
 /// `String` clones).
 enum FragmentMatch {
     /// A group's find constraint (e.g. an unmet `minFindsPerGroup`) was not
-    /// met and no `--remove` rule matched; carries the reason for the optional
+    /// met, or a `match=` group joins a fixed-length stream that runs off its
+    /// read, and no `--remove` rule matched; carries the reason for the optional
     /// `--qc-tag` slug, plus the partial hits accumulated before the failure
     /// (the upstream groups that matched), so the slug can report what did
     /// match.
     Unassigned {
-        /// The unassigned reason (the offending group's index + the specific
-        /// find failure).
+        /// The unassigned reason of the first group to fail.
         reason: Unassigned,
         /// The hits filled before the failing group; the failing group and
         /// later slots are `None`.
@@ -2625,12 +2625,12 @@ struct Prepared {
 }
 
 /// The result of assembling a routed record's body: the writes to issue with the
-/// per-base tags its `--template` bodies left out, or the name of a `--template`
-/// stream whose anchoring group did not match (so the record is rerouted to the
-/// `--unassigned` bin).
+/// per-base tags its `--template` bodies left out, or why the record is rerouted
+/// to the `--unassigned` bin: a `--template` stream whose anchoring group did not
+/// match, or a fixed-length stream it takes that runs off its read.
 enum BodyOutcome {
     Assembled(Vec<PreparedWrite>, PerBaseTags),
-    MissingStream(String),
+    Unassigned(Unassigned),
 }
 
 /// Match every group against one record in dependency order: the pure,
@@ -2661,7 +2661,7 @@ fn match_fragment(
     // anchoring, and prerequisite checks.
     let mut hits: Vec<Option<GroupHit>> = vec![None; engine.groups.len()];
     let mut unsettled: SmallVec<[(usize, Box<[usize]>); 2]> = SmallVec::new();
-    let mut failed: Option<(usize, FindFailure)> = None;
+    let mut failed: Option<(usize, Unassigned)> = None;
     // `groups` is in dependency order, so an upstream group's hit (and its
     // span) is already recorded when its downstream group is matched (a
     // relative `next` link windows the downstream search; a bare `next`/`prev`
@@ -2685,7 +2685,16 @@ fn match_fragment(
         let verdict = match &group.match_streams {
             // A `match=` group matches the joined `--extract` streams, not a
             // read window.
-            Some(streams) => match_joined(engine, group, scratch, streams, &segments, &hits)?,
+            Some(streams) => {
+                let joined = match_joined(engine, group, scratch, streams, &segments, &hits)?;
+                match joined {
+                    Ok(verdict) => verdict,
+                    Err(short) => {
+                        failed.get_or_insert((idx, short));
+                        continue;
+                    }
+                }
+            }
             None => match_group_for(group, scratch, &base_segments, &hits),
         };
         if let Some(tags) = verdict.contenders {
@@ -2693,7 +2702,11 @@ fn match_fragment(
         }
         // The group did not match; the read is unassigned unless a `--remove` rule matches.
         if let Some(failure) = verdict.failure {
-            failed.get_or_insert((idx, failure));
+            let reason = Unassigned::FindConstraint {
+                group: idx,
+                failure,
+            };
+            failed.get_or_insert((idx, reason));
             continue;
         }
         if let Some(best) = &verdict.best {
@@ -2716,14 +2729,11 @@ fn match_fragment(
         }
     }
 
-    if let Some((group, failure)) = failed {
+    if let Some((group, reason)) = failed {
         if engine.routing.removal(&hits, &unsettled).is_none() {
             // The QC slug lists the groups that matched before the failed one.
             hits[group..].fill(None);
-            return Ok(FragmentMatch::Unassigned {
-                reason: Unassigned::FindConstraint { group, failure },
-                hits,
-            });
+            return Ok(FragmentMatch::Unassigned { reason, hits });
         }
     }
     Ok(FragmentMatch::Routed { hits, unsettled })
@@ -2803,8 +2813,8 @@ fn encode_writes(engine: &Engine, writes: &mut [PreparedWrite]) -> Result<()> {
 /// compute `frac_bases`, and assemble its body / bins, but touch neither the
 /// writer nor the metrics, so it runs on a worker (alongside matching) while
 /// only the tally and the ordered writes stay serial. The assigned/pass-through
-/// decision reflects the post-assembly outcome (a missing `--template` stream
-/// reroutes to unassigned).
+/// decision reflects the post-assembly outcome (a missing `--template` stream,
+/// or a short one that a `--template` or `--tag` takes, reroutes to unassigned).
 fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Result<Prepared> {
     let lengths: SmallVec<[usize; 4]> = fragment.records.iter().map(|r| r.bases.len()).collect();
     let (hits, unsettled) = match fmatch {
@@ -2842,9 +2852,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                     dropped = left_out;
                     (Tally::PassThrough { denom, unext }, writes)
                 }
-                BodyOutcome::MissingStream(missing) => {
-                    unassigned(engine, fragment, Unassigned::MissingStream(missing), &hits)?
-                }
+                BodyOutcome::Unassigned(reason) => unassigned(engine, fragment, reason, &hits)?,
             }
         }
         Disposition::Assigned(route) => {
@@ -2861,9 +2869,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                         writes,
                     )
                 }
-                BodyOutcome::MissingStream(missing) => {
-                    unassigned(engine, fragment, Unassigned::MissingStream(missing), &hits)?
-                }
+                BodyOutcome::Unassigned(reason) => unassigned(engine, fragment, reason, &hits)?,
             }
         }
     };
@@ -3354,9 +3360,10 @@ fn match_read_group(rg_to_idx: &HashMap<Vec<u8>, usize>, fragment: &Fragment) ->
 /// Match a `match=` group against the concatenation of its named `--extract`
 /// streams (no delimiter), each as [`join_bases`] takes it. A referenced stream
 /// that is absent (its anchoring group did not match, or it resolved to
-/// nothing) makes the group a non-match. The tags are searched within the
-/// joined text as a single synthetic segment, so
-/// `dist`/`mode`/`delta`/`bothStrands` apply over the concatenation.
+/// nothing) makes the group a non-match. Otherwise, a fixed-length stream that
+/// runs off its read is returned as the `Err` reason, and the group is not
+/// matched. The tags are searched within the joined text as a single synthetic
+/// segment, so `dist`/`mode`/`delta`/`bothStrands` apply over the concatenation.
 fn match_joined(
     engine: &Engine,
     group: &CompiledGroup,
@@ -3364,21 +3371,27 @@ fn match_joined(
     streams: &[String],
     segments: &[Segment],
     hits: &GroupHits,
-) -> Result<GroupVerdict> {
+) -> Result<std::result::Result<GroupVerdict, Unassigned>> {
     let mut joined = Vec::new();
+    let mut short = None;
     for name in streams {
         let Some(spec) = engine.plan.extracts.iter().find(|e| &e.name == name) else {
-            return Ok(GroupVerdict::unmatched(group));
+            return Ok(Ok(GroupVerdict::unmatched(group)));
         };
-        match extract_stream(engine, spec, segments, hits)? {
-            Some(extracted) => joined.extend_from_slice(join_bases(&extracted)),
-            None => return Ok(GroupVerdict::unmatched(group)),
-        }
+        let Some(extracted) = extract_stream(engine, spec, segments, hits)? else {
+            return Ok(Ok(GroupVerdict::unmatched(group)));
+        };
+        short = short.or_else(|| short_stream(spec, &extracted));
+        joined.extend_from_slice(join_bases(&extracted));
     }
-    if joined.is_empty() {
-        return Ok(GroupVerdict::unmatched(group));
+    if let Some(short) = short {
+        return Ok(Err(short));
     }
-    Ok(match_verdict(group, scratch, &[joined.as_slice()], None))
+    let verdict = match joined.is_empty() {
+        true => GroupVerdict::unmatched(group),
+        false => match_verdict(group, scratch, &[joined.as_slice()], None),
+    };
+    Ok(Ok(verdict))
 }
 
 /// A stream's bases in a `match=` join: its corrected form unless the tag has an ambiguity code.
@@ -3615,6 +3628,46 @@ fn extract_stream(
     Ok(Some(extracted))
 }
 
+/// The `short_stream` reason of an extracted stream whose fixed-length span runs off its read.
+fn short_stream(spec: &crate::grammar::Extract, extracted: &Extracted) -> Option<Unassigned> {
+    let length = fixed_len(&spec.span)?;
+    let found = extracted.bases.len();
+    (found < length).then(|| Unassigned::ShortStream {
+        stream: spec.name.clone(),
+        length,
+        found,
+    })
+}
+
+/// The first short stream a `--template` takes, or a `--tag` takes as the first present choice of a part.
+fn taken_short_stream(
+    plan: &DemuxPlan,
+    streams: &HashMap<&str, Extracted>,
+    short: Vec<(&str, Unassigned)>,
+) -> Option<Unassigned> {
+    if short.is_empty() {
+        return None;
+    }
+    let templates = plan.templates.iter().flat_map(|template| &template.streams);
+    let tags = plan.tags.iter().flat_map(|binding| {
+        binding
+            .streams
+            .iter()
+            .zip(&binding.fallbacks)
+            .filter_map(|(first, fallbacks)| {
+                std::iter::once(first)
+                    .chain(fallbacks)
+                    .find(|stream| streams.contains_key(stream.name.as_str()))
+            })
+    });
+    let taken = templates
+        .chain(tags)
+        .find(|taken| short.iter().any(|(name, _)| *name == taken.name))?;
+    short
+        .into_iter()
+        .find_map(|(name, reason)| (name == taken.name).then_some(reason))
+}
+
 /// The matched tag's value for a column stream, or `None` when its group did not
 /// match.
 fn column_value<'a>(engine: &'a Engine, hits: &GroupHits, stream: &str) -> Option<&'a str> {
@@ -3628,10 +3681,11 @@ fn column_value<'a>(engine: &'a Engine, hits: &GroupHits, stream: &str) -> Optio
 /// [`PreparedWrite`]s: resolve its extraction streams, build the `--template`
 /// bodies and the `--tag` data (leaving out a tag with a blank `%sample::COLUMN`
 /// stream), attach the `@RG` read group on SAM/BAM, and resolve the `--out`
-/// destination(s). Returns [`BodyOutcome::MissingStream`] when a `--template`
-/// references a stream whose group did not match (the caller reroutes it to the
-/// `--unassigned` bin and tallies it unassigned). Pure (no writer, no metrics),
-/// so it runs on the worker.
+/// destination(s). Returns [`BodyOutcome::Unassigned`] when a `--template`
+/// references a stream whose group did not match, or else when a `--template`
+/// or `--tag` takes a fixed-length stream that runs off its read (the caller
+/// reroutes it to the `--unassigned` bin and tallies it unassigned). Pure (no
+/// writer, no metrics), so it runs on the worker.
 fn prepare_body(
     engine: &Engine,
     route: Option<&Route>,
@@ -3642,6 +3696,7 @@ fn prepare_body(
     let plan = engine.plan;
     let target = route.map(Route::target);
     let mut streams: HashMap<&str, Extracted> = HashMap::new();
+    let mut short = Vec::new();
     let mut slot = 0;
     for spec in &plan.extracts {
         if matches!(spec.span.body, SpanBody::SampleColumn { .. }) {
@@ -3659,9 +3714,11 @@ fn prepare_body(
             continue;
         }
         if let Some(extracted) = extract_stream(engine, spec, segments, hits)? {
+            short.extend(short_stream(spec, &extracted).map(|reason| (spec.name.as_str(), reason)));
             streams.insert(spec.name.as_str(), extracted);
         }
     }
+    let short = taken_short_stream(plan, &streams, short);
 
     let sample = target.map(|t| t.sample.as_str());
     let sub_sample = target.and_then(|t| t.sub_sample.as_deref());
@@ -3686,8 +3743,11 @@ fn prepare_body(
         // A templated stream is absent (its anchoring group did not match): the
         // caller reroutes to unassigned, naming the missing stream in the QC
         // slug.
-        Err(missing) => return Ok(BodyOutcome::MissingStream(missing)),
+        Err(missing) => return Ok(BodyOutcome::Unassigned(Unassigned::MissingStream(missing))),
     };
+    if let Some(short) = short {
+        return Ok(BodyOutcome::Unassigned(short));
+    }
 
     let tag_data = build_tag_data(&plan.tags, &streams);
     let left_out = left_out_tags(&plan.tags, &tag_data);
@@ -5398,23 +5458,37 @@ mod tests {
         .map(String::from)
         .to_vec();
         args.out = Some(out.display().to_string());
+        let short = dir.path().join("short.sam");
+        args.unassigned = Some(short.display().to_string());
         run_demux(args).unwrap();
 
-        let text = std::fs::read_to_string(&out).unwrap();
-        let records: Vec<Vec<&str>> = text
-            .lines()
-            .filter(|line| !line.starts_with('@'))
-            .map(|line| line.split('\t').skip(11).collect())
-            .collect();
-        assert_eq!(records.len(), 600);
-        for pair in records.chunks(2) {
-            assert_eq!(pair[0], pair[1]);
+        let records = |path: &Path| -> Vec<Vec<String>> {
+            std::fs::read_to_string(path)
+                .unwrap()
+                .lines()
+                .filter(|line| !line.starts_with('@'))
+                .map(|line| line.split('\t').map(str::to_string).collect())
+                .collect()
+        };
+        let (written, short) = (records(&out), records(&short));
+        assert_eq!(written.len() + short.len(), 600);
+        // A read with under 6 bases upstream of the adapter is short for `up` on either strand.
+        for pair in written.chunks(2).chain(short.chunks(2)) {
+            assert_eq!(pair[0][0][1..], pair[1][0][1..]);
         }
-        let barcoded = records
+        for pair in written.chunks(2) {
+            assert_eq!(pair[0][11..], pair[1][11..]);
+        }
+        let barcoded = written
             .iter()
-            .filter(|tags| tags.iter().any(|tag| tag.starts_with("CB:Z:")))
+            .filter(|fields| fields[11..].iter().any(|tag| tag.starts_with("CB:Z:")))
             .count();
-        assert!(barcoded > 500, "{barcoded} of 600 records carry a CB");
+        assert!(!short.is_empty(), "no read is short for `up`");
+        assert!(
+            barcoded * 6 > written.len() * 5,
+            "{barcoded} of {} records carry a CB",
+            written.len()
+        );
     }
 
     #[test]

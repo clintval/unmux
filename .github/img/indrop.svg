@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="752" height="388" viewBox="52 0 752 388" role="img" aria-labelledby="title">
+  <title id="title">Two inDrop barcode reads of SRR1784313 drawn base by base against a cycle axis, and the tags unmux writes from them. Each read holds gel barcode 1, the 22 bp W1 linker GAGTGATTGCTTGTGACGCCTT, gel barcode 2, a 6 bp UMI and poly-T. In SRR1784313.1 barcode 1 is TGAAGGAGCTT, 11 bp, so W1 starts at cycle 11, barcode 2 at 33 and the UMI at 41. In SRR1784313.67 barcode 1 is TGACCAGT, 8 bp, so each starts 3 cycles earlier, at 8, 30 and 38. Barcode 2 of SRR1784313.67 reads GAATCCGC, its low-quality C at cycle 34 miscalled, and is corrected to GAATACGC. The records join the barcodes in CB, TGAAGGAGCTT-TGTGGCTA and TGACCAGT-GAATACGC, and write the UMIs TCATTT and CTCCGA to RX.</title>
+  <style>
+    text { font-family: Helvetica, Arial, sans-serif; }
+    .head { fill: #57606a; font-size: 13px; font-weight: 700; }
+    .ink { fill: #57606a; font-size: 12px; }
+    .mono { fill: #57606a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; }
+    .tick { fill: #8c8b86; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 10px; }
+    .dim { fill: #8c8b86; }
+    .axis { stroke: #8c8b86; stroke-width: 1; fill: none; }
+    .dash { stroke-dasharray: 3 3; }
+    .arrow { fill: #8c8b86; }
+    .base { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; }
+    .cdna { fill: #2a78d6; fill-opacity: 0.14; }
+    .cdna-text { fill: #2a78d6; }
+    .bc { fill: #12875c; fill-opacity: 0.14; }
+    .bc-text { fill: #12875c; }
+    .umi { fill: #8250df; fill-opacity: 0.14; }
+    .umi-text { fill: #8250df; }
+    .linker { fill: #8c8b86; fill-opacity: 0.11; }
+    .linker-text { fill: #8c8b86; }
+    .err { fill: #cf222e; font-weight: 700; }
+    .fix { fill: #0969da; font-weight: 700; }
+    @media (prefers-color-scheme: dark) {
+      .head, .ink, .mono { fill: #c9d1d9; }
+      .tick, .dim { fill: #8b949e; }
+      .axis { stroke: #8b949e; }
+      .arrow { fill: #8b949e; }
+      .cdna { fill: #388bfd; fill-opacity: 0.28; }
+      .cdna-text { fill: #79c0ff; }
+      .bc { fill: #2ea043; fill-opacity: 0.30; }
+      .bc-text { fill: #56d364; }
+      .umi { fill: #8957e5; fill-opacity: 0.32; }
+      .umi-text { fill: #d2a8ff; }
+      .linker { fill: #ffffff; fill-opacity: 0.12; }
+      .linker-text { fill: #8b949e; }
+      .err { fill: #ff7b72; }
+      .fix { fill: #79c0ff; }
+    }
+  </style>
+  <path class="axis" d="M124.0 30 H559.0"/>
+  <path class="axis" d="M124.0 30 V35"/>
+  <path class="axis" d="M161.0 30 V33"/>
+  <path class="axis" d="M198.0 30 V35"/>
+  <path class="axis" d="M242.0 30 V33"/>
+  <path class="axis" d="M279.0 30 V35"/>
+  <path class="axis" d="M316.0 30 V33"/>
+  <path class="axis" d="M353.0 30 V35"/>
+  <path class="axis" d="M397.0 30 V33"/>
+  <path class="axis" d="M434.0 30 V35"/>
+  <path class="axis" d="M478.0 30 V33"/>
+  <path class="axis" d="M522.0 30 V35"/>
+  <path class="axis" d="M559.0 30 V35"/>
+  <text class="tick" x="124.0" y="26.0" text-anchor="middle">0</text>
+  <text class="tick" x="198.0" y="26.0" text-anchor="middle">10</text>
+  <text class="tick" x="279.0" y="26.0" text-anchor="middle">20</text>
+  <text class="tick" x="353.0" y="26.0" text-anchor="middle">30</text>
+  <text class="tick" x="434.0" y="26.0" text-anchor="middle">40</text>
+  <text class="tick" x="522.0" y="26.0" text-anchor="middle">50</text>
+  <text class="tick" x="559.0" y="26.0" text-anchor="middle">55</text>
+  <text class="ink" x="104.0" y="34.0" text-anchor="end">cycle</text>
+  <text class="ink" x="164.7" y="50.0" text-anchor="middle">bc1</text>
+  <text class="ink" x="293.8" y="50.0" text-anchor="middle">w1</text>
+  <text class="ink" x="411.8" y="50.0" text-anchor="middle">bc2</text>
+  <text class="ink" x="470.6" y="50.0" text-anchor="middle">umi</text>
+  <text class="ink" x="529.4" y="50.0" text-anchor="middle">poly-T</text>
+  <text class="head" x="104.0" y="70.0" text-anchor="end">R1</text>
+  <rect class="bc" x="122.0" y="56" width="85.4" height="20" rx="3"/>
+  <text class="base bc-text" x="127.7" y="70" text-anchor="middle">T</text><text class="base bc-text" x="135.1" y="70" text-anchor="middle">G</text><text class="base bc-text" x="142.5" y="70" text-anchor="middle">A</text><text class="base bc-text" x="149.9" y="70" text-anchor="middle">A</text><text class="base bc-text" x="157.3" y="70" text-anchor="middle">G</text><text class="base bc-text" x="164.7" y="70" text-anchor="middle">G</text><text class="base bc-text" x="172.1" y="70" text-anchor="middle">A</text><text class="base bc-text" x="179.5" y="70" text-anchor="middle">G</text><text class="base bc-text" x="186.9" y="70" text-anchor="middle">C</text><text class="base bc-text" x="194.3" y="70" text-anchor="middle">T</text><text class="base bc-text" x="201.7" y="70" text-anchor="middle">T</text>
+  <rect class="linker" x="210.4" y="56" width="166.8" height="20" rx="3"/>
+  <text class="base linker-text" x="216.1" y="70" text-anchor="middle">G</text><text class="base linker-text" x="223.5" y="70" text-anchor="middle">A</text><text class="base linker-text" x="230.9" y="70" text-anchor="middle">G</text><text class="base linker-text" x="238.3" y="70" text-anchor="middle">T</text><text class="base linker-text" x="245.7" y="70" text-anchor="middle">G</text><text class="base linker-text" x="253.1" y="70" text-anchor="middle">A</text><text class="base linker-text" x="260.5" y="70" text-anchor="middle">T</text><text class="base linker-text" x="267.9" y="70" text-anchor="middle">T</text><text class="base linker-text" x="275.3" y="70" text-anchor="middle">G</text><text class="base linker-text" x="282.7" y="70" text-anchor="middle">C</text><text class="base linker-text" x="290.1" y="70" text-anchor="middle">T</text><text class="base linker-text" x="297.5" y="70" text-anchor="middle">T</text><text class="base linker-text" x="304.9" y="70" text-anchor="middle">G</text><text class="base linker-text" x="312.3" y="70" text-anchor="middle">T</text><text class="base linker-text" x="319.7" y="70" text-anchor="middle">G</text><text class="base linker-text" x="327.1" y="70" text-anchor="middle">A</text><text class="base linker-text" x="334.5" y="70" text-anchor="middle">C</text><text class="base linker-text" x="341.9" y="70" text-anchor="middle">G</text><text class="base linker-text" x="349.3" y="70" text-anchor="middle">C</text><text class="base linker-text" x="356.7" y="70" text-anchor="middle">C</text><text class="base linker-text" x="364.1" y="70" text-anchor="middle">T</text><text class="base linker-text" x="371.5" y="70" text-anchor="middle">T</text>
+  <rect class="bc" x="380.2" y="56" width="63.2" height="20" rx="3"/>
+  <text class="base bc-text" x="385.9" y="70" text-anchor="middle">T</text><text class="base bc-text" x="393.3" y="70" text-anchor="middle">G</text><text class="base bc-text" x="400.7" y="70" text-anchor="middle">T</text><text class="base bc-text" x="408.1" y="70" text-anchor="middle">G</text><text class="base bc-text" x="415.5" y="70" text-anchor="middle">G</text><text class="base bc-text" x="422.9" y="70" text-anchor="middle">C</text><text class="base bc-text" x="430.3" y="70" text-anchor="middle">T</text><text class="base bc-text" x="437.7" y="70" text-anchor="middle">A</text>
+  <rect class="umi" x="446.4" y="56" width="48.4" height="20" rx="3"/>
+  <text class="base umi-text" x="452.1" y="70" text-anchor="middle">T</text><text class="base umi-text" x="459.5" y="70" text-anchor="middle">C</text><text class="base umi-text" x="466.9" y="70" text-anchor="middle">A</text><text class="base umi-text" x="474.3" y="70" text-anchor="middle">T</text><text class="base umi-text" x="481.7" y="70" text-anchor="middle">T</text><text class="base umi-text" x="489.1" y="70" text-anchor="middle">T</text>
+  <rect class="linker" x="497.8" y="56" width="63.2" height="20" rx="3"/>
+  <text class="base linker-text" x="503.5" y="70" text-anchor="middle">T</text><text class="base linker-text" x="510.9" y="70" text-anchor="middle">T</text><text class="base linker-text" x="518.3" y="70" text-anchor="middle">T</text><text class="base linker-text" x="525.7" y="70" text-anchor="middle">T</text><text class="base linker-text" x="533.1" y="70" text-anchor="middle">T</text><text class="base linker-text" x="540.5" y="70" text-anchor="middle">T</text><text class="base linker-text" x="547.9" y="70" text-anchor="middle">T</text><text class="base linker-text" x="555.3" y="70" text-anchor="middle">T</text>
+  <text class="ink" x="573.0" y="70.0" text-anchor="start">SRR1784313.1, an 11 bp bc1</text>
+  <path class="axis" d="M124.0 110 H559.0"/>
+  <path class="axis" d="M124.0 110 V115"/>
+  <path class="axis" d="M161.0 110 V113"/>
+  <path class="axis" d="M205.0 110 V115"/>
+  <path class="axis" d="M242.0 110 V113"/>
+  <path class="axis" d="M279.0 110 V115"/>
+  <path class="axis" d="M316.0 110 V113"/>
+  <path class="axis" d="M356.5 110 V115"/>
+  <path class="axis" d="M397.0 110 V113"/>
+  <path class="axis" d="M441.0 110 V115"/>
+  <path class="axis" d="M485.0 110 V113"/>
+  <path class="axis" d="M522.0 110 V115"/>
+  <path class="axis" d="M559.0 110 V115"/>
+  <text class="tick" x="124.0" y="106.0" text-anchor="middle">0</text>
+  <text class="tick" x="205.0" y="106.0" text-anchor="middle">10</text>
+  <text class="tick" x="279.0" y="106.0" text-anchor="middle">20</text>
+  <text class="tick" x="356.5" y="106.0" text-anchor="middle">30</text>
+  <text class="tick" x="441.0" y="106.0" text-anchor="middle">40</text>
+  <text class="tick" x="522.0" y="106.0" text-anchor="middle">50</text>
+  <text class="tick" x="559.0" y="106.0" text-anchor="middle">55</text>
+  <text class="ink" x="104.0" y="114.0" text-anchor="end">cycle</text>
+  <text class="ink" x="153.6" y="130.0" text-anchor="middle">bc1</text>
+  <text class="ink" x="271.6" y="130.0" text-anchor="middle">w1</text>
+  <text class="ink" x="389.6" y="130.0" text-anchor="middle">bc2</text>
+  <text class="ink" x="448.4" y="130.0" text-anchor="middle">umi</text>
+  <text class="ink" x="518.3" y="130.0" text-anchor="middle">poly-T</text>
+  <text class="head" x="104.0" y="150.0" text-anchor="end">R1</text>
+  <rect class="bc" x="122.0" y="136" width="63.2" height="20" rx="3"/>
+  <text class="base bc-text" x="127.7" y="150" text-anchor="middle">T</text><text class="base bc-text" x="135.1" y="150" text-anchor="middle">G</text><text class="base bc-text" x="142.5" y="150" text-anchor="middle">A</text><text class="base bc-text" x="149.9" y="150" text-anchor="middle">C</text><text class="base bc-text" x="157.3" y="150" text-anchor="middle">C</text><text class="base bc-text" x="164.7" y="150" text-anchor="middle">A</text><text class="base bc-text" x="172.1" y="150" text-anchor="middle">G</text><text class="base bc-text" x="179.5" y="150" text-anchor="middle">T</text>
+  <rect class="linker" x="188.2" y="136" width="166.8" height="20" rx="3"/>
+  <text class="base linker-text" x="193.9" y="150" text-anchor="middle">G</text><text class="base linker-text" x="201.3" y="150" text-anchor="middle">A</text><text class="base linker-text" x="208.7" y="150" text-anchor="middle">G</text><text class="base linker-text" x="216.1" y="150" text-anchor="middle">T</text><text class="base linker-text" x="223.5" y="150" text-anchor="middle">G</text><text class="base linker-text" x="230.9" y="150" text-anchor="middle">A</text><text class="base linker-text" x="238.3" y="150" text-anchor="middle">T</text><text class="base linker-text" x="245.7" y="150" text-anchor="middle">T</text><text class="base linker-text" x="253.1" y="150" text-anchor="middle">G</text><text class="base linker-text" x="260.5" y="150" text-anchor="middle">C</text><text class="base linker-text" x="267.9" y="150" text-anchor="middle">T</text><text class="base linker-text" x="275.3" y="150" text-anchor="middle">T</text><text class="base linker-text" x="282.7" y="150" text-anchor="middle">G</text><text class="base linker-text" x="290.1" y="150" text-anchor="middle">T</text><text class="base linker-text" x="297.5" y="150" text-anchor="middle">G</text><text class="base linker-text" x="304.9" y="150" text-anchor="middle">A</text><text class="base linker-text" x="312.3" y="150" text-anchor="middle">C</text><text class="base linker-text" x="319.7" y="150" text-anchor="middle">G</text><text class="base linker-text" x="327.1" y="150" text-anchor="middle">C</text><text class="base linker-text" x="334.5" y="150" text-anchor="middle">C</text><text class="base linker-text" x="341.9" y="150" text-anchor="middle">T</text><text class="base linker-text" x="349.3" y="150" text-anchor="middle">T</text>
+  <rect class="bc" x="358.0" y="136" width="63.2" height="20" rx="3"/>
+  <text class="base bc-text" x="363.7" y="150" text-anchor="middle">G</text><text class="base bc-text" x="371.1" y="150" text-anchor="middle">A</text><text class="base bc-text" x="378.5" y="150" text-anchor="middle">A</text><text class="base bc-text" x="385.9" y="150" text-anchor="middle">T</text><text class="base bc-text err" x="393.3" y="150" text-anchor="middle">C</text><text class="base bc-text" x="400.7" y="150" text-anchor="middle">C</text><text class="base bc-text" x="408.1" y="150" text-anchor="middle">G</text><text class="base bc-text" x="415.5" y="150" text-anchor="middle">C</text>
+  <rect class="umi" x="424.2" y="136" width="48.4" height="20" rx="3"/>
+  <text class="base umi-text" x="429.9" y="150" text-anchor="middle">C</text><text class="base umi-text" x="437.3" y="150" text-anchor="middle">T</text><text class="base umi-text" x="444.7" y="150" text-anchor="middle">C</text><text class="base umi-text" x="452.1" y="150" text-anchor="middle">C</text><text class="base umi-text" x="459.5" y="150" text-anchor="middle">G</text><text class="base umi-text" x="466.9" y="150" text-anchor="middle">A</text>
+  <rect class="linker" x="475.6" y="136" width="85.4" height="20" rx="3"/>
+  <text class="base linker-text" x="481.3" y="150" text-anchor="middle">T</text><text class="base linker-text" x="488.7" y="150" text-anchor="middle">T</text><text class="base linker-text" x="496.1" y="150" text-anchor="middle">T</text><text class="base linker-text" x="503.5" y="150" text-anchor="middle">T</text><text class="base linker-text" x="510.9" y="150" text-anchor="middle">T</text><text class="base linker-text" x="518.3" y="150" text-anchor="middle">T</text><text class="base linker-text" x="525.7" y="150" text-anchor="middle">T</text><text class="base linker-text" x="533.1" y="150" text-anchor="middle">T</text><text class="base linker-text" x="540.5" y="150" text-anchor="middle">T</text><text class="base linker-text" x="547.9" y="150" text-anchor="middle">T</text><text class="base linker-text" x="555.3" y="150" text-anchor="middle">T</text>
+  <text class="ink" x="573.0" y="150.0" text-anchor="start">SRR1784313.67, an 8 bp bc1</text>
+  <path class="axis" d="M122.0 176 H800.0"/>
+  <text class="head" x="122.0" y="200.0" text-anchor="start">The unmapped BAM records</text>
+  <text class="head" x="104.0" y="228.0" text-anchor="end">CB</text>
+  <rect class="bc" x="122.0" y="214" width="85.4" height="20" rx="3"/>
+  <text class="base bc-text" x="127.7" y="228" text-anchor="middle">T</text><text class="base bc-text" x="135.1" y="228" text-anchor="middle">G</text><text class="base bc-text" x="142.5" y="228" text-anchor="middle">A</text><text class="base bc-text" x="149.9" y="228" text-anchor="middle">A</text><text class="base bc-text" x="157.3" y="228" text-anchor="middle">G</text><text class="base bc-text" x="164.7" y="228" text-anchor="middle">G</text><text class="base bc-text" x="172.1" y="228" text-anchor="middle">A</text><text class="base bc-text" x="179.5" y="228" text-anchor="middle">G</text><text class="base bc-text" x="186.9" y="228" text-anchor="middle">C</text><text class="base bc-text" x="194.3" y="228" text-anchor="middle">T</text><text class="base bc-text" x="201.7" y="228" text-anchor="middle">T</text>
+  <text class="ink" x="211.9" y="228.0" text-anchor="middle">-</text>
+  <rect class="bc" x="216.4" y="214" width="63.2" height="20" rx="3"/>
+  <text class="base bc-text" x="222.1" y="228" text-anchor="middle">T</text><text class="base bc-text" x="229.5" y="228" text-anchor="middle">G</text><text class="base bc-text" x="236.9" y="228" text-anchor="middle">T</text><text class="base bc-text" x="244.3" y="228" text-anchor="middle">G</text><text class="base bc-text" x="251.7" y="228" text-anchor="middle">G</text><text class="base bc-text" x="259.1" y="228" text-anchor="middle">C</text><text class="base bc-text" x="266.5" y="228" text-anchor="middle">T</text><text class="base bc-text" x="273.9" y="228" text-anchor="middle">A</text>
+  <text class="ink" x="291.6" y="228.0" text-anchor="start">SRR1784313.1: bc1 and bc2, both exact, with their qualities in CY</text>
+  <text class="head" x="104.0" y="260.0" text-anchor="end">RX</text>
+  <rect class="umi" x="122.0" y="246" width="48.4" height="20" rx="3"/>
+  <text class="base umi-text" x="127.7" y="260" text-anchor="middle">T</text><text class="base umi-text" x="135.1" y="260" text-anchor="middle">C</text><text class="base umi-text" x="142.5" y="260" text-anchor="middle">A</text><text class="base umi-text" x="149.9" y="260" text-anchor="middle">T</text><text class="base umi-text" x="157.3" y="260" text-anchor="middle">T</text><text class="base umi-text" x="164.7" y="260" text-anchor="middle">T</text>
+  <text class="ink" x="182.4" y="260.0" text-anchor="start">the 6 bp just past bc2, with its qualities in QX</text>
+  <text class="head" x="104.0" y="304.0" text-anchor="end">CB</text>
+  <rect class="bc" x="122.0" y="290" width="63.2" height="20" rx="3"/>
+  <text class="base bc-text" x="127.7" y="304" text-anchor="middle">T</text><text class="base bc-text" x="135.1" y="304" text-anchor="middle">G</text><text class="base bc-text" x="142.5" y="304" text-anchor="middle">A</text><text class="base bc-text" x="149.9" y="304" text-anchor="middle">C</text><text class="base bc-text" x="157.3" y="304" text-anchor="middle">C</text><text class="base bc-text" x="164.7" y="304" text-anchor="middle">A</text><text class="base bc-text" x="172.1" y="304" text-anchor="middle">G</text><text class="base bc-text" x="179.5" y="304" text-anchor="middle">T</text>
+  <text class="ink" x="189.7" y="304.0" text-anchor="middle">-</text>
+  <rect class="bc" x="194.2" y="290" width="63.2" height="20" rx="3"/>
+  <text class="base bc-text" x="199.9" y="304" text-anchor="middle">G</text><text class="base bc-text" x="207.3" y="304" text-anchor="middle">A</text><text class="base bc-text" x="214.7" y="304" text-anchor="middle">A</text><text class="base bc-text" x="222.1" y="304" text-anchor="middle">T</text><text class="base bc-text fix" x="229.5" y="304" text-anchor="middle">A</text><text class="base bc-text" x="236.9" y="304" text-anchor="middle">C</text><text class="base bc-text" x="244.3" y="304" text-anchor="middle">G</text><text class="base bc-text" x="251.7" y="304" text-anchor="middle">C</text>
+  <text class="ink" x="269.4" y="304.0" text-anchor="start">SRR1784313.67: bc2 corrected at its fifth base</text>
+  <text class="head" x="104.0" y="336.0" text-anchor="end">RX</text>
+  <rect class="umi" x="122.0" y="322" width="48.4" height="20" rx="3"/>
+  <text class="base umi-text" x="127.7" y="336" text-anchor="middle">C</text><text class="base umi-text" x="135.1" y="336" text-anchor="middle">T</text><text class="base umi-text" x="142.5" y="336" text-anchor="middle">C</text><text class="base umi-text" x="149.9" y="336" text-anchor="middle">C</text><text class="base umi-text" x="157.3" y="336" text-anchor="middle">G</text><text class="base umi-text" x="164.7" y="336" text-anchor="middle">A</text>
+  <text class="ink" x="182.4" y="336.0" text-anchor="start">the 6 bp just past bc2, with its qualities in QX</text>
+  <text class="ink" x="800" y="376" text-anchor="end"><tspan class="err">red</tspan>: a miscalled base, <tspan class="fix">blue</tspan>: its correction</text>
+</svg>
