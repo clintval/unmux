@@ -146,7 +146,7 @@ pub enum ReadGroupKey {
     SmLb,
 }
 
-/// One tag of an inline `{...}` set. When no `id=` is given, splitcode-style,
+/// One tag of an inline `{...}` set. When no `id=` is given,
 /// the sequence doubles as the id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineTag {

@@ -1,6 +1,6 @@
 //! The demux engine: parse records, extract tags/UMIs (carrying qualities), and
 //! fan out to per-sample FASTX/SAM/BAM/CRAM (SAM/BAM/CRAM written unmapped,
-//! except an aligned `@RG` split, which keeps its alignments), splitcode-style,
+//! except an aligned `@RG` split, which keeps its alignments),
 //! on the `sassy` matcher.
 //!
 //! [`run_demux`] parses the quote-free flag surface into a
