@@ -465,9 +465,9 @@ Options:
       --sample-sheet <FILE>
           Input sample sheet in TSV format (the table form of --sample).
           
-          A required sample column (→ @RG SM), an optional sub_sample
-          column (→ @RG LB), then one column per group. A group cell holds a
-          tag ID or sequence; sample/sub_sample cells are plain labels. Rows
+          A required sample column (→ @RG SM), an optional sub_sample column
+          (→ @RG LB), and one column per group, in any order. A group cell holds
+          a tag ID or sequence; sample/sub_sample cells are plain labels. Rows
           sharing a sample are OR'd into one pool; group columns filled in the
           same row are AND'd (a match is needed in each). Below, s1 needs i7 a
           AND i5 b; s2 pools (i7 c AND i5 d) OR (i7 e AND i5 f).
