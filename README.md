@@ -738,7 +738,7 @@ samtools view -h sampleA.unmapped.bam \
   | squint --tags
 ```
 
-<img src=".github/img/squint-10x.svg" width="100%" alt="squint's card for a 10x read: its 90 cDNA bases with a quality strip, then the corrected barcode in CB and the barcode as read in CR, each quality strip marking the miscalled base, and the UMI in UR and UB.">
+<img src=".github/img/squint-10x.svg" width="100%" alt="squint's card for a 10x read: its 90 cDNA bases with a quality strip, then the corrected barcode in CB and the barcode as read in CR over a quality strip that marks the miscalled base, and the UMI in UR and UB.">
 
 This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keeps it as read.
 
