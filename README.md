@@ -13,14 +13,14 @@ Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
 
 # Introduction
 
-The tool `unmux` finds barcodes, UMIs and adapters in reads, allowing for sequencing errors.
+The tool `unmux` finds barcodes, UMIs, and adapters in reads, allowing for sequencing errors.
 
-It writes them to SAM tags and splits reads into per-sample files, all in one pass.
+It writes technical sequences to SAM tags and splits reads into per-sample files, all in one pass.
 
 Install with mamba, conda, or run directly with pixi:
 
-```console
-❯ pixi exec -c conda-forge -c bioconda unmux --help
+```bash
+pixi exec -c conda-forge -c bioconda unmux --help
 ```
 
 <details>
@@ -634,7 +634,7 @@ MIT License 2026 · Clint Valentine
 
 # How It Works
 
-<img src=".github/img/overview.svg" width="100%" alt="One SPLiT-seq command listed line by line beside what each step does to one read pair: find its barcodes, extract them, build its record, route it to a sample and write it.">
+<img src=".github/img/overview.svg" width="100%" alt="One SPLiT-seq command listed line by line beside what each step does to one read pair: find its barcodes, extract them, build its record, route it to a sample, and write it.">
 
 Flags repeat, and one flag can set several attributes: `--group "bc::loc=0:0:8,dist=1"`.
 
@@ -672,10 +672,14 @@ unmux reads.fq \
 ```
 
 ```console
-❯ grep -v '^@' s1.sam s2.sam unassigned.sam | cut -f 1,10,12-
+❯ grep -v '^@' s1.sam s2.sam | cut -f 1,10,12-
 s1.sam:r1	TTTTGGGGCCCC	BC:Z:ACGTACGT	QT:Z:IIIIIIII	RG:Z:s1
 s2.sam:r2	AAAACCCCGGGG	BC:Z:TGCATGCA	QT:Z:IIII#III	RG:Z:s2
-unassigned.sam:r3	GGGGGGGGTTTTACGTACGT	RG:Z:reads
+```
+
+```console
+❯ grep -v '^@' unassigned.sam | cut -f 1,10,12-
+r3	GGGGGGGGTTTTACGTACGT	RG:Z:reads
 ```
 
 - Each record keeps the read's insert, with its barcode in `BC` and qualities as read in `QT`.
@@ -722,7 +726,7 @@ A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 squint --tags -n 1 sampleA.unmapped.bam
 ```
 
-<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group and the UMI in RX.">
+<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
 
 # Examples
 
@@ -730,7 +734,7 @@ squint --tags -n 1 sampleA.unmapped.bam
 
 Correct 10x cell barcodes to the 737,280-barcode v2 keeplist and tag each read's UMI.
 
-<img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair drawn base by base against a cycle axis, and the record unmux writes from it, with a miscalled barcode base corrected in CB, the barcode as read in CR and the UMI in UR and UB.">
+<img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair drawn base by base against a cycle axis, and the record unmux writes from it, with a miscalled barcode base corrected in CB, the barcode as read in CR, and the UMI in UR and UB.">
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -754,7 +758,7 @@ samtools view -h sampleA.unmapped.bam \
   | squint --tags
 ```
 
-<img src=".github/img/squint-10x.svg" width="100%" alt="squint's card for a 10x read: its 90 cDNA bases with a quality strip, then the corrected barcode in CB and the barcode as read in CR over a quality strip that marks the miscalled base, and the UMI in UR and UB.">
+<img src=".github/img/squint-10x.svg" width="100%" alt="squint's card for a 10x read: its 90 cDNA bases with a quality strip, then the corrected barcode in CB, the barcode as read in CR over a quality strip that marks the miscalled base, and the UMI in UR and UB.">
 
 This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keeps it as read.
 
@@ -785,7 +789,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 squint --tags -n 1 sampleA.unmapped.bam
 ```
 
-<img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for a CITE-seq read: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR and the antibody CD8 in fx.">
+<img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for a CITE-seq read: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR, and the antibody CD8 in fx.">
 
 - The stream `@ab::id` writes the matched antibody's `id` to `fx` as text.
 - The tag `fb` holds the corrected antibody barcode.
@@ -959,7 +963,7 @@ samtools view -h bam/N712_N504.unmapped.bam \
 
 Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first barcode.
 
-<img src=".github/img/indrop.svg" width="100%" alt="Two inDrop barcode reads with 11 and 8 bp first barcodes, so the linker, second barcode and UMI of the second start 3 cycles earlier, and the CB and RX tags unmux writes from each.">
+<img src=".github/img/indrop.svg" width="100%" alt="Two inDrop barcode reads with 11 and 8 bp first barcodes, so the linker, second barcode, and UMI of the second start 3 cycles earlier, and the CB and RX tags unmux writes from each.">
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -985,7 +989,7 @@ samtools view -h sampleA.unmapped.bam \
   | squint --tags
 ```
 
-<img src=".github/img/squint-indrop.svg" width="100%" alt="squint's cards for inDrop reads 1 and 67: each read's cDNA with a quality strip, then CB joining both barcodes with their qualities, the read group and the 6 bp UMI in RX.">
+<img src=".github/img/squint-indrop.svg" width="100%" alt="squint's cards for inDrop reads 1 and 67: each read's cDNA with a quality strip, then CB joining both barcodes with their qualities, the read group, and the 6 bp UMI in RX.">
 
 - The `bc1` list holds tags of 8 to 11 bp, and `anchor=5p` starts each at base 0.
 - Each `next=` link searches the next group just past a match, in a window as wide as its tag.
