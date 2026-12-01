@@ -57,14 +57,14 @@ rule tenx_run:
         cookbook.record_rule(CACHE, output, params, log)
 
 
-SPLITSEQ_INPUTS = splitseq.INPUTS + [
+SPLITSEQ_INPUTS = splitseq.README_INPUTS + [
     ("splitseq", "tools.py", None),
     ("splitcode", "tutorials_splitseq.rst", None),
     ("splitcode", "r1_R.txt", None),
     ("splitcode", "r1_T.txt", None),
     ("splitcode", "r2_r3.txt", None),
 ]
-SPLITSEQ_COMMAND = """unmux "R1.fastq.gz" "R2.fastq.gz" \\
+SPLITSEQ_COMMAND = """unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \\
   --group "round1=round1.tags.txt" \\
   --group "round1::loc=1:78:86" \\
   --group "round1::dist=1" \\
@@ -114,7 +114,7 @@ rule splitseq_fetch:
     input:
         downloads(SPLITSEQ_INPUTS),
     output:
-        [work("splitseq", path) for path in [*splitseq.STAGED, *splitseq.SPLITCODE_STAGED]],
+        [work("splitseq", path) for path in [*splitseq.README_STAGED, *splitseq.SPLITCODE_STAGED]],
     log:
         logfile("splitseq.fetch"),
     params:

@@ -103,7 +103,7 @@ for r in ("round1", "round2", "round3"):
 
 COLLISION_INPUTS = [
     *[(key, name, f"tenx/{path}") for key, name, path in TENX_INPUTS],
-    *[(key, name, f"splitseq/{path}") for key, name, path in splitseq.INPUTS],
+    *[(key, name, f"splitseq/{path}") for key, name, path in splitseq.README_INPUTS],
 ]
 INDEL_ALL_COMMAND = INDEL_COMMAND.replace('dist=1:1:2"', 'dist=1:1:2,mode=all"')
 COLLISION = {
@@ -152,7 +152,7 @@ rule collision_run:
         cookbook.record_rule(CACHE, output, params, log)
 
 
-WIDE_INPUTS = [*splitseq.INPUTS, *[(key, name, f"nearest/{path}") for key, name, path in splitseq.INPUTS]]
+WIDE_INPUTS = [*splitseq.README_INPUTS, *[(key, name, f"nearest/{path}") for key, name, path in splitseq.README_INPUTS]]
 WIDE_QC_OUTPUTS = (
     '--qc-tag \\\n  --out "qc.unmapped.bam" \\\n  --unassigned "qc.unassigned.bam" \\\n'
     '  --metrics-unassigned "qc.metrics.unassigned.tsv"'
@@ -172,8 +172,8 @@ rule wide_fetch:
     input:
         downloads(WIDE_INPUTS),
     output:
-        [work("wide", path) for path in splitseq.STAGED],
-        [work("wide", f"nearest/{path}") for path in splitseq.STAGED],
+        [work("wide", path) for path in splitseq.README_STAGED],
+        [work("wide", f"nearest/{path}") for path in splitseq.README_STAGED],
     log:
         logfile("wide.fetch"),
     params:
@@ -197,7 +197,7 @@ rule wide_run:
         logfile("wide.run"),
     params:
         commands=WIDE,
-        used=splitseq.INPUTS,
+        used=splitseq.README_INPUTS,
         recipe="wide",
         templates={},
     run:

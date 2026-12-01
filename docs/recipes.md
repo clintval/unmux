@@ -1184,7 +1184,7 @@ bc1	AAACGATA
 ```
 
 ```bash
-unmux "R1.fastq.gz" "R2.fastq.gz" \
+unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:86" \
   --group "round1::dist=1" \
@@ -1217,8 +1217,8 @@ samtools view splitseq.unmapped.bam | head -n 2 | cut -f 1,2,12-
 ```
 
 ```text
-SRR13948565.1000001	4	CB:Z:CGTGGTTG-ATCATTCC-CTGGCATA	CY:Z:EEEEEEEA EEAEEEA< EEEEEEEE	RX:Z:TAATATCTTA	QX:Z:66AAAEEEEE	RG:Z:pool
-SRR13948565.1000002	4	CB:Z:ATCATGCA-GAGCTGAA-CGGATTGC	CY:Z:EEEEEEEE EEEEEEEE EEEEEEEE	RX:Z:GCTTGTACTG	QX:Z:AAAAAEEEEE	RG:Z:pool
+SRR13948565.1000001	4	CB:Z:CGTGGTTG-ATCATTCC-CTGGCATA	CY:Z:EEEEEEEA EEAEEEA< EEEEEEEE	RX:Z:TAATATCTTA	QX:Z:66AAAEEEEE	RG:Z:splitseq
+SRR13948565.1000002	4	CB:Z:ATCATGCA-GAGCTGAA-CGGATTGC	CY:Z:EEEEEEEE EEEEEEEE EEEEEEEE	RX:Z:GCTTGTACTG	QX:Z:AAAAAEEEEE	RG:Z:splitseq
 ```
 
 CB joins the three corrected barcodes with `-`, and CY their qualities with spaces; RX and QX hold the UMI. A read that misses any round fails `minFindsPerGroup=1` and is dropped.
@@ -1228,14 +1228,14 @@ CB joins the three corrected barcodes with `-`, and CY their qualities with spac
 The command sets no mode, so each round runs under `mode=nearest`, the default, which leaves a read that two barcodes match equally well unassigned; this library's barcodes are at least 4 substitutions apart, so no window is within one substitution of two. unmux warns that 28.8% of the reads were unassigned, the 2,884 that miss a round:
 
 ```text
-[WARN  unmux::metrics] metrics pool=pool: 28.8% of reads were unassigned (>= 20%)
+[WARN  unmux::metrics] metrics pool=splitseq: 28.8% of reads were unassigned (>= 20%)
 ```
 
 > [!NOTE]
 > The Parse kit primes each round-1 well with an oligo-dT and a random-hexamer barcode, so one cell's reads carry either, and this command gives the cell two CBs; 404 called cells appear under both here. A cell list joins them, as in [recipe 13](#13-keep-the-reads-of-called-cells-with-a-joined-match).
 
 > [!NOTE]
-> Without `--pool`, the pool is the common stem of the input names without a read marker. R1 and R2 share only the marker `R`, which leaves nothing, so the pool is `pool` and every record gets `RG:Z:pool`; add `--pool` to set it.
+> Without `--pool`, the pool is the common stem of the input names, `splitseq_R`, less its read marker, so every record gets `RG:Z:splitseq`; add `--pool` to set another.
 
 **Compared with splitcode 0.31.6.** splitcode's SPLiT-seq tutorial ([tutorials_splitseq.rst](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/docs/source/tutorials_splitseq.rst)) uses the same layout as this command: rounds 1, 2 and 3 at R2 bases 78 to 86, 48 to 56 and 10 to 18, one substitution, and the UMI in R2's first 10 bases. Its config.txt for barcode reformatting, with its barcode files ([r1_R.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r1_R.txt), [r1_T.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r1_T.txt), [r2_r3.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r2_r3.txt)):
 
@@ -1880,7 +1880,7 @@ With one indel allowed (`dist=1:1:2`) and `mode=all`, the SPLiT-seq command stil
 <summary>The command</summary>
 
 ```bash
-unmux "R1.fastq.gz" "R2.fastq.gz" \
+unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:86" \
   --group "round1::dist=1:1:2,mode=all" \
@@ -1925,7 +1925,7 @@ A window that no tag fits in is refused too, as its group could never match. The
 <summary>The command</summary>
 
 ```bash
-unmux "R1.fastq.gz" "R2.fastq.gz" \
+unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:85" \
   --group "round1::dist=1" \
@@ -1973,7 +1973,7 @@ Widening a window lets a barcode that an insertion or deletion shifted still be 
 The README command with each window 1 bp wider on both sides, one indel allowed, and `mode=all`:
 
 ```bash
-unmux "R1.fastq.gz" "R2.fastq.gz" \
+unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:77:87" \
   --group "round1::dist=1:1:2,mode=all" \
@@ -2013,7 +2013,7 @@ The run also prints 36 warnings about tag pairs that one read can match only thr
 <summary>The command</summary>
 
 ```bash
-unmux "R1.fastq.gz" "R2.fastq.gz" \
+unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:77:87" \
   --group "round1::dist=1:1:2,mode=nearest" \
@@ -2056,7 +2056,7 @@ Real reads have no known truth, so the table scores each run two ways: against t
 Under `mode=all` the wider windows find 813 more reads of called cells, but they also change the CB of 106 reads that the README windows assign, and add 1,309 reads whose CB is no called cell's. Under `mode=nearest` they find 706 more reads of called cells, while 1 CB changes and 346 reads whose CB is no called cell's are added. Each of the 1,070 reads that `mode=all` writes and `mode=nearest` does not ties between tags of a round: `mode=all` breaks the tie, while `mode=nearest` takes none of them, so the round fails its `minFindsPerGroup=1` and the read is unassigned as `nearest_tie`. unmux counts such reads at the end of the run by the round that failed, 1,142 in all, including 72 that `mode=all` leaves unassigned too:
 
 ```text
-[INFO  unmux::metrics] metrics pool=pool: 1,142 reads unassigned as nearest_tie (round1=614, round2=455, round3=73)
+[INFO  unmux::metrics] metrics pool=splitseq: 1,142 reads unassigned as nearest_tie (round1=614, round2=455, round3=73)
 ```
 
 > [!WARNING]

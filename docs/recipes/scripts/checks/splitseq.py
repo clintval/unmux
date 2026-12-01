@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cookbook as cb
 import splitseq
 
+R1, R2 = splitseq.README_READS["R1.fastq.gz"], splitseq.README_READS["R2.fastq.gz"]
+
 
 def gap(seqs):
     return min(cb.hamming(a, b) for i, a in enumerate(seqs) for b in seqs[i + 1:])
@@ -44,7 +46,7 @@ def splitcode_comparison(ctx, w, runs, mine):
              "the tutorial's round-2 and round-3 list is this library's")
     shared = len(set(tutorial1) & library1)
     theirs = calls["tutorial"]
-    window = {n.split()[0]: s[78:86] for n, s, _ in cb.read_fastq(w / "R2.fastq.gz")}
+    window = {n.split()[0]: s[78:86] for n, s, _ in cb.read_fastq(w / R2)}
     unmux_only = [n for n in mine if mine[n] and not theirs[n]]
     outside = sum(1 for n in unmux_only if mine[n].split("-")[0] not in tutorial1)
     two = sum(1 for n in unmux_only if mine[n].split("-")[0] in tutorial1 and sum(cb.hamming(window[n], b) <= 1 for b in tutorial1) > 1)
@@ -90,9 +92,9 @@ def splitcode_comparison(ctx, w, runs, mine):
 def body(ctx, w, runs, templates):
     _, _, amp = splitseq.splitseq_layout(ctx)
     run = runs["demux"]
-    oracle = splitseq.splitseq_oracle(w)
-    r1 = {n: (s, q) for n, s, q in cb.read_fastq(w / "R1.fastq.gz")}
-    stem = os.path.commonprefix(["R1", "R2"])
+    oracle = splitseq.splitseq_oracle(w, R2)
+    r1 = {n: (s, q) for n, s, q in cb.read_fastq(w / R1)}
+    stem = os.path.commonprefix([name.split(".")[0] for name in (R1, R2)])
     pool = re.sub(r"[_.-]*R$", "", stem) or "pool"
     records = cb.sam_records(ctx, w, "splitseq.unmapped.bam")
     for fields, tags in records:
@@ -118,7 +120,7 @@ def body(ctx, w, runs, templates):
         if joined in cells:
             by_primer[cells[joined]].add(joined)
     both = sum(1 for seqs in by_primer.values() if len(seqs) == 2)
-    r2 = next(cb.read_fastq(w / "R2.fastq.gz"))
+    r2 = next(cb.read_fastq(w / R2))
     reads = len(oracle)
     mine = dict.fromkeys(oracle)
     for fields, tags in records:

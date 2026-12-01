@@ -15,6 +15,9 @@ INPUTS = [
     ("geo", GEO_CELLS, GEO_CELLS),
 ]
 STAGED = [path for _, _, path in INPUTS] + ["round1.tags.txt", "round2_3.tags.txt", "cells.tsv"]
+README_READS = {"R1.fastq.gz": "splitseq_R1.fastq.gz", "R2.fastq.gz": "splitseq_R2.fastq.gz"}
+README_INPUTS = [(key, name, README_READS.get(path, path)) for key, name, path in INPUTS]
+README_STAGED = [path for _, _, path in README_INPUTS] + STAGED[len(INPUTS):]
 
 SPLITSEQ_TAGS = """awk -F , 'BEGIN { print "id\\tseq" } { print "bc" $1 "\\t" $2 }' bc_8nt_v2.csv > round1.tags.txt
 awk -F , 'BEGIN { print "id\\tseq" } { print "bc" $1 "\\t" $2 }' bc_8nt_v1.csv > round2_3.tags.txt"""
@@ -39,12 +42,12 @@ def splitseq_inputs(ctx, w):
 
 
 def splitcode_inputs(ctx, w):
-    """Give each splitcode run a directory in w; the run with this library's lists writes its own round-1 files."""
+    """Give each splitcode run a directory in w, with the reads under the tutorial's names R1 and R2."""
     config = splitcode_config(ctx.fetch("splitcode", "tutorials_splitseq.rst").read_text())
     for run, barcodes in SPLITCODE_BARCODES.items():
         d = w / f"splitcode-{run}"
         for name in ("R1.fastq.gz", "R2.fastq.gz", "bc_8nt_v2.csv"):
-            cb.place(w / name, d / name)
+            cb.place(w / README_READS.get(name, name), d / name)
         for name in barcodes:
             cb.place(ctx.fetch("splitcode", name), d / name)
         cb.write_text(d / "config.txt", config)
@@ -74,7 +77,7 @@ def splitseq_layout(ctx):
     return linkers[0], linkers[1], amp
 
 
-def splitseq_oracle(w, windows=((78, 86), (48, 56), (10, 18))):
+def splitseq_oracle(w, r2="R2.fastq.gz", windows=((78, 86), (48, 56), (10, 18))):
     """Each read's CB, CY, RX and QX under the README windows: a unique tag within one substitution per round."""
     round1 = [r["seq"] for r in cb.read_tsv(w / "round1.tags.txt")]
     round23 = [r["seq"] for r in cb.read_tsv(w / "round2_3.tags.txt")]
@@ -84,7 +87,7 @@ def splitseq_oracle(w, windows=((78, 86), (48, 56), (10, 18))):
         return hits[0] if len(hits) == 1 else None
 
     calls = {}
-    for name, seq, qual in cb.read_fastq(w / "R2.fastq.gz"):
+    for name, seq, qual in cb.read_fastq(w / r2):
         found = [fix(seq[a:b], tags) for (a, b), tags in zip(windows, (round1, round23, round23))]
         calls[name] = None if None in found else (
             "-".join(found), " ".join(qual[a:b] for a, b in windows), seq[:10], qual[:10])

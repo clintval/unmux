@@ -28,7 +28,7 @@ def body(ctx, w, runs, templates):
     base = ctx.work("splitseq")
     near = w / "nearest"
     reference = {f[0]: t.get("CB") for f, t in cb.sam_records(ctx, base, "splitseq.unmapped.bam")}
-    oracle = splitseq.splitseq_oracle(w)
+    oracle = splitseq.splitseq_oracle(w, splitseq.README_READS["R2.fastq.gz"])
     total = len(oracle)
     rows = [
         ("README windows, `dist=1`", splitseq.splitseq_scores(ctx, base, "splitseq.unmapped.bam", cells)),
