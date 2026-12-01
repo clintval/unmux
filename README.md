@@ -640,7 +640,10 @@ IIII#IIIIIIIIIIIIIII
 GGGGGGGGTTTTACGTACGT
 +
 IIIIIIIIIIIIIIIIIIII
-❯ unmux reads.fq \
+```
+
+```bash
+unmux reads.fq \
   --group "bc={s1=ACGTACGT,s2=TGCATGCA}" \
   --group "bc::loc=0:0:8,dist=1" \
   --extract "barcode=@bc" \
@@ -650,6 +653,9 @@ IIIIIIIIIIIIIIIIIIII
   --sample-from-group bc \
   --out "%sample.sam" \
   --unassigned unassigned.sam
+```
+
+```console
 ❯ grep -v '^@' s1.sam s2.sam unassigned.sam | cut -f 1,10,12-
 s1.sam:r1	TTTTGGGGCCCC	BC:Z:ACGTACGT	QT:Z:IIIIIIII	RG:Z:s1
 s2.sam:r2	AAAACCCCGGGG	BC:Z:TGCATGCA	QT:Z:IIII#III	RG:Z:s2
@@ -729,10 +735,13 @@ Store read pairs as one unmapped BAM, with a read group on every record.
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
+```bash
+unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
   --rg-tag PL=ILLUMINA \
   --out SRR390728.unmapped.bam
+```
+
+```console
 ❯ samtools view -H --no-PG SRR390728.unmapped.bam | grep -v '^@PG'
 @HD	VN:1.6	SO:unsorted	GO:query
 @RG	ID:SRR390728	SM:SRR390728	LB:SRR390728	PL:ILLUMINA
@@ -766,12 +775,15 @@ Write each read group of an aligned SAM or BAM to its own file, keeping every al
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux split.sam \
+```bash
+unmux split.sam \
   --group "rg=@RG" \
   --sample-from-group rg \
   --out "by_rg/%sample.bam" \
   --unassigned by_rg/unknown.bam
+```
+
+```console
 ❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e 'PN:unmux'
 @HD	VN:1.4	SO:coordinate
 @SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
@@ -796,8 +808,8 @@ Add `--qc-tag` to record in a `ZS` tag how each read was routed.
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
+```bash
+unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
   --pool lane1 \
   --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
   --group "i5=i5.tsv" --group "i5::loc=3:0:8,dist=1" \
@@ -809,6 +821,9 @@ Add `--qc-tag` to record in a `ZS` tag how each read was routed.
   --remove "phix=removed/PhiX.%source.fastq.gz" \
   --unassigned "fastq/Undetermined.%source.fastq.gz" \
   --qc-tag
+```
+
+```console
 ❯ gzip -dc fastq/N702_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:18659:2306 ' | sed 's/.*ZS:Z://' | jq .
 ```
 
@@ -855,8 +870,8 @@ All 20,000 read pairs of this run were assigned.
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz \
+```bash
+unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz \
   Undetermined_S0_L001_I1_001.fastq.gz Undetermined_S0_L001_I2_001.fastq.gz \
   --pool fig2b \
   --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
@@ -868,6 +883,9 @@ All 20,000 read pairs of this run were assigned.
   --rg-tag PL=ILLUMINA \
   --out "bam/%sample.unmapped.bam" \
   --metrics-per-sample metrics.per_sample.tsv
+```
+
+```console
 ❯ for f in bam/*.bam; do echo "$f $(samtools view -c -f 64 "$f")"; done
 bam/N701_N504.unmapped.bam 1765
 bam/N702_N504.unmapped.bam 3221
@@ -899,8 +917,8 @@ All 8,000 reads went to their own sample.
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux pool.fastq.gz \
+```bash
+unmux pool.fastq.gz \
   --pool D0BTPACXX.8 \
   --group "bc=barcodes.tsv" --group "bc::loc=0:0:5,dist=1" \
   --group "site={PstI=TGCAG}" --group "site::loc=0:5:10,minFindsPerGroup=1" \
@@ -910,6 +928,9 @@ All 8,000 reads went to their own sample.
   --sample-from-group bc \
   --rg-tag PL=ILLUMINA \
   --out "bam/%sample.unmapped.bam"
+```
+
+```console
 ❯ samtools view bam/CR01.unmapped.bam | awk '$1 == "DRR021959.1"' | verticalize -n
 >>> 1
 $1	DRR021959.1
@@ -943,13 +964,16 @@ Move the UMI at the start of each read into one `RX` tag, R1's first, and trim i
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux SRR6109255_1.fastq.gz SRR6109255_2.fastq.gz \
+```bash
+unmux SRR6109255_1.fastq.gz SRR6109255_2.fastq.gz \
   --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
   --extract "r1=0:11:end" --extract "r2=1:11:end" \
   --template r1 r2 \
   --tag "RX=umi1+umi2" \
   --out SRR6109255.unmapped.bam
+```
+
+```console
 ❯ samtools view SRR6109255.unmapped.bam | head -n 1 | verticalize -n
 >>> 1
 $1	SRR6109255.184
@@ -975,8 +999,8 @@ For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
 
 <img src=".github/img/duplex-umis-fixed.svg" width="100%" alt="A duplex read pair whose UMIs are each corrected to a fixed list, with the corrected UMIs in RX and the UMIs as read in OX.">
 
-```console
-❯ unmux synthetic_nonrandom_umi_1.fastq.gz synthetic_nonrandom_umi_2.fastq.gz \
+```bash
+unmux synthetic_nonrandom_umi_1.fastq.gz synthetic_nonrandom_umi_2.fastq.gz \
   --group "umi1=umis.tsv" --group "umi1::loc=0:0:8,dist=1" \
   --group "umi2=umis.tsv" --group "umi2::loc=1:0:8,dist=1" \
   --extract "fixed1=@umi1" --extract "fixed2=@umi2" \
@@ -986,6 +1010,9 @@ For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
   --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
   --tag "OX=seen1+seen2" \
   --out umis.unmapped.bam
+```
+
+```console
 ❯ samtools view umis.unmapped.bam | awk '$1 == "SRR6109255.1031"' | head -n 1 | verticalize -n
 >>> 1
 $1	SRR6109255.1031
@@ -1021,8 +1048,8 @@ Of 100,000 reads, 96,512 match a barcode exactly, 779 are corrected and 2,709 ha
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
+```bash
+unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
   --group "cb=cells.tsv" \
   --group "cb::loc=0:0:16,dist=1" \
   --extract "cell=@cb" \
@@ -1035,6 +1062,9 @@ Of 100,000 reads, 96,512 match a barcode exactly, 779 are corrected and 2,709 ha
   --tag "UR=umi" --tag "UR::qual=UY" \
   --tag "UB=umi" \
   --out S10.unmapped.bam
+```
+
+```console
 ❯ samtools view S10.unmapped.bam | awk '$1 == "A00111:245:HGKNTDMXX:1:1101:19461:23296"' | verticalize -n
 >>> 1
 $1	A00111:245:HGKNTDMXX:1:1101:19461:23296
@@ -1073,8 +1103,8 @@ Of 10,000 reads, 9,460 hold a panel barcode within one substitution.
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \
+```bash
+unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \
   subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz \
   --pool antiCMV_AB \
   --group "ab=antibodies.tsv" \
@@ -1090,6 +1120,9 @@ Of 10,000 reads, 9,460 hold a panel barcode within one substitution.
   --tag "fb=barcode" \
   --tag "fx=antibody" \
   --out adt.unmapped.bam
+```
+
+```console
 ❯ samtools view adt.unmapped.bam | head -n 1 | verticalize -n
 >>> 1
 $1	A00519:1254:HLVWHDSX3:4:1101:3296:1000
@@ -1129,8 +1162,8 @@ Of 4,800 reads, 4,748 went to their own barcode and 52 are unclassified.
 <details>
 <summary>Command and output</summary>
 
-```console
-❯ unmux reads.fastq.gz \
+```bash
+unmux reads.fastq.gz \
   --group "front=native_barcodes.tsv" \
   --group "front::loc=0:0:150,dist=12:12:12" \
   --group "rear=native_barcodes.tsv" \
@@ -1140,6 +1173,9 @@ Of 4,800 reads, 4,748 went to their own barcode and 52 are unclassified.
   --sample-sheet barcode_pairs.tsv \
   --out "demux/%sample.fastq.gz" \
   --unassigned demux/unclassified.fastq.gz
+```
+
+```console
 ❯ for f in demux/NB0[1-3].fastq.gz demux/unclassified.fastq.gz; do
   echo "$f $(gzip -dc "$f" | wc -l | awk '{print $1 / 4}')"
 done
