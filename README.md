@@ -863,8 +863,6 @@ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
 
 Split an Illumina run into per-sample BAMs by its two index reads and a sample sheet.
 
-All 20,000 read pairs of this run were assigned.
-
 <img src=".github/img/illumina-dual-index.svg" width="100%" alt="An Illumina read pair with its i7 and i5 index reads, the sample the two indexes pick from the sheet, and the UMI after the i5 index written to RX.">
 
 <details>
@@ -885,20 +883,6 @@ unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz 
   --metrics-per-sample metrics.per_sample.tsv
 ```
 
-```console
-❯ for f in bam/*.bam; do echo "$f $(samtools view -c -f 64 "$f")"; done
-bam/N701_N504.unmapped.bam 1765
-bam/N702_N504.unmapped.bam 3221
-bam/N703_N504.unmapped.bam 2383
-bam/N704_N504.unmapped.bam 2398
-bam/N705_N504.unmapped.bam 1330
-bam/N706_N504.unmapped.bam 1847
-bam/N707_N504.unmapped.bam 1322
-bam/N710_N504.unmapped.bam 1058
-bam/N711_N504.unmapped.bam 2360
-bam/N712_N504.unmapped.bam 2316
-```
-
 - Each index group searches its own index read, allowing one substitution.
 - A read goes to the sheet row that holds both of its indexes; its UMI goes to `RX`.
 - A `sub_sample` column adds a level, written with `--out "%sample.%sub_sample.bam"`.
@@ -909,8 +893,6 @@ bam/N712_N504.unmapped.bam 2316
 ### RAD-seq Inline Barcodes
 
 Demultiplex RAD-seq reads by the 5 bp barcode at their start, as fqtk does with `5B+T`.
-
-All 8,000 reads went to their own sample.
 
 <img src=".github/img/radseq-inline-barcodes.svg" width="100%" alt="A RAD-seq read with its 5 bp barcode, the PstI remnant checked after it, and the insert the record keeps.">
 
@@ -1041,8 +1023,6 @@ The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
 
 Correct 10x cell barcodes to the 737,280-barcode v2 keeplist and tag each read's UMI.
 
-Of 100,000 reads, 96,512 match a barcode exactly, 779 are corrected and 2,709 have no `CB`.
-
 <img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair drawn base by base against a cycle axis, and the record unmux writes from it, with a miscalled barcode base corrected in CB, the barcode as read in CR and the UMI in UR and UB.">
 
 <details>
@@ -1095,8 +1075,6 @@ This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keep
 ### CITE-seq
 
 Find each antibody barcode in R2, correct it, and tag the record with the antibody's name.
-
-Of 10,000 reads, 9,460 hold a panel barcode within one substitution.
 
 <img src=".github/img/cite-seq.svg" width="100%" alt="A CITE-seq read pair with the cell barcode and UMI on R1 and the antibody barcode on R2, and the record that holds the antibody's id.">
 
@@ -1155,8 +1133,6 @@ $18	RG:Z:antiCMV_AB
 
 Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first barcode.
 
-Of 10,000 read pairs, 7,012 hold both barcodes and the W1 linker between them.
-
 <img src=".github/img/indrop.svg" width="100%" alt="Two inDrop barcode reads with 11 and 8 bp first barcodes, so the linker, second barcode and UMI of the second start 3 cycles earlier, and the CB and RX tags unmux writes from each.">
 
 <details>
@@ -1199,11 +1175,6 @@ $4	RX:Z:CTCCGA
 $5	QX:Z:@8@F:6
 $6	RG:Z:SRR1784313
 <<< 2
-❯ samtools view SRR1784313.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c
-2083 8
-1512 9
-1604 10
-1813 11
 ```
 
 - The `bc1` list holds tags of 8 to 11 bp, and `anchor=5p` starts each at base 0.
@@ -1216,8 +1187,6 @@ $6	RG:Z:SRR1784313
 ### Oxford Nanopore Native Barcoding
 
 Demultiplex ONT reads by the native barcode at each end, and trim both barcodes off.
-
-Of 4,800 reads, 4,748 went to their own barcode and 52 are unclassified.
 
 <img src=".github/img/ont-native-barcoding.svg" width="100%" alt="A Nanopore read with its native barcode near the start and its reverse complement near the end, and the insert between them that becomes the record.">
 
@@ -1235,16 +1204,6 @@ unmux reads.fastq.gz \
   --sample-sheet barcode_pairs.tsv \
   --out "demux/%sample.fastq.gz" \
   --unassigned demux/unclassified.fastq.gz
-```
-
-```console
-❯ for f in demux/NB0[1-3].fastq.gz demux/unclassified.fastq.gz; do
-  echo "$f $(gzip -dc "$f" | wc -l | awk '{print $1 / 4}')"
-done
-demux/NB01.fastq.gz 199
-demux/NB02.fastq.gz 199
-demux/NB03.fastq.gz 200
-demux/unclassified.fastq.gz 52
 ```
 
 - The front and rear groups search the first and last 150 bases, allowing 12 edits.
