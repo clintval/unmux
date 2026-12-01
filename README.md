@@ -778,10 +778,12 @@ CD4	TGTTCCCGCTCAACT
 ```
 
 ```bash
-squint --tags -n 1 sampleA.unmapped.bam
+samtools view -h sampleA.unmapped.bam \
+  | grep -e '^@' -e 'A00519:1254:HLVWHDSX3:4:1101:31846:4351' \
+  | squint --tags
 ```
 
-<img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for a CITE-seq read: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR, and the antibody CD8 in fx.">
+<img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for CITE-seq read A00519:1254:HLVWHDSX3:4:1101:31846:4351, the read the diagram draws: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR, and the antibody CD8 in fx.">
 
 - The stream `@ab::id` writes the matched antibody's `id` to `fx` as text.
 - The tag `fb` holds the corrected antibody barcode.
@@ -1240,10 +1242,12 @@ bc2	AAACATCG
 ```
 
 ```bash
-squint --tags -n 1 sampleA.unmapped.bam
+samtools view -h sampleA.unmapped.bam \
+  | grep -e '^@' -e '^SRR13948565\.1001581[[:space:]]' \
+  | squint --tags
 ```
 
-<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
+<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for SPLiT-seq read SRR13948565.1001581, the read the diagram draws: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
 
 - A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 - The barcodes in `CB` are joined with `-`, and their qualities in `CY` with a space (`%20`).
