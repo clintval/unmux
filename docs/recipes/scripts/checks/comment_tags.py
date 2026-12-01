@@ -32,8 +32,8 @@ def body(ctx, w, runs, templates):
         "prep": cb.fence(runs["prep"].command, "bash"),
         "header": cb.fence(runs["prep"].out, "text"),
         "convert": cb.fence(runs["convert"].command, "bash"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "card": cb.card(ctx, runs["card"], "comment_tags", "squint's card for the first read after the round trip: its bases with "
+                        "a quality strip, then its tags, MM and ML among them, lifted from the FASTQ comment."),
         "reads": cb.fmt(len(back)),
     }
     return values, []

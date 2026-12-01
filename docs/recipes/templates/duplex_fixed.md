@@ -1,12 +1,16 @@
-Use this for duplex kits with a fixed set of UMIs, such as IDT xGen cfDNA: each read's UMI is corrected to the list, RX gets the corrected pair, and OX keeps the bases as read with their qualities in BZ.
+Correct each read's UMI to a fixed list, as for IDT xGen cfDNA, keeping the UMIs as read in OX.
 
-**Data:** the nf-core/fastquorum test set for fixed UMIs and the UMI list ({{links}}). Its {{pairs}} read pairs are those of {{ref:duplex}} with the first 11 bases of each read, the random UMI and the base after it, replaced by 8 bases of quality I: one of the {{umis}} IDT xGen cfDNA UMIs or, in {{corrected}} of the {{reads}} reads, one substitution away from one. The rest of each read is unchanged. The read structure is `{{structure}}`: an 8 bp UMI, then the template.
+**Data:** the nf-core/fastquorum test set for fixed UMIs, and the UMI list:
 
-{{inputs_cmd}}
+{{links}}
+
+- Its {{pairs}} pairs are those of {{ref:duplex}}, with each read's first 11 bases replaced by an 8 bp UMI.
+- Each UMI is one of the {{umis}} IDT xGen cfDNA UMIs or, in {{corrected}} of the {{reads}} reads, one substitution away.
+- The read structure is `{{structure}}`: an 8 bp UMI, then the template.
 
 {{inputs}}
 
-The list holds one UMI per line, so give it the `id` and `seq` columns unmux reads:
+Number the list's UMIs to give it the `id` and `seq` columns unmux reads:
 
 {{prep_cmd}}
 
@@ -16,71 +20,58 @@ The list holds one UMI per line, so give it the `id` and `seq` columns unmux rea
 
 A pair whose R1 UMI had one substitution:
 
-{{view_cmd}}
+{{card}}
 
-{{view}}
-
-On all {{pairs}} pairs RX holds the two list UMIs and OX the bases as read, with BZ their qualities. {{corrected_r1}} R1 UMIs and {{corrected_r2}} R2 UMIs had one substitution and were corrected. Every UMI in this data is within one substitution of the list, so no pair is left uncorrected here.
+- On all {{pairs}} pairs RX holds the two list UMIs, and OX the bases as read, with their qualities in BZ.
+- {{corrected_r1}} R1 UMIs and {{corrected_r2}} R2 UMIs had one substitution and were corrected.
+- Every UMI here is within one substitution of the list, so no pair is left uncorrected.
 
 To see what happens to a UMI that cannot be corrected, allow none (`dist=0`):
 
-<details>
-<summary>The command</summary>
-
 {{exact}}
-
-</details>
 
 {{counted_cmd}}
 
 {{counted}}
 
-The {{either}} pairs with a substitution in either UMI are still written, with OX and BZ but no RX: a tag is left out when any stream in it is missing.
+- The {{either}} pairs with a substitution in either UMI are written with OX and BZ but no RX.
+- A tag is left out when any stream in it is missing.
+- To set such pairs aside, add `minFindsPerGroup=1` to both groups and give `--unassigned`.
 
-> [!TIP]
-> To set such pairs aside instead, add `minFindsPerGroup=1` to both groups and give `--unassigned`.
-
-The {{umis}} UMIs are at least {{apart}} substitutions apart, so `dist=1` corrects without ties. With `dist=2`, a read can be two substitutions from two list UMIs that are four or fewer apart, as {{close_pairs}} pairs are. unmux warns about each such pair and runs: under `mode=nearest`, the default, it corrects a UMI only when its nearest list UMI is at least `delta` substitutions closer than the next, one by default, and leaves a tied UMI uncorrected, so its pair gets no RX.
-
-<details>
-<summary>The command</summary>
+With `dist=2`, a read can be two substitutions from two list UMIs, and unmux warns about each such pair:
 
 {{wide}}
 
-</details>
-
 {{wide_warn}}
 
-It lists {{listed}} pairs for each group and counts the rest. No UMI in this data ties: each is within one substitution of one list UMI, and the {{near2}} that are also two from a second one are nearer the first by one, so every record equals its `dist=1` record.
+- The {{umis}} UMIs are at least {{apart}} substitutions apart, so `dist=1` corrects without ties.
+- With `dist=2`, {{close_pairs}} pairs of list UMIs can tie; unmux lists {{listed}} per group and counts the rest.
+- Under `mode=nearest`, a UMI is corrected only when its nearest list UMI is `delta` closer than the next.
+- No UMI here ties: the {{near2}} two from a second list UMI are nearer the first, so records match `dist=1`.
 
-**Compared with {{fgbio_version}} and {{fgumi_version}}.** Both correct UMIs already in the RX tag of a BAM, so first write the UMIs as read to RX, with the extracts of the commands above:
+{{fgbio_version}} and {{fgumi_version}} correct UMIs already in RX, so first write the UMIs as read:
 
 {{raw}}
 
-Then correct them to the list with one mismatch and a lead of one over the next-best UMI, as `dist=1` and the `delta` of `mode=nearest` allow:
+Then correct them with one mismatch and a lead of one, as `dist=1` and `mode=nearest` allow:
 
 {{correct}}
 
-To compare what they reject, repeat both with no mismatch, beside the `minFindsPerGroup=1` run that the tip above describes:
-
-<details>
-<summary>The commands</summary>
+And again with no mismatch, beside a `minFindsPerGroup=1` run of unmux:
 
 {{exact_cmds}}
 
-</details>
-
-Per read pair, the corrected RX against unmux's, from `dist=1` for one mismatch and from the `minFindsPerGroup=1` run for none; a pair that a tool rejects or sets aside has no call:
-
 {{fg_table}}
 
-With one mismatch both make unmux's call on all {{pairs}} pairs and reject none. With no mismatch both reject the {{either}} pairs that unmux sets aside and give the other {{exact_kept}} unmux's RX:
+- With one mismatch both make unmux's call on all {{pairs}} pairs and reject none.
+- With no mismatch both reject the {{either}} pairs unmux sets aside and give the other {{exact_kept}} unmux's RX.
 
 {{rejects_cmd}}
 
 {{rejects}}
 
-The tags differ in two ways. CorrectUmis and fgumi write OX only on the {{ox}} pairs whose UMIs they corrected, where it equals unmux's, while this recipe's command writes OX on every pair. They leave the qualities of the UMIs in QX, which unmux writes as BZ, the quality tag of OX.
+- CorrectUmis and fgumi write OX only on the {{ox}} pairs they corrected; this recipe writes OX on every pair.
+- They leave the UMI qualities in QX, which unmux writes as BZ, the quality tag of OX.
 
 How unmux expresses their settings:
 
@@ -97,7 +88,7 @@ How unmux expresses their settings:
 | `--metrics`, the reads of each UMI | the same | no equivalent |
 | `--min-corrected`, a failure when too few reads are kept | the same | no equivalent |
 
-> [!NOTE]
-> The options `--min-distance` and `delta` agree at 1 but not above it, as `--min-distance` weighs the next-best list UMI however far it is, and `delta` only one within `dist`. With `--min-distance 2`, CorrectUmis and fgumi reject the {{lead2}} pairs with a UMI two substitutions from a second list UMI, while unmux with `dist=1,delta=2` corrects all {{pairs}}, since that second UMI is beyond `dist=1`.
-
-What CorrectUmis and fgumi correct do that unmux does not: they correct UMIs already in a BAM's tag, so they can run after alignment, count the reads of each list UMI, and fail a run that keeps too few. unmux corrects each UMI as it reads it from the FASTQ.
+- At 1, `--min-distance` and `delta` agree; above it, `--min-distance` weighs the next list UMI however far it is.
+- At `--min-distance 2` they reject {{lead2}} pairs two from a second UMI; `dist=1,delta=2` keeps all {{pairs}}.
+- They correct UMIs already in a BAM, so they can run after alignment and count each UMI's reads.
+- unmux corrects each UMI as it reads it.

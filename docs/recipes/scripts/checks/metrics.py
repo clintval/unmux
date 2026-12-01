@@ -27,11 +27,11 @@ def body(ctx, w, runs, templates):
     cb.check(int(s["reads_removed"]) == removed and int(s["reads_unassigned"]) == undetermined, "bins match the summary")
     values = {
         "summary_cmd": cb.fence(runs["summary"].command, "bash"),
-        "summary": cb.fence(runs["summary"].out, "tsv"),
+        "summary": cb.tsv_table(runs["summary"].out, transpose=True),
         "per_cmd": cb.fence(runs["per"].command, "bash"),
-        "per": cb.fence(runs["per"].out, "tsv"),
+        "per": cb.tsv_table(runs["per"].out),
         "unassigned_cmd": cb.fence(runs["unassigned"].command, "bash"),
-        "unassigned": cb.fence(runs["unassigned"].out, "tsv"),
+        "unassigned": cb.tsv_table(runs["unassigned"].out),
         "assigned": cb.fmt(assigned),
         "un": cb.fmt(un),
         "removed": cb.fmt(int(s["reads_removed"])),

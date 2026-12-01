@@ -27,7 +27,7 @@ def body(ctx, w, runs, templates):
             if mismatched is None and tags["BC"] != barcodes[sample]:
                 mismatched = (fields[0], sample)
     cb.check(wrong == 0 and correct == len(records), f"every read goes to its run's sample ({correct}, {wrong})")
-    view = ctx.sh(w, templates["view"].replace("{{sample}}", mismatched[1]).replace("{{read}}", mismatched[0]))
+    view = ctx.sh(w, templates["card"].replace("{{sample}}", mismatched[1]).replace("{{read}}", mismatched[0]))
     exact_n = sum(len(cb.sam_records(ctx, w, f"exact/{p.name}")) for p in (w / "exact").glob("*.bam"))
     site = sum(1 for s, _ in reads.values() if s[5:10] == "TGCAG")
     mine = {n: calls.get(n) for n in origin}
@@ -38,11 +38,13 @@ def body(ctx, w, runs, templates):
     values = {
         "study_link": cb.link("DRP001067", ctx.sources[("sra-carabus", "DRR021959.fastq")].url),
         "fetch": cb.fence(cb.fetch_command(ctx, "sra-carabus", "DRR021959.fastq"), "bash"),
-        "head_cmd": cb.fence(runs["head"].command, "bash"),
-        "head": cb.fence(runs["head"].out, "text"),
+        "barcodes": cb.tsv_head(w / "barcodes.tsv"),
+        "read": cb.console(runs["read"]),
         "demux": cb.fence(runs["demux"].command, "bash"),
-        "view_cmd": cb.fence(view.command, "bash"),
-        "view": cb.fence(view.out, "text"),
+        "card": cb.card(ctx, view, "inline", f"squint's card for read {mismatched[0]}: its 96 bases after the barcode, starting with "
+                        f"the PstI remnant, then the barcode as read in BC with its qualities and the read group {mismatched[1]}."),
+        "read_name": mismatched[0],
+        "sample": mismatched[1],
         "reads": cb.fmt(len(records)),
         "site": cb.fmt(site),
         "exact": cb.fmt(exact_n),

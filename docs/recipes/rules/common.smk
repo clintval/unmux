@@ -1,4 +1,4 @@
-TOOLS = [f"{CACHE}/bin/unmux", f"{CACHE}/bin/lima"]
+TOOLS = [f"{CACHE}/bin/unmux", f"{CACHE}/bin/lima", f"{CACHE}/bin/squint"]
 
 
 def download(key, name):

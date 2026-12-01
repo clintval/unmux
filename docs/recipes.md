@@ -1,15 +1,19 @@
 # unmux cookbook
 
-This page has recipes for common unmux jobs. Each one says when to use it, the data it ran on, the exact command, and an excerpt of what unmux printed or wrote, so you can see the result before running it on your own data.
+Recipes for common unmux jobs, each with the data it ran on, its command, and what it wrote.
 
-> [!NOTE]
-> Every command on this page was run with unmux 0.12.0 and samtools 1.25, and every output is copied from that run. The workflow in [`docs/recipes/`](recipes/) fetches the inputs, runs the recipes again, and rewrites this page.
+Every command ran with unmux 0.12.0, samtools 1.25, and squint 0.1.1.
 
-Commands are bash and run in a directory that holds their inputs. Log lines appear without their timestamps, and an excerpt that skips lines marks the gap with …. Header excerpts come from `samtools view --no-PG`, which keeps samtools' own `@PG` line out.
+Every output is copied from that run, and the workflow in [`docs/recipes/`](recipes/) rewrites this page.
+
+Commands are bash and run in a directory that holds their inputs.
+
+Records are drawn with [squint](https://github.com/clintval/squint), installed with bioconda as unmux is.
+
+Logs appear without timestamps, and an excerpt that skips lines marks the gap with ….
 
 ## Contents
 
-- [Concordance at a glance](#concordance-at-a-glance)
 - [Quick start](#quick-start)
   - [1. Three reads sorted by an inline barcode](#1-three-reads-sorted-by-an-inline-barcode)
 - [Conversions](#conversions)
@@ -43,36 +47,7 @@ Commands are bash and run in a directory that holds their inputs. Log lines appe
   - [24. Search windows wider than their tags](#24-search-windows-wider-than-their-tags)
 - [Data sources](#data-sources)
 - [Regenerating this page](#regenerating-this-page)
-
-## Concordance at a glance
-
-Each row counts, read by read, how unmux's calls compare with another tool's or with the truth, from the same results its recipe checks. A call is the sample, cell barcode, UMI or record each side gives a read, and a read pair counts once.
-
-| Recipe | Compared with | Reads compared | Same call | Different call | unmux only | Other only | Neither | Agreement | Main reason for differences |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [2](#2-paired-fastq-to-an-unmapped-bam) | samtools import | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; with `-r` for the read group |
-| [2](#2-paired-fastq-to-an-unmapped-bam) | fgbio 4.1.1 FastqToBam | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; with the same read group |
-| [2](#2-paired-fastq-to-an-unmapped-bam) | fgumi 0.9.0 extract | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; with the same read group |
-| [3](#3-unmapped-bam-back-to-paired-fastq) | samtools fastq -T RG | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; samtools' tab before the tags read as a space |
-| [4](#4-what-plain-sam-or-bam-pass-through-keeps-and-changes) | samtools reset | 2 | 2 | 0 | 0 | 0 | 0 | 100% | none; RG left out |
-| [5](#5-split-an-aligned-bam-by-read-group) | samtools split | 17 | 17 | 0 | 0 | 0 | 0 | 100% | none; headers aside |
-| [6](#6-join-read-pairs-end-to-end-for-change-seq) | mergeReads() of CHANGE-seq | 3,406 | 3,406 | 0 | 0 | 0 | 0 | 100% | none |
-| [7](#7-dual-index-demultiplexing-with-a-sample-sheet) | UDiTaS's demultiplex() rules | 20,000 | 20,000 | 0 | 0 | 0 | 0 | 100% | none |
-| [7](#7-dual-index-demultiplexing-with-a-sample-sheet) | fqtk 0.5.0 | 20,000 | 20,000 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 2 --min-mismatch-delta 1` |
-| [8](#8-undetermined-reads-and-a-phix-bin) | the run of each pair, and the UDiTaS rules within fig2b | 27,000 | 19,997 | 0 | 0 | 3 | 7,000 | 99.98% | fig2b pairs that match the PhiX k-mers (3) |
-| [9](#9-inline-barcodes-into-unmapped-bams) | the run each read came from | 8,000 | 8,000 | 0 | 0 | 0 | 0 | 100% | none |
-| [9](#9-inline-barcodes-into-unmapped-bams) | fqtk 0.5.0 | 8,000 | 8,000 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-mismatch-delta 1` |
-| [10](#10-random-duplex-umis-into-rx) | fgbio 4.1.1 FastqToBam | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--read-structures 10M1S+T 10M1S+T` |
-| [10](#10-random-duplex-umis-into-rx) | fgumi 0.9.0 extract | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--read-structures 10M1S+T 10M1S+T` |
-| [11](#11-fixed-duplex-umis-corrected-to-a-list) | fgbio 4.1.1 CorrectUmis | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-distance 1` |
-| [11](#11-fixed-duplex-umis-corrected-to-a-list) | fgumi 0.9.0 correct | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-distance 1` |
-| [12](#12-10x-chromium-cell-barcodes-and-umis) | the whole 10x keeplist | 100,000 | 97,291 | 0 | 0 | 0 | 2,709 | 100% | none |
-| [13](#13-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, tutorial files | 10,000 | 3,473 | 6 | 3,637 | 211 | 2,673 | 47.40% | 43 of the tutorial's 192 round-1 barcodes are this library's |
-| [13](#13-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, this library's lists | 10,000 | 7,116 | 0 | 0 | 0 | 2,884 | 100% | none |
-| [17](#17-nanopore-native-barcodes-at-both-ends) | the run each read came from | 4,800 | 4,748 | 0 | 0 | 52 | 0 | 98.91% | reads left unclassified (52) |
-| [18](#18-pacbio-barcode-pairs-compared-with-lima) | lima 26.2.1 | 1,922 | 1,253 | 0 | 11 | 8 | 650 | 98.50% | lima's score filter (11); one end beyond unmux's budget (8) |
-
-Agreement is the share of same calls among the reads that at least one side calls; reads that neither calls are left out of it.
+- [Concordance at a glance](#concordance-at-a-glance)
 
 ## Quick start
 
@@ -127,13 +102,13 @@ r3	GGGGGGGGTTTTACGTACGT	RG:Z:reads
 
 ## Conversions
 
-Format conversions with nothing to demultiplex: unmux as a converter between FASTQ, SAM and BAM, compared with samtools.
+Conversions with nothing to demultiplex, between FASTQ, SAM, and BAM, compared with samtools.
 
 ### 2. Paired FASTQ to an unmapped BAM
 
-Use this to store raw read pairs as one unmapped BAM (uBAM), the input many alignment workflows such as GATK's expect, with a read group on every record.
+Store read pairs as one unmapped BAM, with a read group on every record.
 
-**Data:** the first 2,000 read pairs of SRA run [SRR390728](https://www.ncbi.nlm.nih.gov/sra/SRR390728), fetched with fg-sra:
+**Data:** the first 2,000 read pairs of SRA run [SRR390728](https://www.ncbi.nlm.nih.gov/sra/SRR390728), as `sampleA_R1.fastq.gz` and `sampleA_R2.fastq.gz`:
 
 ```bash
 fg-sra fastq --min-spot-id 1 --max-spot-id 2000 --r1 SRR390728_1.fastq --r2 SRR390728_2.fastq SRR390728
@@ -145,35 +120,22 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-The log reports what unmux read and wrote:
-
-```text
-[INFO  unmux::demux] pool=sampleA: 2 input(s), 1 output(s), 0 group(s), 0 extract(s), 0 template(s), 0 SAM tag(s)
-[INFO  unmux::demux]   input  0: sampleA_R1.fastq.gz (FASTQ)
-[INFO  unmux::demux]   input  1: sampleA_R2.fastq.gz (FASTQ)
-[INFO  unmux::demux]   output 0: sampleA.unmapped.bam (BAM)
-[INFO  unmux::demux] threads=8: 8 worker(s) read, match, and compress; 0 decode BAM or CRAM input
-[INFO  unmux::demux] Demultiplexed 2,000 records
-[INFO  unmux::metrics] metrics pool=sampleA: 2,000 reads (0 assigned, 2,000 pass-through, 0 unassigned, 0 removed) frac_assigned=0.0000 frac_bases_unextracted=0.0000 mean_read_len_by_input=36,36
+```console
+❯ samtools view -H --no-PG sampleA.unmapped.bam | grep -v '^@PG'
+@HD	VN:1.6	SO:unsorted	GO:query
+@RG	ID:sampleA	SM:sampleA	LB:sampleA	PL:ILLUMINA
 ```
 
 ```bash
-samtools view --no-PG -h sampleA.unmapped.bam | head -n 5
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
-```text
-@HD	VN:1.6	SO:unsorted	GO:query
-@RG	ID:sampleA	SM:sampleA	LB:sampleA	PL:ILLUMINA
-@PG	ID:unmux	PN:unmux	VN:0.12.0	CL:unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz --rg-tag PL=ILLUMINA --out sampleA.unmapped.bam
-SRR390728.1	77	*	0	0	*	*	0	0	CATTCTTCACGTAGTTCTCGAGCCTTGGTTTTCAGC	;;;;;;;;;;;;;;;;;;;;;;;;;;;9;;665142	RG:Z:sampleA
-SRR390728.1	141	*	0	0	*	*	0	0	GATGGAGAATGACTTTGACAAGCTGAGAGAAGNTNC	;;;;;;;;;;;;;;;;;;;;;;;;;;;;;96&&&&(	RG:Z:sampleA
-```
+<img src="recipes/img/fastq_to_ubam.svg" width="100%" alt="squint&#x27;s card for read pair SRR390728.1: R1 and R2, each 36 bases over a cycle axis with a quality strip and the read group sampleA.">
 
-Every record carries `RG:Z:sampleA`. The pool, which becomes the read group's ID, SM and LB, defaults to the common stem of the input names; set it with `--pool`.
+- Each record keeps its read's name, bases and qualities, with flags 77 and 141 and MAPQ 0.
+- The read group takes its name from the input names; set it with `--pool`.
 
-Each of the 4,000 records has the name, bases and qualities of its FASTQ read, flags 77 and 141 for the two reads of a pair, MAPQ 0, and no tag but RG.
-
-Given the same read group with `-r`, `samtools import` writes the same records:
+Given the same read group, `samtools import` writes the same records:
 
 ```bash
 samtools import -r ID:sampleA -r SM:sampleA -r LB:sampleA -r PL:ILLUMINA \
@@ -185,7 +147,7 @@ diff <(samtools view samtools.unmapped.bam) <(samtools view sampleA.unmapped.bam
 identical
 ```
 
-**Compared with fgbio 4.1.1 FastqToBam and fgumi 0.9.0 extract.** Both make an unmapped BAM from FASTQ, and with no read structures each FASTQ is one read of the pair. Given the same read group, they write the records unmux writes:
+Given the same read group, fgbio 4.1.1 FastqToBam and fgumi 0.9.0 extract write them too:
 
 ```bash
 fgbio FastqToBam --input sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -204,8 +166,6 @@ fgbio identical
 fgumi identical
 ```
 
-Per read pair, against unmux:
-
 | Reads | fgbio FastqToBam | fgumi extract |
 | --- | ---: | ---: |
 | Same call from both | 2,000 | 2,000 |
@@ -214,25 +174,24 @@ Per read pair, against unmux:
 | A call from the other tool only | 0 | 0 |
 | No call from either | 0 | 0 |
 
-The headers differ only in their `@PG` lines: fgumi and unmux each add one, which fgbio leaves out.
-
 How unmux expresses their settings, with their read structures in [recipe 10](#10-random-duplex-umis-into-rx):
 
 | fgbio FastqToBam | fgumi extract | unmux |
 | --- | --- | --- |
 | `--input`, one FASTQ per read | `--inputs` | the inputs, in order |
 | no `--read-structures`, for one or two FASTQs of template reads | the same | no `--extract` or `--template`, so each input is one read of the pair |
-| `--sample`, `--library` and `--read-group-id` | the same | `--pool`, one value for ID, SM and LB |
+| `--sample`, `--library` and `--read-group-id` | the same | `--pool`, one value for ID, SM, and LB |
 | `--platform`, `illumina` by default, and the other `@RG` fields, such as `--platform-unit` | the same | `--rg-tag`, such as `PL=ILLUMINA` or `PU=run1.lane1`, with no PL by default |
 | no equivalent | `--interleaved`, both reads of a pair in one FASTQ | found from the mate names, and turned off with `--per-record` |
 | `--sort`, records in name order | no equivalent | no equivalent: records keep the input order |
 | `--comment`, `@CO` header lines | the same | no equivalent |
 
-What fgbio and fgumi do that unmux does not: they can add `@CO` lines to the header, and FastqToBam can sort the records by name, where unmux keeps the order of the input.
+- The headers differ only in their `@PG` lines: fgumi and unmux each add one, and fgbio none.
+- fgbio and fgumi can add `@CO` header lines, and FastqToBam can sort by name; unmux keeps the input order.
 
 ### 3. Unmapped BAM back to paired FASTQ
 
-Use this to hand reads stored in an unmapped BAM to a tool that wants FASTQ. The `%ordinal` placeholder writes one file per read of the pair.
+Write the reads of an unmapped BAM back to FASTQ, one file per read of the pair.
 
 **Data:** the unmapped BAM from [recipe 2](#2-paired-fastq-to-an-unmapped-bam).
 
@@ -240,23 +199,22 @@ Use this to hand reads stored in an unmapped BAM to a tool that wants FASTQ. The
 unmux sampleA.unmapped.bam --out "sampleA.R%ordinal.fastq.gz"
 ```
 
-```text
+```console
+❯ ls sampleA.R*.fastq.gz
 sampleA.R1.fastq.gz
 sampleA.R2.fastq.gz
-```
-
-```bash
-gzip -dc sampleA.R1.fastq.gz | head -n 4
-```
-
-```text
+❯ gzip -dc sampleA.R1.fastq.gz | head -n 4
 @SRR390728.1 RG:Z:sampleA
 CATTCTTCACGTAGTTCTCGAGCCTTGGTTTTCAGC
 +
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;9;;665142
 ```
 
-The tags of each record, here the read group, go into the FASTQ comment. The files match `samtools fastq -T RG` once its tab before the tags is read as a space:
+- The placeholder `%ordinal` writes one file per read of the pair.
+- Each record's tags, here the read group, go into the FASTQ comment.
+- Bases and qualities equal the original FASTQ for all 2,000 pairs.
+
+The files match `samtools fastq -T RG` once its tab before the tags is read as a space:
 
 ```bash
 samtools fastq -T RG -1 samtools.R1.fastq.gz -2 samtools.R2.fastq.gz sampleA.unmapped.bam
@@ -270,63 +228,27 @@ R1 identical
 R2 identical
 ```
 
-Bases and qualities equal the original FASTQ for all 2,000 pairs.
-
 ### 4. What plain SAM or BAM pass-through keeps and changes
 
-Use this to pass aligned reads through unmux with their alignments, or to get an unmapped copy of them, to realign them or share them without the alignment, as `samtools reset` does.
+Pass aligned reads through with their alignments, or write an unmapped copy of them.
 
-**Data:** two aligned Nanopore reads with modified-base calls (MM/ML), one on each strand ([fwd_rev_modbase_records.bam](https://raw.githubusercontent.com/nanoporetech/modkit/5cecc3fb3a9336068d9e3c68d5c08d678153dd2c/tests/resources/fwd_rev_modbase_records.bam)).
+**Data:** two aligned Nanopore reads with MM/ML modification calls, one per strand ([fwd_rev_modbase_records.bam](https://raw.githubusercontent.com/nanoporetech/modkit/5cecc3fb3a9336068d9e3c68d5c08d678153dd2c/tests/resources/fwd_rev_modbase_records.bam)).
 
-A single aligned input written to SAM or BAM with no `--template` keeps its alignments:
+With no `--template`, one aligned input written to SAM or BAM keeps its alignments:
 
 ```bash
 unmux modbam.aligned.bam --out modbam.kept.bam
 ```
 
-The input's header without its 34 `@SQ` lines, the first six columns of its records, and the tags of the first record:
-
 ```bash
-samtools view --no-PG -H modbam.aligned.bam | grep -v '^@SQ' | cut -c 1-100
-samtools view modbam.aligned.bam | cut -f 1-6
-samtools view modbam.aligned.bam | head -n 1 | cut -f 12- | tr '\t' '\n' | cut -d : -f 1 | paste -s -d ' ' -
+squint -n 1 modbam.kept.bam
 ```
 
-```text
-@HD	VN:1.5	SO:coordinate	ob:0.0.2
-@PG	ID:basecaller	PN:bonito	VN:0.6.1	CL:bonito basecaller dna_r10.4.1_e8.2_400bps_hac@v3.5.2 subsets
-@PG	ID:aligner	PN:minimap2	VN:2.24	DS:mappy
-@PG	ID:samtools	PN:samtools	PP:aligner	VN:1.16.1	CL:samtools sort bc_anchored_hac_synthetic_ground_t
-@RG	ID:5598049b1b3264566b162bf035344e7ec610d608_dna_r10.4.1_e8.2_400bps_hac@v3.5.2	PL:ONT	DT:2022-08
-068ce426-129e-4870-bd34-16cd78edaa43	0	oligo_1512_adapters	1	9	9S16M1D45M1D13M1D18M1I13M1D4M4S
-e3a491b7-4e53-48f2-b75f-fa62a74ab729	16	oligo_1512_adapters	16	44	4S5M2D72M1D8M2D10M1D6M1I30M12S
-NM MD RG qs ns ts mx ch st du rn f5 sm sd sv mv MM ML
-```
+<img src="recipes/img/passthrough_kept.svg" width="100%" alt="squint's picture of the first read kept with its alignment: the read over the reference with its quality, 5hmC and 5mC strips, and its record's CIGAR and NM.">
 
-The same for the output:
-
-```bash
-samtools view --no-PG -H modbam.kept.bam | grep -v '^@SQ' | cut -c 1-100
-samtools view modbam.kept.bam | cut -f 1-6
-samtools view modbam.kept.bam | head -n 1 | cut -f 12- | tr '\t' '\n' | cut -d : -f 1 | paste -s -d ' ' -
-```
-
-```text
-@HD	VN:1.5	SO:coordinate	ob:0.0.2
-@RG	ID:modbam.aligned	SM:modbam.aligned	LB:modbam.aligned
-@PG	ID:basecaller	PN:bonito	VN:0.6.1	CL:bonito basecaller dna_r10.4.1_e8.2_400bps_hac@v3.5.2 subsets
-@PG	ID:aligner	PN:minimap2	VN:2.24	DS:mappy
-@PG	ID:samtools	PN:samtools	PP:aligner	VN:1.16.1	CL:samtools sort bc_anchored_hac_synthetic_ground_t
-@PG	ID:unmux	PN:unmux	VN:0.12.0	CL:unmux modbam.aligned.bam --out modbam.kept.bam	PP:samtools
-068ce426-129e-4870-bd34-16cd78edaa43	0	oligo_1512_adapters	1	9	9S16M1D45M1D13M1D18M1I13M1D4M4S
-e3a491b7-4e53-48f2-b75f-fa62a74ab729	16	oligo_1512_adapters	16	44	4S5M2D72M1D8M2D10M1D6M1I30M12S
-NM MD RG qs ns ts mx ch st du rn f5 sm sd sv mv MM ML
-```
-
-What changes:
-
-- Each record keeps its flag, position, MAPQ and CIGAR, its bases and qualities in reference orientation, and its tags, the alignment tags MD, NM included; only RG:Z becomes the pool.
-- The header keeps the input's `@HD`, `@SQ` and `@PG` lines and adds an unmux `@PG` line, while the pool's read group replaces the input's `@RG` line and its fields, such as `PL:ONT`.
+- Each record keeps its flag, position, MAPQ, CIGAR, bases, qualities, and tags; only RG:Z becomes the pool.
+- The header keeps `@HD`, `@SQ`, and `@PG`, adds unmux's `@PG`, and swaps `@RG` for the pool's, `PL:ONT` and all.
+- Records kept with their alignments cannot go to CRAM: unmux refuses the run and asks for SAM or BAM.
 
 Apart from RG:Z, the records equal the input's:
 
@@ -338,36 +260,23 @@ diff <(samtools view -x RG modbam.aligned.bam) <(samtools view -x RG modbam.kept
 identical
 ```
 
-Records kept with their alignments cannot be written to CRAM: unmux refuses such a run before it writes a file and asks for SAM or BAM, which `samtools view -C` can convert afterwards.
-
-**An unmapped copy.** A record that a template builds is unmapped, as its bases are new, so a template of the whole read gives an unmapped copy of each:
+A template of the whole read writes an unmapped copy of each, as `samtools reset` does:
 
 ```bash
 unmux modbam.aligned.bam --extract "read=0:0:end" --template read --out modbam.unmapped.bam
 ```
 
 ```bash
-samtools view --no-PG -H modbam.unmapped.bam
-samtools view modbam.unmapped.bam | cut -f 1-6
-samtools view modbam.unmapped.bam | head -n 1 | cut -f 12- | tr '\t' '\n' | cut -d : -f 1 | paste -s -d ' ' -
+squint -n 1 modbam.unmapped.bam
 ```
 
-```text
-@HD	VN:1.6	SO:unsorted	GO:query
-@RG	ID:modbam.aligned	SM:modbam.aligned	LB:modbam.aligned
-@PG	ID:unmux	PN:unmux	VN:0.12.0	CL:unmux modbam.aligned.bam --extract read=0:0:end --template read --out modbam.unmapped.bam
-068ce426-129e-4870-bd34-16cd78edaa43	4	*	0	0	*
-e3a491b7-4e53-48f2-b75f-fa62a74ab729	4	*	0	0	*
-RG qs ns ts mx ch st du rn f5 sm sd sv mv MM ML
-```
+<img src="recipes/img/passthrough_unmapped.svg" width="100%" alt="squint's card for the unmapped copy of the first read: its bases over a cycle axis with a quality strip, then its tags, MM and ML among them.">
 
-What changes:
+- Each record becomes unmapped, and the reverse-strand read gets back its sequenced orientation.
+- Alignment tags, here MD, NM, are dropped; per-read tags such as MM and ML are kept.
+- The header holds `SO:unsorted GO:query`, the pool's read group, and unmux's `@PG`, with no `@SQ`.
 
-- Each record becomes unmapped: flag 4, no position or CIGAR, MAPQ 0. The read on the reverse strand (flag 16) gets back its sequenced orientation, bases and qualities.
-- Tags that describe the alignment are dropped, here MD, NM; per-read tags such as MM, ML and the basecaller's tags are kept.
-- The header declares `SO:unsorted GO:query` in `@HD` and holds only the pool's read group and an unmux `@PG` line; the input's `@SQ`, `@RG` and `@PG` lines are not kept.
-
-Apart from RG:Z, which `samtools reset` leaves as it was, the records equal those it writes, tags and all:
+Apart from RG:Z, which `samtools reset` leaves as it was, the records equal those it writes:
 
 ```bash
 samtools reset -o reset.bam modbam.aligned.bam
@@ -378,16 +287,13 @@ diff <(samtools view -x RG reset.bam) <(samtools view -x RG modbam.unmapped.bam)
 identical
 ```
 
-The workflow also checks that MM and ML are unchanged on both records and that the reverse-strand read is the reverse complement of its aligned SEQ.
-
-> [!TIP]
-> To write aligned records to one file per read group, each under its own input `@RG` line, use a read-group split, as in [recipe 5](#5-split-an-aligned-bam-by-read-group).
+- To write aligned records to one file per read group, see [recipe 5](#5-split-an-aligned-bam-by-read-group).
 
 ### 5. Split an aligned BAM by read group
 
-Use this to separate an aligned SAM or BAM that holds several read groups, such as lanes or samples, into one file per read group with the alignments kept whole.
+Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
 
-**Data:** 34 aligned records in two read groups, some with no read group or one missing from the header ([split.sam](https://raw.githubusercontent.com/samtools/samtools/7162950d0988480faeddeb49f03520737e13a9c4/test/split/split.sam)).
+**Data:** 34 aligned records in two read groups, some with no read group or one the header lacks ([split.sam](https://raw.githubusercontent.com/samtools/samtools/7162950d0988480faeddeb49f03520737e13a9c4/test/split/split.sam)).
 
 ```bash
 unmux sampleA.sam \
@@ -397,31 +303,23 @@ unmux sampleA.sam \
   --unassigned by_rg/unknown.bam
 ```
 
-```bash
-for f in by_rg/*.bam; do echo "$f $(samtools view -c "$f")"; done
-```
-
-```text
+```console
+❯ for f in by_rg/*.bam; do echo "$f $(samtools view -c "$f")"; done
 by_rg/grp1.bam 14
 by_rg/grp2.bam 14
 by_rg/unknown.bam 6
-```
-
-```bash
-samtools view --no-PG -H by_rg/grp1.bam | grep -v '^@CO'
-```
-
-```text
+❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
 @HD	VN:1.4	SO:coordinate
 @SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
 @SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
 @SQ	SN:ref3_unused	LN:70	M5:5fdd18c2c6ecac4838996d029bf395b5
 @RG	ID:grp1	DS:Group 1	LB:Library 1	SM:Sample
-@PG	ID:prog1	PN:emacs	CL:emacs	VN:23.1.1
-@PG	ID:unmux	PN:unmux	VN:0.12.0	CL:unmux sampleA.sam --group rg=@RG --sample-from-group rg --out by_rg/%sample.bam --unassigned by_rg/unknown.bam	PP:prog1
 ```
 
-Each file has only its own `@RG` line, and the records are those `samtools split` writes:
+- Each file keeps the input's header and records, with only its own `@RG` line.
+- Records with no read group, or one the header lacks, go to `unknown.bam`.
+
+The records are those `samtools split` writes:
 
 ```bash
 samtools split --no-PG -u unknown.samtools.bam -f "%!.samtools.bam" sampleA.sam
@@ -436,7 +334,7 @@ grp2 identical
 unknown identical
 ```
 
-The headers differ only in where `@SQ` sits and the added unmux `@PG` line:
+The headers differ only in where `@SQ` sits and in unmux's `@PG` line:
 
 ```bash
 diff <(samtools view --no-PG -H by_rg/grp1.bam) <(samtools view --no-PG -H grp1.samtools.bam)
@@ -455,23 +353,24 @@ diff <(samtools view --no-PG -H by_rg/grp1.bam) <(samtools view --no-PG -H grp1.
 > @SQ	SN:ref3_unused	LN:70	M5:5fdd18c2c6ecac4838996d029bf395b5
 ```
 
-> [!TIP]
-> With `--group "rg=@RG::SM"` the files are per sample, merging the read groups of one sample, and `@RG::SM::LB` adds a library level for `--out "%sample.%sub_sample.bam"`.
+- With `--group "rg=@RG::SM"` the files are per sample, and `@RG::SM::LB` adds a library level.
 
 ### 6. Join read pairs end to end for CHANGE-seq
 
-Use this to turn read pairs into the single reads that CIRCLE-seq and CHANGE-seq align: the pipeline's `mergeReads()` writes the reverse complement of R1 followed by R2, with R1's qualities reversed, so both reads of a cleaved site line up on one strand.
+Join each read pair end to end, as CIRCLE-seq and CHANGE-seq align it: R1 reverse-complemented, then R2.
 
-**Data:** the treated (2,439 pairs) and control (967 pairs) test libraries of the CHANGE-seq pipeline ([TEST.r1.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST.r1.fastq.gz), [TEST.r2.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST.r2.fastq.gz), [TEST_control.r1.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST_control.r1.fastq.gz), [TEST_control.r2.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST_control.r2.fastq.gz)).
+**Data:** the CHANGE-seq pipeline's test libraries, 2,439 treated pairs and 967 control pairs:
 
-```bash
-gzip -dc TEST.r1.fastq.gz | head -n 2 | cut -c 1-70
-gzip -dc TEST.r2.fastq.gz | head -n 2 | cut -c 1-70
-```
+- [TEST.r1.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST.r1.fastq.gz)
+- [TEST.r2.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST.r2.fastq.gz)
+- [TEST_control.r1.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST_control.r1.fastq.gz)
+- [TEST_control.r2.fastq.gz](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/test/data/input/TEST_control.r2.fastq.gz)
 
-```text
+```console
+❯ gzip -dc TEST.r1.fastq.gz | head -n 2 | cut -c 1-70
 @M01326:241:000000000-AHF83:1:1101:16662:2289 1:N:0:3
 CCGTCTGGGACTCTGCATCTTTCAGACCCACCTGTCCTCTTGAACTTAGCCCTCCCTAACTTGGGAGCAA
+❯ gzip -dc TEST.r2.fastq.gz | head -n 2 | cut -c 1-70
 @M01326:241:000000000-AHF83:1:1101:16662:2289 2:N:0:3
 CTTGAAAAACTCTTTTTGTGGAATTTGCAAGTGGAGATTTCAGCCGCTTTGAGGTCCATGGTAGAAAAGG
 ```
@@ -488,36 +387,41 @@ unmux TEST_control.r1.fastq.gz TEST_control.r2.fastq.gz \
 ```
 
 ```bash
-gzip -dc TEST_merged.fastq.gz | head -n 2 | cut -c 1-70
+samtools import -0 TEST_merged.fastq.gz | squint -n 1
 ```
 
-```text
-@M01326:241:000000000-AHF83:1:1101:16662:2289
-GCACATTTAGAGTGTGCCTGTGTGTCTGTGTTGGAGAGGTCTGCTGCAGAGCCCAGGGCATCCCCCAACC
-```
+<img src="recipes/img/changeseq.svg" width="100%" alt="squint's card for the first joined read: its 302 bases, R1 reverse-complemented then R2, over a cycle axis with a quality strip.">
 
-The `~` reverse-complements the R1 stream, qualities reversed with it, and `+` joins the two streams into one read. Every merged read of both libraries equals what [mergeReads.py](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/changeseq/mergeReads.py) writes for its pair, bases and qualities, and keeps the pair's name without its comment.
+- The `~` reverse-complements the R1 stream, its qualities reversed with it.
+- The `+` joins the two streams into one read, named for the pair without its comment.
+- Every joined read of both libraries equals what [mergeReads.py](https://raw.githubusercontent.com/tsailabSJ/changeseq/742427fb1ee9e016d247fa263039f1cd349a42cf/changeseq/mergeReads.py) writes, bases and qualities.
 
 ## Illumina demultiplexing
 
-Short-read runs split by index reads or inline barcodes, with reads of known origin so each result can be scored.
+Short-read runs split by index reads or inline barcodes, with reads of known origin to score each call.
 
 ### 7. Dual-index demultiplexing with a sample sheet
 
-Use this to split a pooled Illumina run into per-sample unmapped BAMs when the index reads are in their own files, here with a UMI after the i5 index in I2, as in UDiTaS (Giannoukos et al. 2018), a method for measuring gene-editing outcomes.
+Split an Illumina run into per-sample BAMs by its two index reads and a sample sheet.
 
-**Data:** the first 20,000 reads of the UDiTaS fig2b MiSeq run, with its sample sheet ([Undetermined_S0_L001_R1_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_R1_001.fastq.gz), [Undetermined_S0_L001_R2_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_R2_001.fastq.gz), [Undetermined_S0_L001_I1_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_I1_001.fastq.gz), [Undetermined_S0_L001_I2_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_I2_001.fastq.gz), [sample_info.csv](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/sample_info.csv)). Its 10 samples share the i5 index N504 and each has its own i7. I1 is the 8 bp i7 index; I2 is the 8 bp i5 index followed by a 10 bp UMI:
+**Data:** the first 20,000 reads of the UDiTaS fig2b MiSeq run, with its sample sheet:
 
-```bash
-gzip -dc Undetermined_S0_L001_I1_001.fastq.gz | head -n 4
-gzip -dc Undetermined_S0_L001_I2_001.fastq.gz | head -n 4
-```
+- [Undetermined_S0_L001_R1_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_R1_001.fastq.gz)
+- [Undetermined_S0_L001_R2_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_R2_001.fastq.gz)
+- [Undetermined_S0_L001_I1_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_I1_001.fastq.gz)
+- [Undetermined_S0_L001_I2_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/Undetermined_S0_L001_I2_001.fastq.gz)
+- [sample_info.csv](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2b/sample_info.csv)
 
-```text
+- Its 10 samples share the i5 index N504, and each has its own i7.
+- I1 is the 8 bp i7 index; I2 is the 8 bp i5 index, then a 10 bp UMI.
+
+```console
+❯ gzip -dc Undetermined_S0_L001_I1_001.fastq.gz | head -n 4
 @M03958:36:000000000-B85D5:1:1101:9410:1062 1:N:0:0
 NATCTCCT
 +
 #8BCCGGG
+❯ gzip -dc Undetermined_S0_L001_I2_001.fastq.gz | head -n 4
 @M03958:36:000000000-B85D5:1:1101:9410:1062 2:N:0:0
 NGAGTAGAGGATTTTTGT
 +
@@ -535,20 +439,27 @@ awk -F , 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; print "id\tseq"; next }
   !seen[$c["index_I2"]]++ { print $c["index_I2"] "\t" $c["barcode_I2"] }' sample_info.csv > i5.tsv
 ```
 
-```bash
-head -n 4 samples.tsv
-head -n 3 i7.tsv
-cat i5.tsv
-```
+The first rows of `samples.tsv`:
 
 ```tsv
 i7	i5	sample
 N701	N504	N701_N504
 N702	N504	N702_N504
-N703	N504	N703_N504
+…
+```
+
+The first rows of `i7.tsv`:
+
+```tsv
 id	seq
 N701	ATTCCGCT
 N702	GCATGATC
+…
+```
+
+The file `i5.tsv`:
+
+```tsv
 id	seq
 N504	AGAGTAGA
 ```
@@ -568,13 +479,8 @@ unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz 
   --metrics-per-sample metrics.per_sample.tsv
 ```
 
-Each index group searches only its index read and corrects one substitution, and a read is assigned when its i7 and i5 match one row of the sheet. The UMI is I2 from base 8 on (counting from 0), written to RX with its qualities in QX.
-
-```bash
-for f in bam/*.bam; do echo "$f $(samtools view -c -f 64 "$f")"; done
-```
-
-```text
+```console
+❯ for f in bam/*.bam; do echo "$f $(samtools view -c -f 64 "$f")"; done
 bam/N701_N504.unmapped.bam 1765
 bam/N702_N504.unmapped.bam 3221
 bam/N703_N504.unmapped.bam 2383
@@ -588,20 +494,20 @@ bam/N712_N504.unmapped.bam 2316
 ```
 
 ```bash
-samtools view bam/N702_N504.unmapped.bam | head -n 2 | cut -f 1,2,12-
+squint --tags -n 1 bam/N702_N504.unmapped.bam
 ```
 
-```text
-M03958:36:000000000-B85D5:1:1101:9738:1064	77	RX:Z:GCTTCGGTTA	QX:Z:GGGGGGGGGG	RG:Z:N702_N504
-M03958:36:000000000-B85D5:1:1101:9738:1064	141	RX:Z:GCTTCGGTTA	QX:Z:GGGGGGGGGG	RG:Z:N702_N504
-```
+<img src="recipes/img/uditas.svg" width="100%" alt="squint's card for the first read pair of sample N702_N504: R1 and R2 with their quality strips, both with the UMI in RX and its qualities in QX, and the read group N702_N504.">
 
-20,000 of 20,000 reads were assigned. To check every call, the workflow reimplements the rules of `demultiplex()` in UDiTaS's [uditas_helpers.py](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/uditas/uditas_helpers.py): each index exact, or one mismatch from its closest barcode, and the pair listed in the sheet. unmux makes the same call on all 20,000 reads. UDiTaS also masks bases below quality 12 to N before matching, which unmux does not do; no read here has such a base that pushes an index past one mismatch, and on a run that has them, UDiTaS would leave those reads unmatched where unmux assigns them. Where two barcodes are one mismatch from a read, UDiTaS takes the one listed first, while unmux's default `mode=nearest` leaves the read unassigned; the i7 barcodes here are at least 4 substitutions apart, so no read is one mismatch from two of them. RX and QX equal I2's bases and qualities from base 8 on, on every record.
+- Each index group searches only its own index read and corrects one substitution.
+- A read goes to the sheet row that holds both its indexes; its UMI goes to RX, with qualities in QX.
+- 20,000 of 20,000 reads were assigned, checked against UDiTaS's `demultiplex()` rules in [uditas_helpers.py](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/uditas/uditas_helpers.py).
+- unmux makes the same call as those rules on all 20,000 reads.
+- UDiTaS masks bases below Q12 to N before matching; unmux does not, and no call here changes.
+- Where two barcodes are one mismatch from a read, UDiTaS takes the first, and unmux leaves it unassigned.
+- The i7 barcodes here are at least 4 substitutions apart, so no read is one mismatch from two.
 
-> [!NOTE]
-> UDiTaS writes the UMI with low-quality bases masked to N. unmux writes the bases as read and their qualities to QX, so a later step can weigh them.
-
-**Compared with fqtk 0.5.0.** fqtk reads each read's barcodes from fixed positions given as read structures, and each sample's i7 and i5 joined in one `barcode` column:
+fqtk 0.5.0 reads the barcodes at fixed positions, and each sample's two indexes joined in one column:
 
 ```bash
 awk 'BEGIN { print "sample_id\tbarcode" } FNR == 1 { next }
@@ -627,7 +533,9 @@ fqtk demux \
   --output fqtk
 ```
 
-fqtk counts mismatches over the joined barcode, where unmux gives each index a budget of its own, so `--max-mismatches 2` admits one mismatch in each index, and `--min-mismatch-delta 1` takes the best sample when it beats the next by one, as unmux's default `mode=nearest` does for each index; with `--umi-in-name false` the read names stay as they are, so each read can be matched with unmux's. Per read, against unmux:
+- fqtk counts mismatches over the joined barcode, so `--max-mismatches 2` admits one in each index.
+- `--min-mismatch-delta 1` takes the best sample when it beats the next by one, as `mode=nearest` does.
+- With `--umi-in-name false` the read names stay as they are, so each read can be matched with unmux's.
 
 | Reads | these settings | fqtk's defaults |
 | --- | ---: | ---: |
@@ -637,7 +545,9 @@ fqtk counts mismatches over the joined barcode, where unmux gives each index a b
 | A call from fqtk only | 0 | 0 |
 | No call from either | 0 | 0 |
 
-With these settings fqtk makes unmux's call on all 20,000 reads. They would also admit two mismatches in one index, which unmux does not; no read here has that. With fqtk's defaults, one mismatch and a lead of two, the 172 reads with a mismatch in each index are left unmatched.
+- With these settings fqtk makes unmux's call on all 20,000 reads.
+- They would also admit two mismatches in one index, which unmux does not; no read here has that.
+- fqtk's defaults, one mismatch and a lead of two, leave unmatched the 172 reads with a mismatch in each index.
 
 How unmux expresses fqtk's settings:
 
@@ -645,7 +555,7 @@ How unmux expresses fqtk's settings:
 | --- | --- |
 | `--read-structures`, with `B` for the barcode bases of each read | a group's `loc`, such as `i7::loc=2:0:8` |
 | `--sample-metadata`, each sample's barcodes joined | `--sample-sheet`, a column per group, and a tag file per group |
-| `--max-mismatches`, over all the barcode bases | `dist`, for each group |
+| `--max-mismatches`, over all the barcode bases | `dist`, for each group, or over joined streams with `match=` |
 | `--min-mismatch-delta` | `mode=nearest`, the default, with `delta`, 1 unless set |
 | `M` segments, the UMI | `--extract` and `--tag "RX=umi"` |
 | `T` segments, written to one FASTQ per sample and read | `--template` and `--out` |
@@ -654,25 +564,39 @@ How unmux expresses fqtk's settings:
 | IUPAC codes in expected barcodes | IUPAC codes in tags |
 | `--header-format illumina` and `--umi-in-name` | no equivalent |
 
-What fqtk does that unmux does not: it can write FASTQ headers in the bcl2fastq style, with the sample barcode in the comment and the UMI in the read name. unmux writes tags such as BC and RX as SAM tags instead, in the record or in the FASTQ comment.
+- fqtk can write bcl2fastq-style headers, with the barcode in the comment and the UMI in the read name.
+- unmux writes the barcode and UMI as SAM tags instead, in the record or in the FASTQ comment.
 
 ### 8. Undetermined reads and a PhiX bin
 
-Use this to keep the reads that match no sample, the way `bcl-convert` writes Undetermined files, and to move spike-in reads such as PhiX into a bin of their own.
+Keep the reads that match no sample, as `bcl-convert` writes Undetermined files, and bin spike-ins such as PhiX.
 
-**Data:** a lane pooled from three real runs, so the origin of every read is known: the 20,000 fig2b reads of [recipe 7](#7-dual-index-demultiplexing-with-a-sample-sheet), the first 5,000 reads of UDiTaS's fig2c run, a library with an i5 that fig2b's sheet does not list ([Undetermined_S0_L001_R1_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2c/Undetermined_S0_L001_R1_001.fastq.gz) and its other reads), and 2,000 read pairs of the PhiX control run [SRR27862880](https://www.ncbi.nlm.nih.gov/sra/SRR27862880), fetched with fg-sra:
+**Data:** a lane pooled from three real runs, so the origin of every read is known:
+
+- the 20,000 fig2b reads of [recipe 7](#7-dual-index-demultiplexing-with-a-sample-sheet);
+- the first 5,000 reads of the fig2c run, whose i5 the fig2b sheet lacks ([Undetermined_S0_L001_R1_001.fastq](https://raw.githubusercontent.com/editasmedicine/uditas/658ad062acf2b073dd42523704fae9c71e14bd8a/data/fig2c/Undetermined_S0_L001_R1_001.fastq.gz));
+- 2,000 read pairs of the PhiX control run [SRR27862880](https://www.ncbi.nlm.nih.gov/sra/SRR27862880), fetched with fg-sra:
 
 ```bash
 fg-sra fastq --min-spot-id 1 --max-spot-id 2000 --r1 SRR27862880_1.fastq --r2 SRR27862880_2.fastq --defline '$sn $ri:N:0:$sg' SRR27862880
 ```
 
-SRA kept the PhiX run's index only in its spot group, `GGGGGGGG+AGATCTCG` (the i7 reads as G with no index on a two-color instrument), so the pool's I1 and I2 for those pairs are built from it, with every quality F. That is the only constructed part.
+- SRA kept the PhiX run's index only in its spot group, `GGGGGGGG+AGATCTCG`, so its I1 and I2 are built from it.
 
 The PhiX tags are 24-mers taken every 12 bases of the PhiX174 genome, [NC_001422.1](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_001422.1&rettype=fasta&retmode=text):
 
 ```bash
 awk '!/^>/ { seq = seq $0 } END { print "id\tseq"
   for (i = 1; i + 23 <= length(seq); i += 12) print "phix_" i "\t" substr(seq, i, 24) }' NC_001422.1.fasta > phix.tsv
+```
+
+The first rows of `phix.tsv`:
+
+```tsv
+id	seq
+phix_1	GAGTTTTATCGCTTCCATGACGCA
+phix_13	TTCCATGACGCAGAAGTTAACACT
+…
 ```
 
 ```bash
@@ -692,8 +616,6 @@ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
   --metrics-unassigned metrics.unassigned.tsv
 ```
 
-The `phix` group looks for any of the 24-mers on either strand of R1, and the `--remove` rule sends the reads it matches to their own files. A rule on the whole group removes a read on any match within `dist`, even where two tags match it equally well, which the default `mode=nearest` leaves unsettled: most PhiX reads hold several of the tags. The `--unassigned` pattern keeps the rest that match no sample, one file per input since `%source` is the input's number from 0 (R1, R2, I1, I2).
-
 ```bash
 for f in removed/*.fastq.gz fastq/Undetermined.*.fastq.gz; do
   echo "$f $(gzip -dc "$f" | wc -l | awk '{print $1 / 4}')"
@@ -711,31 +633,31 @@ fastq/Undetermined.2.fastq.gz 5000
 fastq/Undetermined.3.fastq.gz 5000
 ```
 
-```bash
-cat metrics.unassigned.tsv
-```
-
-```tsv
+```console
+❯ cat metrics.unassigned.tsv
 pool	reason	group	stream	reads	frac_of_pool
 lane1	no_sample			5000	0.185185
 ```
 
-The workflow checks every pair against its origin: the PhiX bin holds all 2,000 pairs of the PhiX run and 3 UDiTaS pairs, 1 whose R1 holds an exact PhiX 24-mer and 2 with one a substitution away from a tag. The bin is exactly the pairs whose R1 holds a 24-mer within one substitution of a tag, and in 1,995 of them two or more tags tie for the closest. Undetermined holds the other 5,000 fig2c pairs and nothing else, and the samples got the other 19,997 fig2b pairs, each in the sample [recipe 7](#7-dual-index-demultiplexing-with-a-sample-sheet) gives it.
-
-> [!TIP]
-> With `dist=0` in the `phix` group, the bin takes 1,994 PhiX pairs and 0 others: an exact match spares those UDiTaS reads but misses PhiX reads in which every tag that fits has an error.
-
-> [!TIP]
-> Add `minFindsPerGroup=1` to the i7 and i5 groups to have `metrics.unassigned.tsv` give the index group each Undetermined pair fails first: here i7 for the 2,333 whose I1 is more than one substitution from every i7 in the sheet, and i5 for the other 2,667. A `--remove` rule takes precedence over another group's find bound, so the PhiX run's pairs, which match neither index, still go to the PhiX bin, and every pair goes to the same output as above.
-
-> [!TIP]
-> Pass the `--out` pattern itself to `--unassigned` to keep unassigned reads in the `--out` file instead of a file of their own.
+- The `phix` group looks for the 24-mers on either strand of R1, and `--remove` bins the reads it matches.
+- A rule on a whole group removes a read on any match within `dist`, even where two tags tie.
+- The `--unassigned` pattern keeps the reads that match no sample, one file per input with `%source`.
+- The PhiX bin holds all 2,000 PhiX pairs and 3 UDiTaS pairs, 1 exact and 2 one substitution off.
+- Two or more tags tie for the closest in 1,995 of the binned pairs.
+- Undetermined holds the other 5,000 fig2c pairs, and the samples the other 19,997 fig2b pairs.
+- With `dist=0` in the `phix` group, the bin takes 1,994 PhiX pairs and 0 others.
+- With `minFindsPerGroup=1` on both index groups, the metrics give i7 for 2,333 pairs and i5 for 2,667.
+- Pass the `--out` pattern itself to `--unassigned` to keep unassigned reads in the `--out` files.
 
 ### 9. Inline barcodes into unmapped BAMs
 
-Use this when the sample barcode is the first bases of the read rather than an index read, as in RAD-seq: unmux checks the restriction site after it, demultiplexes on the barcode, trims it off, and keeps it in BC with its qualities in QT.
+Demultiplex reads by an inline barcode at their start, as in RAD-seq, and trim it off.
 
-**Data:** 250 reads of each of the 32 RAD-seq runs of ground beetles in study [DRP001067](https://www.ncbi.nlm.nih.gov/bioproject/PRJDB2148) (Takahashi et al. 2014), one run per sample, fetched with fg-sra and pooled one after another, so the sample of every read is known. Each 101 bp read starts with the sample's 5 bp barcode and the PstI site remnant TGCAG; the barcodes are the ones each run's BioSample record (SAMD00008878 to SAMD00008909) gives, at least 3 substitutions apart.
+**Data:** 250 reads of each of 32 RAD-seq runs of ground beetles, study [DRP001067](https://www.ncbi.nlm.nih.gov/bioproject/PRJDB2148) (Takahashi et al. 2014).
+
+- Each run is one sample, so the sample of every read is known.
+- Each 101 bp read starts with the sample's 5 bp barcode and the PstI site remnant TGCAG.
+- The barcodes are those of each run's BioSample record, at least 3 substitutions apart.
 
 ```bash
 for run in DRR0219{59..90}; do
@@ -743,16 +665,17 @@ for run in DRR0219{59..90}; do
 done
 ```
 
-```bash
-head -n 4 barcodes.tsv
-gzip -dc pool.fastq.gz | head -n 2
-```
+The first rows of `barcodes.tsv`:
 
-```text
+```tsv
 id	seq
 CR01	AAAAA
 CR02	AACCC
-CR03	AAGGG
+…
+```
+
+```console
+❯ gzip -dc pool.fastq.gz | head -n 2
 @DRR021959.1
 AAGAATGCAGGATATGGGATACAGACTCAGCCTTGTCGCAACCCGCACGGCACATCCGCTGCTCTGCTGGATTGCTGGGGAGTCCCCTGCATGGGAGGTTA
 ```
@@ -770,27 +693,21 @@ unmux pool.fastq.gz \
   --out "bam/%sample.unmapped.bam"
 ```
 
-The `site` group requires the remnant right after the barcode, so a read without it would be unassigned; the insert keeps the remnant, as RAD pipelines expect.
-
 A read whose barcode had one substitution:
 
 ```bash
-samtools view bam/CR01.unmapped.bam | awk '$1 == "DRR021959.1"' | cut -f 1,2,12-
+samtools view -h bam/CR01.unmapped.bam | grep -e '^@' -e '^DRR021959.1[[:space:]]' | squint --tags
 ```
 
-```text
-DRR021959.1	4	BC:Z:AAGAA	QT:Z:CCCFD	RG:Z:CR01
-```
+<img src="recipes/img/inline.svg" width="100%" alt="squint's card for read DRR021959.1: its 96 bases after the barcode, starting with the PstI remnant, then the barcode as read in BC with its qualities and the read group CR01.">
 
-All 8,000 reads went to their run's sample and none to a wrong one; 8,000 carry the remnant exactly. On every record BC and QT equal the read's first 5 bases and qualities, and the record holds the rest of the read.
+- The `site` group requires the remnant right after the barcode; the insert keeps it, as RAD pipelines expect.
+- BC and QT keep the barcode as read, here DRR021959.1's, corrected to CR01.
+- All 8,000 reads went to their run's sample, and 8,000 carry the remnant exactly.
+- The submitter split these runs allowing one substitution, so no read has more errors than `dist=1` corrects.
+- With `dist=0`, 7,829 reads are assigned and the 171 with a substitution in the barcode are not.
 
-> [!NOTE]
-> The submitter deposited these runs already split by barcode, allowing one substitution, so no read here has more errors than `dist=1` corrects.
-
-> [!TIP]
-> With `dist=0`, 7,829 reads are assigned and the 171 with a substitution in the barcode are not.
-
-**Compared with fqtk 0.5.0.** Run the same pool through fqtk, with one mismatch, as `dist=1` allows, and a lead of one over the next barcode, as the default `mode=nearest` asks; [recipe 7](#7-dual-index-demultiplexing-with-a-sample-sheet) gives how its settings map to unmux's:
+The same pool through fqtk 0.5.0, with one mismatch and a lead of one, as `dist=1` and `mode=nearest` ask:
 
 ```bash
 awk 'BEGIN { print "sample_id\tbarcode" } NR > 1 { print $1 "\t" $2 }' barcodes.tsv > fqtk.samples.tsv
@@ -810,28 +727,33 @@ fqtk demux \
 | A call from fqtk only | 0 |
 | No call from either | 0 |
 
-fqtk makes unmux's call on all 8,000 reads. It reads the barcode from a fixed read structure and has no check like the `site` group's; every read here has the remnant, so that check changes no call.
+- fqtk makes unmux's call on all 8,000 reads; [recipe 7](#7-dual-index-demultiplexing-with-a-sample-sheet) maps its settings to unmux's.
+- fqtk reads the barcode from a fixed read structure and has no check like the `site` group's.
 
 ## UMIs and duplex sequencing
 
-Unique molecular identifiers (UMIs) into the RX tag for duplex consensus calling, on reads from the nf-core/fastquorum tests.
+UMIs into the RX tag for duplex consensus calling, on reads from the nf-core/fastquorum tests.
 
 ### 10. Random duplex UMIs into RX
 
-Use this for duplex sequencing libraries with a random UMI at the start of each read: one RX tag gets both UMIs, R1's first, and the UMIs and spacers come off the reads, as fgbio's duplex workflow expects.
+Move the UMI at the start of each read into one RX tag, R1's first, and trim it off, as fgbio expects.
 
-**Data:** the 9,901 read pairs of SRR6109255 in the nf-core/fastquorum test set ([SRR6109255_1.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/tiny/SRR6109255_1.fastq.gz), [SRR6109255_2.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/tiny/SRR6109255_2.fastq.gz), [samplesheet.tiny.csv](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/samplesheets/samplesheet.tiny.csv)). The sample sheet gives the read structure `10M1S+T 10M1S+T`: in each read a 10 bp UMI and a 1 bp spacer, then the template. The spacer is a T in 98.2% of reads.
+**Data:** the 9,901 read pairs of SRR6109255 in the nf-core/fastquorum test set:
 
-```bash
-gzip -dc sampleA_R1.fastq.gz | head -n 4 | cut -c 1-60
-gzip -dc sampleA_R2.fastq.gz | head -n 4 | cut -c 1-60
-```
+- [SRR6109255_1.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/tiny/SRR6109255_1.fastq.gz)
+- [SRR6109255_2.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/tiny/SRR6109255_2.fastq.gz)
+- [samplesheet.tiny.csv](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/samplesheets/samplesheet.tiny.csv)
 
-```text
+- The sample sheet gives the read structure `10M1S+T 10M1S+T`: a 10 bp UMI and a 1 bp spacer, then the template.
+- The spacer is a T in 98.2% of reads.
+
+```console
+❯ gzip -dc sampleA_R1.fastq.gz | head -n 4 | cut -c 1-60
 @SRR6109255.184 184/1
 CGCCATACAATAATACTGAGGAAAAGGGAGCATTAAGATCGGAAGAGCACACGTCTGAAC
 +
 CCCCCGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
+❯ gzip -dc sampleA_R2.fastq.gz | head -n 4 | cut -c 1-60
 @SRR6109255.184 184/2
 TAATGCTCCCTTTTCCTCAGTATTATTGTATGGCGAGATCGGAAGAGCGTCGTGTAGGGA
 +
@@ -848,20 +770,17 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 ```
 
 ```bash
-samtools view sampleA.unmapped.bam | head -n 2 | cut -f 1,2,12-
-samtools view sampleA.unmapped.bam | head -n 2 | cut -f 10 | cut -c 1-49
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
-```text
-SRR6109255.184	77	RX:Z:CGCCATACAA-TAATGCTCCC	QX:Z:CCCCCGGGGG CCCCCGGGGG	RG:Z:sampleA
-SRR6109255.184	141	RX:Z:CGCCATACAA-TAATGCTCCC	QX:Z:CCCCCGGGGG CCCCCGGGGG	RG:Z:sampleA
-AATACTGAGGAAAAGGGAGCATTAAGATCGGAAGAGCACACGTCTGAAC
-TTTCCTCAGTATTATTGTATGGCGAGATCGGAAGAGCGTCGTGTAGGGA
-```
+<img src="recipes/img/duplex.svg" width="100%" alt="squint's card for the first read pair: both reads with their quality strips, each with the joined UMIs in RX and their qualities in QX.">
 
-On all 9,901 pairs, RX is R1's first 10 bases, a hyphen, then R2's, QX holds their qualities joined by a space, and both reads start after their spacer, at base 11 counting from 0. The pool, and so the read group, is the common stem of the input names, `SRR6109255`.
+- On all 9,901 pairs, RX holds R1's UMI, a hyphen, then R2's, and QX their qualities joined by a space.
+- Both reads start after their spacer, at base 11 counting from 0.
+- Keep R1's UMI first: a molecule's two strands carry A-B and B-A, and fgbio tells them apart by the order.
+- Next, align the reads, restore the tags with fgbio ZipperBams, and group them with `--strategy paired`.
 
-In this sample 870 of the 8,875 UMI pairs also appear swapped, as B-A for an A-B: 435 molecules read from both strands, in 1,042 read pairs. These are the pairs the paired strategy joins:
+In this sample 870 of the 8,875 UMI pairs also appear swapped, as B-A for an A-B:
 
 ```bash
 samtools view -f 64 sampleA.unmapped.bam | grep -o 'RX:Z:[^[:space:]]*' | cut -c 6- \
@@ -874,13 +793,9 @@ awk 'BEGIN { FS = "-" } { print $2 "-" $1 }' umi_pairs.txt | sort | comm -12 - u
 870
 ```
 
-> [!IMPORTANT]
-> Keep R1's UMI first. The read pairs from one strand of a molecule carry A-B and those from the other strand B-A, since their R1 starts from the other end. fgbio's paired strategy joins the two by that swap and tells the strands apart by it; sorting the two UMIs, or putting R2's first, would lose the strand.
+- They are 435 molecules read from both strands, in 1,042 read pairs, which the paired strategy joins.
 
-> [!TIP]
-> Next, align the reads, bring the tags back onto the alignments with fgbio ZipperBams, and run fgbio GroupReadsByUmi with `--strategy paired`, then CallDuplexConsensusReads.
-
-**Compared with fgbio 4.1.1 FastqToBam and fgumi 0.9.0 extract.** Both take the sample sheet's read structure, `10M1S+T 10M1S+T`, and write the UMIs to RX, with their qualities in QX when asked:
+fgbio 4.1.1 FastqToBam and fgumi 0.9.0 extract take the sheet's read structure and write the same 9,901 pairs:
 
 ```bash
 fgbio FastqToBam --input sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -893,18 +808,6 @@ fgumi extract --inputs sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --output fgumi.unmapped.bam
 ```
 
-```bash
-samtools view fgbio.unmapped.bam | head -n 1 | cut -f 1,2,12-
-samtools view fgumi.unmapped.bam | head -n 1 | cut -f 1,2,12-
-```
-
-```text
-SRR6109255.184	77	RG:Z:sampleA	QX:Z:CCCCCGGGGG CCCCCGGGGG	RX:Z:CGCCATACAA-TAATGCTCCC
-SRR6109255.184	77	RG:Z:sampleA	RX:Z:CGCCATACAA-TAATGCTCCC	QX:Z:CCCCCGGGGG CCCCCGGGGG
-```
-
-Per read pair, the flags, bases, qualities and tags of both records against unmux's, whatever the order of the tags:
-
 | Reads | fgbio FastqToBam | fgumi extract |
 | --- | ---: | ---: |
 | Same call from both | 9,901 | 9,901 |
@@ -913,7 +816,7 @@ Per read pair, the flags, bases, qualities and tags of both records against unmu
 | A call from the other tool only | 0 | 0 |
 | No call from either | 0 | 0 |
 
-The three write the same 9,901 pairs: RX joins the two UMIs with a hyphen, QX their qualities with a space, and each read starts after its spacer. Only the order of the tags differs, and the header: fgbio and fgumi add `PL:illumina`, their default platform, to the read group, and fgbio adds no `@PG` line.
+- Only the tag order and the header differ: fgbio and fgumi add `PL:illumina`, and fgbio adds no `@PG`.
 
 How unmux expresses their settings:
 
@@ -930,36 +833,45 @@ How unmux expresses their settings:
 | `--extract-umis-from-read-names` | the same | no equivalent |
 | no equivalent | `--annotate-read-names`, the UMIs added to each read name | no equivalent |
 
-What fgbio and fgumi do that unmux does not: they can take a UMI from the read name, where an upstream tool put it, and fgumi can add the UMIs to the read names. unmux takes UMIs from the bases only, and can correct them to a list as it reads them, as in [recipe 11](#11-fixed-duplex-umis-corrected-to-a-list).
+- fgbio and fgumi can take a UMI from the read name; unmux takes UMIs from the bases only.
+- unmux can also correct UMIs to a list as it reads them, as in [recipe 11](#11-fixed-duplex-umis-corrected-to-a-list).
 
 ### 11. Fixed duplex UMIs corrected to a list
 
-Use this for duplex kits with a fixed set of UMIs, such as IDT xGen cfDNA: each read's UMI is corrected to the list, RX gets the corrected pair, and OX keeps the bases as read with their qualities in BZ.
+Correct each read's UMI to a fixed list, as for IDT xGen cfDNA, keeping the UMIs as read in OX.
 
-**Data:** the nf-core/fastquorum test set for fixed UMIs and the UMI list ([synthetic_nonrandom_umi_1.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/synthetic-nonrandom-umi/synthetic_nonrandom_umi_1.fastq.gz), [synthetic_nonrandom_umi_2.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/synthetic-nonrandom-umi/synthetic_nonrandom_umi_2.fastq.gz), [idt-xgen-cfdna-umis.txt](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/umis/idt-xgen-cfdna-umis.txt), [samplesheet.nonrandom.csv](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/samplesheets/samplesheet.nonrandom.csv)). Its 9,901 read pairs are those of [recipe 10](#10-random-duplex-umis-into-rx) with the first 11 bases of each read, the random UMI and the base after it, replaced by 8 bases of quality I: one of the 32 IDT xGen cfDNA UMIs or, in 1,999 of the 19,802 reads, one substitution away from one. The rest of each read is unchanged. The read structure is `8M+T 8M+T`: an 8 bp UMI, then the template.
+**Data:** the nf-core/fastquorum test set for fixed UMIs, and the UMI list:
 
-```bash
-gzip -dc sampleA_R1.fastq.gz | head -n 4 | cut -c 1-60
-```
+- [synthetic_nonrandom_umi_1.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/synthetic-nonrandom-umi/synthetic_nonrandom_umi_1.fastq.gz)
+- [synthetic_nonrandom_umi_2.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/fastqs/synthetic-nonrandom-umi/synthetic_nonrandom_umi_2.fastq.gz)
+- [idt-xgen-cfdna-umis.txt](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/umis/idt-xgen-cfdna-umis.txt)
+- [samplesheet.nonrandom.csv](https://raw.githubusercontent.com/nf-core/test-datasets/2ca9f8176f1f40ec1124c5182c58524766c95411/testdata/samplesheets/samplesheet.nonrandom.csv)
 
-```text
+- Its 9,901 pairs are those of [recipe 10](#10-random-duplex-umis-into-rx), with each read's first 11 bases replaced by an 8 bp UMI.
+- Each UMI is one of the 32 IDT xGen cfDNA UMIs or, in 1,999 of the 19,802 reads, one substitution away.
+- The read structure is `8M+T 8M+T`: an 8 bp UMI, then the template.
+
+```console
+❯ gzip -dc sampleA_R1.fastq.gz | head -n 4 | cut -c 1-60
 @SRR6109255.184 184/1
 GATGTGTGAATACTGAGGAAAAGGGAGCATTAAGATCGGAAGAGCACACGTCTGAACTCC
 +
 IIIIIIIIGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
 ```
 
-The list holds one UMI per line, so give it the `id` and `seq` columns unmux reads:
+Number the list's UMIs to give it the `id` and `seq` columns unmux reads:
 
 ```bash
 awk 'BEGIN { print "id\tseq" } { print NR "\t" $1 }' idt-xgen-cfdna-umis.txt > umis.tsv
-head -n 3 umis.tsv
 ```
+
+The first rows of `umis.tsv`:
 
 ```tsv
 id	seq
 1	GAGACGAT
 2	TTCCAAGG
+…
 ```
 
 ```bash
@@ -978,20 +890,16 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 A pair whose R1 UMI had one substitution:
 
 ```bash
-samtools view sampleA.unmapped.bam | awk '$1 == "SRR6109255.1031"' | cut -f 1,2,12-
+samtools view -h sampleA.unmapped.bam | grep -e '^@' -e '^SRR6109255.1031[[:space:]]' | squint --tags
 ```
 
-```text
-SRR6109255.1031	77	RX:Z:ACGACTTG-CGCATGAT	OX:Z:ACGACTAG-CGCCTGAT	BZ:Z:IIIIIIII IIIIIIII	RG:Z:sampleA
-SRR6109255.1031	141	RX:Z:ACGACTTG-CGCATGAT	OX:Z:ACGACTAG-CGCCTGAT	BZ:Z:IIIIIIII IIIIIIII	RG:Z:sampleA
-```
+<img src="recipes/img/duplex_fixed.svg" width="100%" alt="squint's card for read pair SRR6109255.1031: both reads, each with the corrected UMIs in RX and the UMIs as read in OX, with their qualities in BZ.">
 
-On all 9,901 pairs RX holds the two list UMIs and OX the bases as read, with BZ their qualities. 989 R1 UMIs and 1,010 R2 UMIs had one substitution and were corrected. Every UMI in this data is within one substitution of the list, so no pair is left uncorrected here.
+- On all 9,901 pairs RX holds the two list UMIs, and OX the bases as read, with their qualities in BZ.
+- 989 R1 UMIs and 1,010 R2 UMIs had one substitution and were corrected.
+- Every UMI here is within one substitution of the list, so no pair is left uncorrected.
 
 To see what happens to a UMI that cannot be corrected, allow none (`dist=0`):
-
-<details>
-<summary>The command</summary>
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -1006,8 +914,6 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.exact.bam
 ```
 
-</details>
-
 ```bash
 samtools view -c -f 64 sampleA.exact.bam
 samtools view -c -f 64 -d RX sampleA.exact.bam
@@ -1018,15 +924,11 @@ samtools view -c -f 64 -d RX sampleA.exact.bam
 8000
 ```
 
-The 1,901 pairs with a substitution in either UMI are still written, with OX and BZ but no RX: a tag is left out when any stream in it is missing.
+- The 1,901 pairs with a substitution in either UMI are written with OX and BZ but no RX.
+- A tag is left out when any stream in it is missing.
+- To set such pairs aside, add `minFindsPerGroup=1` to both groups and give `--unassigned`.
 
-> [!TIP]
-> To set such pairs aside instead, add `minFindsPerGroup=1` to both groups and give `--unassigned`.
-
-The 32 UMIs are at least 3 substitutions apart, so `dist=1` corrects without ties. With `dist=2`, a read can be two substitutions from two list UMIs that are four or fewer apart, as 69 pairs are. unmux warns about each such pair and runs: under `mode=nearest`, the default, it corrects a UMI only when its nearest list UMI is at least `delta` substitutions closer than the next, one by default, and leaves a tied UMI uncorrected, so its pair gets no RX.
-
-<details>
-<summary>The command</summary>
+With `dist=2`, a read can be two substitutions from two list UMIs, and unmux warns about each such pair:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -1041,8 +943,6 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.dist2.bam
 ```
 
-</details>
-
 ```text
 [WARN  unmux::demux] group `umi1`: tags `GAGACGAT` and `CGCATGAT` can both match one read within dist=2 (the bases `CGGACGAT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
 …
@@ -1052,9 +952,12 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 [WARN  unmux::demux] group `umi2`: 59 more pairs of tags can both match one read within dist=2; mode=nearest leaves ambiguous reads unassigned unless delta separates them
 ```
 
-It lists 10 pairs for each group and counts the rest. No UMI in this data ties: each is within one substitution of one list UMI, and the 221 that are also two from a second one are nearer the first by one, so every record equals its `dist=1` record.
+- The 32 UMIs are at least 3 substitutions apart, so `dist=1` corrects without ties.
+- With `dist=2`, 69 pairs of list UMIs can tie; unmux lists 10 per group and counts the rest.
+- Under `mode=nearest`, a UMI is corrected only when its nearest list UMI is `delta` closer than the next.
+- No UMI here ties: the 221 two from a second list UMI are nearer the first, so records match `dist=1`.
 
-**Compared with fgbio 4.1.1 CorrectUmis and fgumi 0.9.0 correct.** Both correct UMIs already in the RX tag of a BAM, so first write the UMIs as read to RX, with the extracts of the commands above:
+fgbio 4.1.1 CorrectUmis and fgumi 0.9.0 correct correct UMIs already in RX, so first write the UMIs as read:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -1065,7 +968,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.raw.bam
 ```
 
-Then correct them to the list with one mismatch and a lead of one over the next-best UMI, as `dist=1` and the `delta` of `mode=nearest` allow:
+Then correct them with one mismatch and a lead of one, as `dist=1` and `mode=nearest` allow:
 
 ```bash
 fgbio CorrectUmis --input sampleA.raw.bam --output fgbio.corrected.bam --rejects fgbio.rejects.bam \
@@ -1074,10 +977,7 @@ fgumi correct --input sampleA.raw.bam --output fgumi.corrected.bam --rejects fgu
   --umi-files idt-xgen-cfdna-umis.txt --max-mismatches 1 --min-distance 1
 ```
 
-To compare what they reject, repeat both with no mismatch, beside the `minFindsPerGroup=1` run that the tip above describes:
-
-<details>
-<summary>The commands</summary>
+And again with no mismatch, beside a `minFindsPerGroup=1` run of unmux:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -1097,10 +997,6 @@ fgumi correct --input sampleA.raw.bam --output fgumi.exact.bam --rejects fgumi.e
   --umi-files idt-xgen-cfdna-umis.txt --max-mismatches 0 --min-distance 1
 ```
 
-</details>
-
-Per read pair, the corrected RX against unmux's, from `dist=1` for one mismatch and from the `minFindsPerGroup=1` run for none; a pair that a tool rejects or sets aside has no call:
-
 | Reads | CorrectUmis, one mismatch | fgumi correct, one mismatch | CorrectUmis, no mismatch | fgumi correct, no mismatch |
 | --- | ---: | ---: | ---: | ---: |
 | Same call from both | 9,901 | 9,901 | 8,000 | 8,000 |
@@ -1109,7 +1005,8 @@ Per read pair, the corrected RX against unmux's, from `dist=1` for one mismatch 
 | A call from the other tool only | 0 | 0 | 0 | 0 |
 | No call from either | 0 | 0 | 1,901 | 1,901 |
 
-With one mismatch both make unmux's call on all 9,901 pairs and reject none. With no mismatch both reject the 1,901 pairs that unmux sets aside and give the other 8,000 unmux's RX:
+- With one mismatch both make unmux's call on all 9,901 pairs and reject none.
+- With no mismatch both reject the 1,901 pairs unmux sets aside and give the other 8,000 unmux's RX.
 
 ```bash
 for f in sampleA.aside.bam fgbio.exact.rejects.bam fgumi.exact.rejects.bam; do
@@ -1123,7 +1020,8 @@ fgbio.exact.rejects.bam 1901
 fgumi.exact.rejects.bam 1901
 ```
 
-The tags differ in two ways. CorrectUmis and fgumi write OX only on the 1,901 pairs whose UMIs they corrected, where it equals unmux's, while this recipe's command writes OX on every pair. They leave the qualities of the UMIs in QX, which unmux writes as BZ, the quality tag of OX.
+- CorrectUmis and fgumi write OX only on the 1,901 pairs they corrected; this recipe writes OX on every pair.
+- They leave the UMI qualities in QX, which unmux writes as BZ, the quality tag of OX.
 
 How unmux expresses their settings:
 
@@ -1140,25 +1038,40 @@ How unmux expresses their settings:
 | `--metrics`, the reads of each UMI | the same | no equivalent |
 | `--min-corrected`, a failure when too few reads are kept | the same | no equivalent |
 
-> [!NOTE]
-> The options `--min-distance` and `delta` agree at 1 but not above it, as `--min-distance` weighs the next-best list UMI however far it is, and `delta` only one within `dist`. With `--min-distance 2`, CorrectUmis and fgumi reject the 221 pairs with a UMI two substitutions from a second list UMI, while unmux with `dist=1,delta=2` corrects all 9,901, since that second UMI is beyond `dist=1`.
-
-What CorrectUmis and fgumi correct do that unmux does not: they correct UMIs already in a BAM's tag, so they can run after alignment, count the reads of each list UMI, and fail a run that keeps too few. unmux corrects each UMI as it reads it from the FASTQ.
+- At 1, `--min-distance` and `delta` agree; above it, `--min-distance` weighs the next list UMI however far it is.
+- At `--min-distance 2` they reject 221 pairs two from a second UMI; `dist=1,delta=2` keeps all 9,901.
+- They correct UMIs already in a BAM, so they can run after alignment and count each UMI's reads.
+- unmux corrects each UMI as it reads it.
 
 ## Single cell
 
-Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool, antibody-tag and inDrop libraries.
+Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool, antibody-tag, and inDrop libraries.
 
 ### 12. 10x Chromium cell barcodes and UMIs
 
-Use this to tag 10x Chromium reads with their cell barcode and UMI in an unmapped BAM, correcting each barcode to the 10x keeplist: CB holds the corrected barcode, CR and CY the barcode as read with its qualities, and UR, UY and UB the UMI.
+Correct 10x cell barcodes to the 737,280-barcode v2 keeplist and tag each read's UMI.
 
-**Data:** the 100,000 10x v2 read pairs of the nf-core/scrnaseq test set (R1: 16 bp barcode and 10 bp UMI; R2: cDNA) and the 10x v2 barcode keeplist of 737,280 barcodes ([S10_L001_R1_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/d934d6e8367fe2626184496b1889671cf2b02dab/testdata/S10_L001_R1_001.fastq.gz), [S10_L001_R2_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/d934d6e8367fe2626184496b1889671cf2b02dab/testdata/S10_L001_R2_001.fastq.gz), [10xv2_whitelist.txt](https://raw.githubusercontent.com/nf-core/test-datasets/d934d6e8367fe2626184496b1889671cf2b02dab/reference/kallisto/10xv2_whitelist.txt)).
+**Data:** the 100,000 10x v2 read pairs of the nf-core/scrnaseq test set, and the 10x v2 keeplist:
 
-The command matches against the whole keeplist. unmux reads tag files with `id` and `seq` columns, so each barcode is numbered:
+- [S10_L001_R1_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/d934d6e8367fe2626184496b1889671cf2b02dab/testdata/S10_L001_R1_001.fastq.gz)
+- [S10_L001_R2_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/d934d6e8367fe2626184496b1889671cf2b02dab/testdata/S10_L001_R2_001.fastq.gz)
+- [10xv2_whitelist.txt](https://raw.githubusercontent.com/nf-core/test-datasets/d934d6e8367fe2626184496b1889671cf2b02dab/reference/kallisto/10xv2_whitelist.txt)
+
+- R1 holds a 16 bp cell barcode and a 10 bp UMI; R2 holds the cDNA.
+
+Number the keeplist's barcodes to give it the `id` and `seq` columns unmux reads:
 
 ```bash
 awk 'BEGIN { print "id\tseq" } { print NR "\t" $1 }' 10xv2_whitelist.txt > cells.tsv
+```
+
+The first rows of `cells.tsv`:
+
+```tsv
+id	seq
+1	AAACCTGAGAAACCAT
+2	AAACCTGAGAAACCGC
+…
 ```
 
 ```bash
@@ -1177,20 +1090,22 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-A read whose barcode was corrected and one with no keeplist barcode within one substitution, in file order:
+A read with no keeplist barcode within one substitution, then one whose barcode was corrected:
 
 ```bash
-samtools view sampleA.unmapped.bam | grep -E '^(A00111:245:HGKNTDMXX:1:1101:13241:1000|A00111:245:HGKNTDMXX:1:1101:3893:1000)[[:space:]]' | cut -f 1,2,12-
+samtools view -h sampleA.unmapped.bam | grep -E -e '^@' -e '^(A00111:245:HGKNTDMXX:1:1101:13241:1000|A00111:245:HGKNTDMXX:1:1101:3893:1000)[[:space:]]' | squint --tags
 ```
 
-```text
-A00111:245:HGKNTDMXX:1:1101:3893:1000	4	CR:Z:TTGCCTCTGCATATTG	CY:Z:FFFFFFFFFFFFFFFF	UR:Z:TTCCTGATTG	UY:Z:FFFFFFFFFF	UB:Z:TTCCTGATTG	RG:Z:sampleA
-A00111:245:HGKNTDMXX:1:1101:13241:1000	4	CB:Z:CGTCTACAGGCAATTA	CY:Z:#FFFFF:FFFFFFFFF	CR:Z:NGTCTACAGGCAATTA	UR:Z:TGAAACGCTA	UY:Z:FFFFFFFFFF	UB:Z:TGAAACGCTA	RG:Z:sampleA
-```
+<img src="recipes/img/tenx.svg" width="100%" alt="squint's cards for two 10x reads: one with no keeplist barcode near, so no CB, then one whose barcode was corrected, CB beside CR and its quality strip, each with its UMI in UR and UB.">
 
-Of 100,000 reads, 96,512 matched a keeplist barcode exactly, 779 were corrected, and 2,709 have no CB but keep CR, UR and UB: 2,162 with no keeplist barcode within one substitution and 547 with two or more. On every read, CB agrees with a lookup of the barcode and its one-substitution neighbors in the whole keeplist, CR, CY, UR, UB and UY equal the R1 bases and qualities they come from, and the record holds R2.
+- CB holds the corrected barcode, CR and CY the barcode as read, and UR, UY, and UB the UMI.
+- Of 100,000 reads, 96,512 matched a keeplist barcode exactly, 779 were corrected, and 2,709 have no CB.
+- Those 2,709 keep CR, UR, and UB: 2,162 with no keeplist barcode within one substitution and 547 with two or more.
+- On every read, CB agrees with the workflow's own lookup, and CR, CY, UR, UB, and UY equal R1's bases.
+- unmux does not correct UMIs, so UB holds the bases of UR; tools such as velocyto read UB.
+- The read group is `sampleA`, the input names' stem `sampleA_R` less the read marker `R` and the `_` before it.
 
-unmux warns about pairs of keeplist barcodes that one read can match equally well, since `mode=nearest`, the default, leaves such a read uncorrected. It lists 10 pairs and counts the rest until it has found 1,000:
+unmux warns about keeplist barcodes one read can match equally well, which `mode=nearest` leaves uncorrected:
 
 ```text
 [WARN  unmux::demux] group `cb`: tags `AAACCTGAGAAACCAT` and `AAACCTGAGAAACCGC` can both match one read within dist=1 (the bases `AAACCTGAGAAACCGT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
@@ -1200,17 +1115,26 @@ unmux warns about pairs of keeplist barcodes that one read can match equally wel
 [WARN  unmux::demux] group `cb`: at least 990 more pairs (counting stopped at 1000) of tags can both match one read within dist=1; mode=nearest leaves ambiguous reads unassigned unless delta separates them
 ```
 
-> [!NOTE]
-> unmux does not correct UMIs, so UB holds the same bases as UR; tools such as velocyto read UB.
-
-> [!NOTE]
-> The pool, and with it the read group, is `sampleA`: the common stem of the two file names, `sampleA_R`, without the read marker `R` and the `_` before it. Set another with `--pool`.
+- It lists 10 pairs and counts the rest until it has found 1,000.
 
 ### 13. SPLiT-seq barcodes in three rounds
 
-Use this for split-pool data such as SPLiT-seq, where the cell barcode is three 8 bp barcodes, one per round of barcoding, separated by fixed linkers in R2. This is the README's SPLiT-seq example.
+Correct SPLiT-seq's three cell barcodes on R2, join them in `CB`, and tag each read's UMI, as the README does.
 
-**Data:** 10,000 read pairs of SRA run [SRR13948565](https://www.ncbi.nlm.nih.gov/sra/SRR13948565), the C2C12_short_1k library of LR-Split-seq (Rebboah et al. 2021) made with the Parse Biosciences v1 kit, whose R2 has the chemistry v2 layout of the split-seq-pipeline: a 10 bp UMI, round 3, linker 1, round 2, linker 2 and round 1 (`NNNNNNNNNNIIIIIIIIGTGGCCGATGTTTCGCATCGGCGTACGACTIIIIIIIIATCCACGTGCTTGAGACTGTGGIIIIIIII`, where N is the UMI and I a barcode). The barcodes are the pipeline's published lists ([bc_8nt_v2.csv](https://raw.githubusercontent.com/yjzhang/split-seq-pipeline/c3923ea44a94a1fc0effe5ff8e2ca479c0bff934/split_seq/barcodes/bc_8nt_v2.csv), [bc_8nt_v1.csv](https://raw.githubusercontent.com/yjzhang/split-seq-pipeline/c3923ea44a94a1fc0effe5ff8e2ca479c0bff934/split_seq/barcodes/bc_8nt_v1.csv), [tools.py](https://raw.githubusercontent.com/yjzhang/split-seq-pipeline/c3923ea44a94a1fc0effe5ff8e2ca479c0bff934/split_seq/tools.py)).
+**Data:** 10,000 read pairs of SRA run [SRR13948565](https://www.ncbi.nlm.nih.gov/sra/SRR13948565), LR-Split-seq's C2C12_short_1k library (Rebboah et al. 2021).
+
+- The Parse Biosciences v1 kit made it, and R2 has the split-seq-pipeline's chemistry v2 layout.
+- R2 holds a 10 bp UMI, round 3, linker 1, round 2, linker 2, and round 1, N the UMI and I a barcode:
+
+```text
+NNNNNNNNNNIIIIIIIIGTGGCCGATGTTTCGCATCGGCGTACGACTIIIIIIIIATCCACGTGCTTGAGACTGTGGIIIIIIII
+```
+
+The barcodes are the pipeline's published lists:
+
+- [bc_8nt_v2.csv](https://raw.githubusercontent.com/yjzhang/split-seq-pipeline/c3923ea44a94a1fc0effe5ff8e2ca479c0bff934/split_seq/barcodes/bc_8nt_v2.csv)
+- [bc_8nt_v1.csv](https://raw.githubusercontent.com/yjzhang/split-seq-pipeline/c3923ea44a94a1fc0effe5ff8e2ca479c0bff934/split_seq/barcodes/bc_8nt_v1.csv)
+- [tools.py](https://raw.githubusercontent.com/yjzhang/split-seq-pipeline/c3923ea44a94a1fc0effe5ff8e2ca479c0bff934/split_seq/tools.py)
 
 ```bash
 fg-sra fastq --min-spot-id 1000001 --max-spot-id 1010000 --r1 SRR13948565_1.fastq --r2 SRR13948565_2.fastq SRR13948565
@@ -1228,13 +1152,24 @@ Make the two tag files from the published lists:
 ```bash
 awk -F , 'BEGIN { print "id\tseq" } { print "bc" $1 "\t" $2 }' bc_8nt_v2.csv > round1.tags.txt
 awk -F , 'BEGIN { print "id\tseq" } { print "bc" $1 "\t" $2 }' bc_8nt_v1.csv > round2_3.tags.txt
-head -n 3 round1.tags.txt
 ```
+
+The first rows of `round1.tags.txt`:
 
 ```tsv
 id	seq
 bc0	ACTCGTAA
 bc1	AAACGATA
+…
+```
+
+The first rows of `round2_3.tags.txt`:
+
+```tsv
+id	seq
+bc1	AACGTGAT
+bc2	AAACATCG
+…
 ```
 
 ```bash
@@ -1267,31 +1202,34 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 ```
 
 ```bash
-samtools view sampleA.unmapped.bam | head -n 2 | cut -f 1,2,12-
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
-```text
-SRR13948565.1000001	4	CB:Z:CGTGGTTG-ATCATTCC-CTGGCATA	CY:Z:EEEEEEEA EEAEEEA< EEEEEEEE	RX:Z:TAATATCTTA	QX:Z:66AAAEEEEE	RG:Z:sampleA
-SRR13948565.1000002	4	CB:Z:ATCATGCA-GAGCTGAA-CGGATTGC	CY:Z:EEEEEEEE EEEEEEEE EEEEEEEE	RX:Z:GCTTGTACTG	QX:Z:AAAAAEEEEE	RG:Z:sampleA
-```
+<img src="recipes/img/splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its cDNA bases over a cycle axis with a quality strip, the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
 
-CB joins the three corrected barcodes with `-`, and CY their qualities with spaces; RX and QX hold the UMI. A read that misses any round fails `minFindsPerGroup=1` and is dropped.
+- CB joins the three corrected barcodes with `-`, and CY their qualities with spaces; RX and QX hold the UMI.
+- A read that misses any round fails `minFindsPerGroup=1` and is dropped.
+- 7,116 of 10,000 reads were written, each with the CB, CY, RX, and QX of the workflow's own lookup.
+- 5,453 of them belong to 546 of the 568 cells split-pipe called in this library ([GSM5169184](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5169nnn/GSM5169184/suppl/GSM5169184_C2C12_short_1k_cell_metadata.csv.gz)).
+- The barcodes are at least 4 substitutions apart, so under `mode=nearest` no window is near two.
+- Without `--pool`, every record gets `RG:Z:sampleA`, from `sampleA_R`, the input names' stem less its read marker.
 
-7,116 of 10,000 reads were written. The workflow looks up each read's three windows itself, a published barcode within one substitution in each, and every written read has the CB, CY, RX and QX that lookup gives, while every read it drops misses a round; each record holds its R1. 5,453 of the written reads belong to 546 of the 568 cells that split-pipe called in this library ([GSM5169184](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5169nnn/GSM5169184/suppl/GSM5169184_C2C12_short_1k_cell_metadata.csv.gz)).
-
-The command sets no mode, so each round runs under `mode=nearest`, the default, which leaves a read that two barcodes match equally well unassigned; this library's barcodes are at least 4 substitutions apart, so no window is within one substitution of two. unmux warns that 28.8% of the reads were unassigned, the 2,884 that miss a round:
+unmux warns that 28.8% of the reads were unassigned, the 2,884 that miss a round:
 
 ```text
 [WARN  unmux::metrics] metrics pool=sampleA: 28.8% of reads were unassigned (>= 20%)
 ```
 
-> [!NOTE]
-> The Parse kit primes each round-1 well with an oligo-dT and a random-hexamer barcode, so one cell's reads carry either, and this command gives the cell two CBs; 404 called cells appear under both here. A cell list joins them, as in [recipe 14](#14-keep-the-reads-of-called-cells-with-a-joined-match).
+- Each round-1 well primes with an oligo-dT and a random-hexamer barcode, so a cell gets two CBs.
+- 404 called cells appear under both here; a cell list joins them, as in [recipe 14](#14-keep-the-reads-of-called-cells-with-a-joined-match).
 
-> [!NOTE]
-> Without `--pool`, the pool is the common stem of the input names, `sampleA_R`, less its read marker, so every record gets `RG:Z:sampleA`; add `--pool` to set another.
+splitcode 0.31.6 reads this layout in its SPLiT-seq tutorial ([tutorials_splitseq.rst](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/docs/source/tutorials_splitseq.rst)), with these barcode files:
 
-**Compared with splitcode 0.31.6.** splitcode's SPLiT-seq tutorial ([tutorials_splitseq.rst](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/docs/source/tutorials_splitseq.rst)) uses the same layout as this command: rounds 1, 2 and 3 at R2 bases 78 to 86, 48 to 56 and 10 to 18, one substitution, and the UMI in R2's first 10 bases. Its config.txt for barcode reformatting, with its barcode files ([r1_R.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r1_R.txt), [r1_T.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r1_T.txt), [r2_r3.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r2_r3.txt)):
+- [r1_R.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r1_R.txt)
+- [r1_T.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r1_T.txt)
+- [r2_r3.txt](https://raw.githubusercontent.com/pachterlab/splitcode-tutorial/68387770995199a9ac4ccadc25ee2f8e96cd24be/uploads/splitseq/r2_r3.txt)
+
+Its config.txt:
 
 ```text
 @extract <output_R2{*}>,1:0<umi[10]>
@@ -1307,16 +1245,16 @@ splitcode -c config.txt --nFastqs=2 --select=0 \
 --gzip -o output_R1.fastq.gz,unused_R2.fastq.gz R1.fastq.gz R2.fastq.gz
 ```
 
-As the tutorial gives the command, with one `-o` file, splitcode 0.31.6 stops with `Error: Incorrect number of output files`, since it counts the `-o` files against `--nFastqs` even with `--select=0`. A second name, whose file stays empty, is the only change. The file output_R2.fastq.gz then holds each kept read's corrected rounds 3, 2 and 1.
+- As the tutorial gives it, with one `-o` file, splitcode stops with `Error: Incorrect number of output files`.
+- A second `-o` name, whose file stays empty, is the only change; output_R2.fastq.gz then holds the rounds.
+- The tutorial's round-1 files hold 192 barcodes, 43 of them among this library's 96.
 
-The tutorial's round-1 files hold 192 barcodes, of which 43 are among the 96 of this library's list, while its round-2 and round-3 file is this library's list. A second run keeps the configuration and puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
+A second run puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
 
 ```bash
 awk -F , '$1 < 48 { print $2 }' bc_8nt_v2.csv > r1_T.txt
 awk -F , '$1 >= 48 { print $2 }' bc_8nt_v2.csv > r1_R.txt
 ```
-
-Per read, against unmux:
 
 | Reads | tutorial files | this library's lists |
 | --- | ---: | ---: |
@@ -1326,7 +1264,12 @@ Per read, against unmux:
 | A call from splitcode only | 211 | 0 |
 | No call from either | 2,673 | 2,884 |
 
-With this library's lists, splitcode makes unmux's call on every read: 7,116 with a CB and 2,884 with none. The two tools treat bases within one substitution of two barcodes differently (see the table below), but no window is that close to two of this library's. With the tutorial's files, of the 3,637 reads only unmux calls, 3,628 have a round-1 barcode outside the tutorial's lists and 9 have round-1 bases within one substitution of two of its barcodes, which splitcode matches to neither; the 211 only splitcode calls hold one of the tutorial's round-1 barcodes, 174 of them exactly, more than one substitution from any of this library's; and the 6 calls that differ agree on rounds 2 and 3, while round 1 is one substitution from this library's barcode and within one of a tutorial barcode, which splitcode takes.
+- With this library's lists, splitcode makes unmux's call on every read: 7,116 with a CB and 2,884 without.
+- With the tutorial's files, 3,628 of the 3,637 reads only unmux calls have a round-1 barcode outside its lists.
+- 9 have round-1 bases within one substitution of two of its barcodes, which splitcode matches to neither.
+- The 211 reads only splitcode calls hold a tutorial round-1 barcode, 174 exactly, far from this library's.
+- The 6 calls that differ agree on rounds 2 and 3.
+- Their round 1 is one off this library's barcode and within one of a tutorial barcode, which splitcode takes.
 
 How unmux expresses splitcode's settings:
 
@@ -1350,26 +1293,31 @@ How unmux expresses splitcode's settings:
 | `--qtrim` and `--filter-len` | no equivalent |
 | `--assign` and `--mapping`, an ID for each combination of tags | no equivalent |
 
-What splitcode does that unmux does not: it trims bases by quality and filters reads by length, and it can give each combination of tags a short ID with a mapping file. It also nests configurations and remultiplexes reads.
+- splitcode trims bases by quality, filters reads by length, and can give each combination of tags a short ID.
+- It also nests configurations and remultiplexes reads.
 
 ### 14. Keep the reads of called cells with a joined match
 
-Use this to keep only reads from cells you have called and write each cell's name: a `match=` group looks up the three corrected round barcodes, joined, in a list of cells, and a column of the list gives the name.
+Keep only the reads of cells you have called, and write each cell's name to CB.
 
-**Data:** the SPLiT-seq reads of [recipe 13](#13-split-seq-barcodes-in-three-rounds) and the 568 cells split-pipe called in that library ([GSM5169184](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5169nnn/GSM5169184/suppl/GSM5169184_C2C12_short_1k_cell_metadata.csv.gz)). Each cell's `cell_barcode` is its round-3 and round-2 barcodes, then its round-1 well, and the well's oligo-dT and random-hexamer barcodes are rows w and w + 48 of the round-1 list, so the list gets a row for each, with the same `cell`:
+**Data:** the SPLiT-seq reads of [recipe 13](#13-split-seq-barcodes-in-three-rounds) and the 568 cells split-pipe called in that library ([GSM5169184](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5169nnn/GSM5169184/suppl/GSM5169184_C2C12_short_1k_cell_metadata.csv.gz)).
+
+- A cell's `cell_barcode` is its round-3 and round-2 barcodes, then its round-1 well.
+- A well's oligo-dT and random-hexamer barcodes are rows w and w + 48 of the round-1 list.
+- So the list gets a row for each, with the same `cell`:
 
 ```bash
 gzip -dc GSM5169184_C2C12_short_1k_cell_metadata.csv.gz | awk -F , 'NR == FNR { rt[$1] = $2; next }
   FNR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; print "id\tseq\tcell"; next }
   { cb = $c["cell_barcode"]; w = $c["rnd1_well"]; r3 = substr(cb, 1, 8); r2 = substr(cb, 9, 8)
     print cb "_dT\t" rt[w] r2 r3 "\t" cb; print cb "_hex\t" rt[w + 48] r2 r3 "\t" cb }' bc_8nt_v2.csv - > cells.tsv
-head -n 3 cells.tsv
 ```
 
-```tsv
-id	seq	cell
-CAAGGAGCATAGCGAC_22_dT	TACGGTTAATAGCGACCAAGGAGC	CAAGGAGCATAGCGAC_22
-CAAGGAGCATAGCGAC_22_hex	CATAGCTAATAGCGACCAAGGAGC	CAAGGAGCATAGCGAC_22
+```console
+❯ head -n 3 cells.tsv | column -t
+id                       seq                       cell
+CAAGGAGCATAGCGAC_22_dT   TACGGTTAATAGCGACCAAGGAGC  CAAGGAGCATAGCGAC_22
+CAAGGAGCATAGCGAC_22_hex  CATAGCTAATAGCGACCAAGGAGC  CAAGGAGCATAGCGAC_22
 ```
 
 ```bash
@@ -1391,37 +1339,40 @@ unmux R1.fastq.gz R2.fastq.gz \
 ```
 
 ```bash
-samtools view cells.unmapped.bam | head -n 2 | cut -f 1,2,12-
+squint --tags -n 1 cells.unmapped.bam
 ```
 
-```text
-SRR13948565.1000001	4	CB:Z:CTGGCATAATCATTCC_42	RX:Z:TAATATCTTA	QX:Z:66AAAEEEEE	RG:Z:C2C12_short_1k
-SRR13948565.1000007	4	CB:Z:CACTTCGAATCCTGTA_12	RX:Z:GTACGCTCTT	QX:Z:AAAAAEEEEE	RG:Z:C2C12_short_1k
-```
+<img src="recipes/img/match.svg" width="100%" alt="squint's card for the first kept read: its cDNA with a quality strip, then CB holding its cell's name, the read group, and the UMI in RX.">
 
-5,453 reads were kept, of 546 cells, and 4,547 went to other.unmapped.bam, both records of each pair as they were read. The workflow checks them against its own lookup of the three windows: the kept reads are exactly those whose joined barcode is a called cell's, each with that cell's name, both primers of a cell under one name. 381 of them needed a correction in some round and are kept because `match=` joins each round as corrected, the way `--tag` writes it.
+- A `match=` group looks up the three corrected rounds, joined, in the list, and writes its `cell` column to CB.
+- 5,453 reads were kept, of 546 cells, and 4,547 went to other.unmapped.bam, both records of each pair.
+- The kept reads are exactly those whose joined barcode is a called cell's, both primers under one name.
+- 381 of them needed a correction in some round; `match=` joins each round as corrected.
+- Without `minFindsPerGroup=1` on the `match=` group, reads of other barcodes are written too, without a CB.
 
-unmux warns that CB, a column of cells.tsv, has no base qualities to write to CY, which `CB::qual=none` silences, and that 45.5% of the reads were unassigned, the 4,547 in other.unmapped.bam:
+unmux warns that CB, a column of cells.tsv, has no qualities for CY, and that 45.5% of the reads were unassigned:
 
 ```text
 [WARN  unmux::grammar] tag `CB` has a column stream, which has no base qualities, so its default quality tag `CY` is left out; set `CB::qual=none` to silence this.
 [WARN  unmux::metrics] metrics pool=C2C12_short_1k: 45.5% of reads were unassigned (>= 20%)
 ```
 
-> [!TIP]
-> Without `minFindsPerGroup=1` on the `match=` group, reads of other barcodes are written too, without a CB.
+- The attribute `CB::qual=none` silences the first warning.
 
 ### 15. CITE-seq antibody barcodes
 
-Use this for antibody-derived tags (ADT) in CITE-seq or 10x feature barcoding: find the antibody barcode in R2, correct it, and write the antibody's name next to the cell barcode and UMI.
+Find each antibody barcode in R2, correct it, and tag the record with the antibody's name.
 
-**Data:** the 10,000 antibody read pairs of the 10x 5k anti-CMV T cell set in nf-core/test-datasets, with their feature reference of 11 TotalSeq-C antibodies ([subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/fastqs/ab/subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz), [subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/fastqs/ab/subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz), [5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv](https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv)). R1 is a 16 bp cell barcode and the UMI; in R2 the 15 bp antibody barcode follows 10 other bases, as the reference's pattern `^NNNNNNNNNN(BC)NNNNNNNNN` gives:
+**Data:** the 10,000 antibody read pairs of the 10x 5k anti-CMV T cell set, with its 11 TotalSeq-C antibodies:
 
-```bash
-gzip -dc sampleA_R2.fastq.gz | head -n 2
-```
+- [subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/fastqs/ab/subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz)
+- [subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz](https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/fastqs/ab/subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz)
+- [5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv](https://raw.githubusercontent.com/nf-core/test-datasets/e8d2f4f2af42cc757ed2448c2398e282e9990235/data/genomics/homo_sapiens/10xgenomics/cellranger/5k_cmvpos_tcells/5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv)
 
-```text
+- R1 is a 16 bp cell barcode and the UMI; in R2, the 15 bp antibody barcode follows 10 other bases.
+
+```console
+❯ gzip -dc sampleA_R2.fastq.gz | head -n 2
 @A00519:1254:HLVWHDSX3:4:1101:3296:1000 2:N:0:AAGGGTTTAC+NGCGTGAGTA
 TTCATACTTGTCGCAACTTGATGATGGCAGAGTGAAGGTATAAGTTAGCATAGCGAACAAGCGCACCTTATTAAGATCTGAAGAGAGTCG
 ```
@@ -1431,17 +1382,15 @@ Give the feature reference the `id` and `seq` columns unmux reads:
 ```bash
 awk -F , 'NR == 1 { print "id\tseq"; next } { print $1 "\t" $5 }' \
   5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv > antibodies.tsv
-head -n 3 5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv
-head -n 3 antibodies.tsv
 ```
 
+The first rows of `antibodies.tsv`:
+
 ```tsv
-id,name,read,pattern,sequence,feature_type
-CD3,CD3,R2,^NNNNNNNNNN(BC)NNNNNNNNN,CTCATTGTAACTCCT,Antibody Capture
-CD4,CD4,R2,^NNNNNNNNNN(BC)NNNNNNNNN,TGTTCCCGCTCAACT,Antibody Capture
 id	seq
 CD3	CTCATTGTAACTCCT
 CD4	TGTTCCCGCTCAACT
+…
 ```
 
 ```bash
@@ -1462,15 +1411,13 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 ```
 
 ```bash
-samtools view sampleA.unmapped.bam | head -n 2 | cut -f 1,2,12-
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
-```text
-A00519:1254:HLVWHDSX3:4:1101:3296:1000	4	CR:Z:NAATAAGGTGCGCTTG	CY:Z:#:FFFFFF:FFFFFFF	UR:Z:TTCGCTATGCTA	UY:Z:,FFFFFFFFF,,	fb:Z:GCGCAACTTGATGAT	fx:Z:CD8	RG:Z:sampleA
-A00519:1254:HLVWHDSX3:4:1101:4182:1000	4	CR:Z:NGCGGTACATACTACG	CY:Z:#FF:FFFFFFFFFFF,	UR:Z:GATTATCAATTT	UY:Z:FFFFFFFFFFF,	fb:Z:TCTCAGACCTCCGTA	fx:Z:CD14	RG:Z:sampleA
-```
+<img src="recipes/img/cite.svg" width="100%" alt="squint's card for a CITE-seq read: its R2 bases with a quality strip, the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR, and the antibody's name in fx.">
 
-The `@ab::id` stream is the matched antibody's `id` column, written as text to fx; fb holds the corrected barcode.
+- The stream `@ab::id` writes the matched antibody's `id` to fx as text; fb holds the corrected barcode.
+- The tags fb and fx follow Cell Ranger's names for a feature barcode and its feature.
 
 ```bash
 samtools view sampleA.unmapped.bam | grep -o 'fx:Z:[^[:space:]]*' \
@@ -1485,16 +1432,21 @@ samtools view sampleA.unmapped.bam | grep -o 'fx:Z:[^[:space:]]*' \
 620 fx:Z:CD4
 ```
 
-9,460 of 10,000 reads were written: every read whose R2 bases 10 to 25 hold a panel barcode within one substitution (9,187 of them exactly), checked against the workflow's own lookup. On every record fx and fb match that lookup, CR, CY, UR and UY equal the R1 bases and qualities, and the record holds R2. The panel's barcodes are at least 7 substitutions apart, so one substitution cannot reach a wrong antibody.
-
-> [!NOTE]
-> The tags fb and fx follow Cell Ranger's names for a feature barcode and its feature. Any two-letter tag works; lowercase ones are free for local use.
+- 9,460 of 10,000 reads were written: those whose R2 bases 10 to 25 hold a panel barcode within one substitution.
+- 9,187 of them hold one exactly, and the panel's barcodes are at least 7 substitutions apart.
 
 ### 16. inDrop barcodes at a variable position
 
-Use this for inDrop reads, whose first cell barcode is 8 to 11 bp long, so everything after it in R1 shifts with its length.
+Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first barcode.
 
-**Data:** the first 10,000 read pairs of SRA run [SRR1784313](https://www.ncbi.nlm.nih.gov/sra/SRR1784313), from Klein et al. 2015: mouse ES cells two days after LIF withdrawal ([GSM1599497](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1599497)), sequenced on a MiSeq. R1 holds gel barcode 1 (8 to 11 bp), the 22 bp W1 linker, gel barcode 2 (8 bp), a 6 bp UMI and poly-T; R2 holds the cDNA. The barcodes are the inDrops gel barcode lists ([gel_barcode1_list.txt](https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode1_list.txt), [gel_barcode2_list.txt](https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode2_list.txt)).
+**Data:** the first 10,000 read pairs of SRA run [SRR1784313](https://www.ncbi.nlm.nih.gov/sra/SRR1784313), from Klein et al. 2015, sequenced on a MiSeq.
+
+- The cells are mouse ES cells two days after LIF withdrawal ([GSM1599497](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM1599497)).
+- R1 holds gel barcode 1 (8 to 11 bp), the 22 bp W1 linker, gel barcode 2 (8 bp), a 6 bp UMI, and poly-T.
+- R2 holds the cDNA; the barcodes are the inDrops gel barcode lists:
+
+- [gel_barcode1_list.txt](https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode1_list.txt)
+- [gel_barcode2_list.txt](https://raw.githubusercontent.com/indrops/indrops/eeaead84c004a1b279c6e15b8be9b686999c941c/ref/barcode_lists/gel_barcode2_list.txt)
 
 ```bash
 fg-sra fastq --min-spot-id 1 --max-spot-id 10000 --r1 SRR1784313_1.fastq --r2 SRR1784313_2.fastq SRR1784313
@@ -1502,11 +1454,8 @@ fg-sra fastq --min-spot-id 1 --max-spot-id 10000 --r1 SRR1784313_1.fastq --r2 SR
 
 W1 starts after 11 bases in read 1 and after 8 in read 67:
 
-```bash
-gzip -dc sampleA_R1.fastq.gz | paste - - - - | grep -E '^@SRR1784313\.(1|67)[[:space:]]' | cut -f 1,2
-```
-
-```text
+```console
+❯ gzip -dc sampleA_R1.fastq.gz | paste - - - - | grep -E '^@SRR1784313\.(1|67)[[:space:]]' | cut -f 1,2
 @SRR1784313.1	TGAAGGAGCTTGAGTGATTGCTTGTGACGCCTTTGTGGCTATCATTTTTTTTTTT
 @SRR1784313.67	TGACCAGTGAGTGATTGCTTGTGACGCCTTGAATCCGCCTCCGATTTTTTTTTTT
 ```
@@ -1518,13 +1467,24 @@ for n in 1 2; do
   tr -d '\r' < gel_barcode${n}_list.txt | rev | tr ACGT TGCA \
     | awk -v n=$n 'BEGIN { print "id\tseq" } { printf "bc%d-%03d\t%s\n", n, NR, $1 }' > gel_barcode${n}.tsv
 done
-head -n 3 gel_barcode1.tsv
 ```
+
+The first rows of `gel_barcode1.tsv`:
 
 ```tsv
 id	seq
 bc1-001	GTTTGTTT
 bc1-002	ACCGTGTTT
+…
+```
+
+The first rows of `gel_barcode2.tsv`:
+
+```tsv
+id	seq
+bc2-001	GTTTGTTT
+bc2-002	CCGTGTTT
+…
 ```
 
 ```bash
@@ -1546,38 +1506,32 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 ```
 
 ```bash
-samtools view sampleA.unmapped.bam | grep -E '^SRR1784313\.(1|67)[[:space:]]' | cut -f 1,2,12-
+samtools view -h sampleA.unmapped.bam \
+  | grep -E -e '^@' -e '^SRR1784313\.(1|67)[[:space:]]' \
+  | squint --tags
 ```
 
-```text
-SRR1784313.1	4	CB:Z:TGAAGGAGCTT-TGTGGCTA	CY:Z:8-6-A9,,9CE F9E8,:C,	RX:Z:TCATTT	QX:Z:CE,EFF	RG:Z:sampleA
-SRR1784313.67	4	CB:Z:TGACCAGT-GAATACGC	CY:Z:@--@@98; ,,;C,;7,	RX:Z:CTCCGA	QX:Z:@8@F:6	RG:Z:sampleA
-```
+<img src="recipes/img/indrop.svg" width="100%" alt="squint's cards for inDrop reads 1 and 67: each read's cDNA with a quality strip, then CB joining both barcodes with their qualities, the read group, and the 6 bp UMI in RX.">
 
-Read 1 has an 11 bp barcode 1, and its barcodes and W1 match exactly. Read 67 has an 8 bp barcode 1, and its barcode 2, read as `GAATCCGC` with a Q11 C at the fifth base, was corrected to `GAATACGC`.
+- Read 1 has an 11 bp barcode 1, and its barcodes and W1 match exactly.
+- Read 67 has an 8 bp barcode 1, and its barcode 2, read as `GAATCCGC`, was corrected to `GAATACGC`.
+- The barcode-1 list holds tags of 8 to 11 bp, and `anchor=5p` pins each at base 0.
+- Each `next=` link searches the next group just past a match, in a window as wide as its tag.
+- The stream `@bc2+0:6` takes the 6 bp just past barcode 2, wherever it falls.
+- The inDrops lists give each barcode reverse-complemented, so the loop above turns them around.
 
-The lengths of barcode 1 across the written reads:
-
-```bash
-samtools view sampleA.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c
-```
-
-```text
+```console
+❯ samtools view sampleA.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c
 2079 8
 1511 9
 1602 10
 1810 11
 ```
 
-- The barcode-1 list holds tags of 8 to 11 bp, and `anchor=5p` pins each at base 0, so all four lengths share one list.
-- Each `next=` link searches the next group right after a match, in a window that must hold the whole target: `0-22` for W1 and `0-8` for barcode 2.
-- The stream `@bc2+0:6` takes the 6 bp just past barcode 2, wherever it falls.
-- The inDrops lists give each barcode as the reverse complement of what R1 reads, so the loop above reverses and complements them after dropping their carriage returns.
-- The tag-pair warnings are expected with these lists: one read can match both tags of 115 barcode-2 pairs within one substitution, and of 154 barcode-1 pairs, counting a shorter tag against a longer one's first bases. Under `mode=nearest`, the default, such a read is left unassigned.
+- 7,002 of 10,000 reads were written; the 6,322 whose R1 parses exactly carry that parse's CB and RX.
+- RX has 6 bases on every record; 8 reads whose R1 ends inside the UMI are unassigned as `short_stream`.
 
-7,002 of 10,000 reads were written. The workflow parses R1 on its own: each of the 6,322 reads whose R1 holds a listed barcode 1, W1 and a listed barcode 2, all exact, and then 6 more bases, is written with those barcodes in CB and those 6 bases in RX. On every record, each half of CB is a listed barcode within one substitution of R1 at its place, CY, RX and QX come from R1 at the same places, and the record holds R2. RX has 6 bases on every record; the 8 reads whose R1 ends before the UMI's 6 bases are unassigned as `short_stream`.
-
-unmux lists the first 10 pairs of each group and counts the rest, then warns that 30.0% of the reads were unassigned. Of these 2,998 reads, 2,549 have no W1 within two substitutions after 8 to 11 bases, so they lack the barcode layout of a bead:
+unmux warns about tag pairs one read can match within one substitution, then the share left unassigned:
 
 ```text
 [WARN  unmux::demux] group `bc1`: tags `GTTTGTTT` and `GATCGTTT` can both match one read within dist=1 (the bases `GATTGTTT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
@@ -1589,15 +1543,22 @@ unmux lists the first 10 pairs of each group and counts the rest, then warns tha
 [WARN  unmux::metrics] metrics pool=sampleA: 30.0% of reads were unassigned (>= 20%)
 ```
 
+- One read can match both tags of 115 barcode-2 pairs and 154 barcode-1 pairs; it lists 10 of each.
+- Of the 2,998 reads unassigned, 30.0%, 2,549 have no W1 within two substitutions after 8 to 11 bases.
+
 ## Long reads
 
 Nanopore and PacBio reads: barcodes at both ends, U bases, and tags carried in FASTQ comments.
 
 ### 17. Nanopore native barcodes at both ends
 
-Use this to demultiplex Nanopore reads from a native barcoding kit, where each read starts with the barcode and ends with its reverse complement, and to trim the barcodes off.
+Demultiplex Nanopore reads by the native barcode at each end, and trim both barcodes off.
 
-**Data:** 200 reads of each of 24 SRA runs from one MinION flow cell of SARS-CoV-2 ARTIC amplicons ([PRJNA730334](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA730334), batch VERD6, kits SQK-LSK109 with EXP-NBD104 and EXP-NBD114). Guppy split the reads into one run per native barcode, requiring the barcode at both ends and leaving it in the reads, so the barcode of every read is known. The 4,800 reads are pooled one run after another:
+**Data:** 200 reads of each of 24 SRA runs from one MinION flow cell of SARS-CoV-2 ARTIC amplicons ([PRJNA730334](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA730334)).
+
+- The kits were SQK-LSK109 with EXP-NBD104 and EXP-NBD114, in batch VERD6.
+- Guppy split the reads into one run per native barcode, so the barcode of every read is known.
+- The 4,800 reads are pooled one run after another:
 
 ```bash
 for run in SRR14560737 SRR14560738 SRR14560739 SRR14560652 SRR14560583 SRR14560584 \
@@ -1608,20 +1569,24 @@ for run in SRR14560737 SRR14560738 SRR14560739 SRR14560652 SRR14560583 SRR145605
 done
 ```
 
-Each tag is a native barcode between its flanks, from dorado ([barcode_kits.cpp](https://raw.githubusercontent.com/nanoporetech/dorado/651980f48c21eb93a5c46c65e1f004136f02c07a/dorado/utils/barcode_kits.cpp)), and the sheet asks for the same barcode at both ends:
+Each tag is a native barcode and its flanks, from dorado ([barcode_kits.cpp](https://raw.githubusercontent.com/nanoporetech/dorado/651980f48c21eb93a5c46c65e1f004136f02c07a/dorado/utils/barcode_kits.cpp)); the sheet wants one at both ends:
 
-```bash
-head -n 3 native_barcodes.tsv
-head -n 3 barcode_pairs.tsv
-```
+The first rows of `native_barcodes.tsv`:
 
 ```tsv
 id	seq
 NB01	ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT
 NB02	ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT
+…
+```
+
+The first rows of `barcode_pairs.tsv`:
+
+```tsv
 sample	front	rear
 NB01	NB01	NB01
 NB02	NB02	NB02
+…
 ```
 
 ```bash
@@ -1637,8 +1602,6 @@ unmux reads.fastq.gz \
   --unassigned demux/unclassified.fastq.gz
 ```
 
-The `front` group searches the first 150 bases and the `rear` group the last 150 on both strands, so it finds the reverse-complemented copy. A budget of 12 edits in a 46 bp tag suits the error rate of these R9.4.1 reads, and `mode=nearest`, the default, leaves a read that two barcodes fit equally well unclassified. The span `@front..@rear` keeps the bases between the two tags.
-
 ```bash
 for f in demux/NB0[1-3].fastq.gz demux/unclassified.fastq.gz; do
   echo "$f $(gzip -dc "$f" | wc -l | awk '{print $1 / 4}')"
@@ -1652,7 +1615,21 @@ demux/NB03.fastq.gz 200
 demux/unclassified.fastq.gz 52
 ```
 
-With a budget this large, unmux warns about pairs of tags that one read could match, listing 10 for each group and counting the rest:
+```bash
+samtools import -0 demux/NB14.fastq.gz \
+  | grep -e '^@' -e '^SRR14560523\.12[[:space:]]' \
+  | squint --tags
+```
+
+<img src="recipes/img/nanopore.svg" width="100%" alt="squint's card for read SRR14560523.12 after demultiplexing: the bases between its two barcodes, with a quality strip.">
+
+- The `front` group searches the first 150 bases, and `rear` the last 150 on both strands.
+- A budget of 12 edits in a 46 bp tag suits these R9.4.1 reads; `@front..@rear` keeps the bases between.
+- 4,748 of 4,800 reads (98.9%) went to their run's barcode and none to another; 52 are unclassified.
+- Each trimmed read is cut within the windows: a median of 68 bases off the front and 54 off the rear.
+- With `dist=8:8:8`, 4,351 reads go to their run's barcode, none to another, and 449 are unclassified.
+
+With a budget this large, unmux warns about tag pairs one read could match, listing 10 per group:
 
 ```text
 [WARN  unmux::demux] group `front`: tags `ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT` and `ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT` can both match one read within dist=12:12:12 (the bases `ATTGCTAAGGTTAAACAGACGACTACAACAACTTTCTTCAGCACCT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
@@ -1663,14 +1640,9 @@ With a budget this large, unmux warns about pairs of tags that one read could ma
 [WARN  unmux::demux] group `rear`: 266 more pairs of tags can both match one read within dist=12:12:12; mode=nearest leaves ambiguous reads unassigned unless delta separates them
 ```
 
-The 150-base windows are more than three times as wide as the 46 bp tags, as long reads need, and unmux prints no window warning: it warns about one only where it estimates that over 0.3% of reads with an error could match another tag at a shifted position.
+- The 150-base windows are over three times as wide as the tags, as long reads need, and draw no window warning.
 
-4,748 of 4,800 reads (98.9%) went to the barcode of their run and none to another; 52 are unclassified. Every trimmed read is part of its read, cut within the search windows: a median of 68 bases off the front and 54 off the rear.
-
-> [!TIP]
-> With `dist=8:8:8`, 4,351 reads go to the barcode of their run, none to another, and 449 are unclassified: a tighter budget costs reads here without saving any from a wrong barcode.
-
-What a trim does to the basecaller's tags, on the ten modkit reads of [recipe 20](#20-lift-sam-tags-from-fastq-comments-back-onto-records), before and after a 20-base trim:
+A trim changes the basecaller's tags, here on the ten modkit reads of [recipe 20](#20-lift-sam-tags-from-fastq-comments-back-onto-records), trimmed by 20 bases:
 
 ```bash
 unmux modbam.unmapped.bam --out kept.bam
@@ -1688,20 +1660,27 @@ RG qs ns ts mx ch st du rn f5 sm sd sv
 [WARN  unmux::demux] --template left out per-base tags from 10 records that did not copy a read exactly: MM, ML, mv
 ```
 
-> [!WARNING]
-> A `--template` record keeps the tags of its read, but per-base tags such as MM, ML and the move table mv describe the read's bases one by one, so unmux leaves them out of a record that does not copy its read exactly, with one warning for the run. Demultiplex without a template to keep the modification calls; the barcodes then stay in the reads.
+- Per-base tags such as MM, ML, and mv describe each base, so a record that changes its bases leaves them out.
+- Demultiplex without a template to keep the modification calls; the barcodes then stay in the reads.
 
 ### 18. PacBio barcode pairs, compared with lima
 
-Use this to demultiplex PacBio HiFi reads that still carry their barcodes, one at each end, as lima does, here with a different barcode at each end of a sample's amplicons.
+Demultiplex PacBio HiFi reads by a different barcode at each end, as lima does, and trim both off.
 
-**Data:** the first 1,922 HiFi reads of PacBio's CYP2D6 amplicon set, 22 samples each with a pair of barcodes, before lima ran on them, cut from the first 10 MB of the BAM by an HTTP range request ([prefix.bam](https://downloads.pacbcloud.com/public/dataset/pbAmpliconAnalysis_CYP2D6/workflow_inputs/m64013e_210223_231140.hifi_reads.bam), [biosamples.csv](https://downloads.pacbcloud.com/public/dataset/pbAmpliconAnalysis_CYP2D6/workflow_inputs/biosamples.csv), [Sequel_96_barcodes_v1.fasta](https://raw.githubusercontent.com/PacificBiosciences/hifi-amplicon-workflow/2964cd1fbddae04243d56914935881cca01f6d13/data/Sequel_96_barcodes_v1.fasta)). Each read starts with a pad of a few bases, a barcode and the M13 forward or reverse primer, and ends with the same for the other barcode, reverse-complemented.
+**Data:** the first 1,922 HiFi reads of PacBio's CYP2D6 amplicon set, 22 samples with two barcodes each:
+
+- [prefix.bam](https://downloads.pacbcloud.com/public/dataset/pbAmpliconAnalysis_CYP2D6/workflow_inputs/m64013e_210223_231140.hifi_reads.bam)
+- [biosamples.csv](https://downloads.pacbcloud.com/public/dataset/pbAmpliconAnalysis_CYP2D6/workflow_inputs/biosamples.csv)
+- [Sequel_96_barcodes_v1.fasta](https://raw.githubusercontent.com/PacificBiosciences/hifi-amplicon-workflow/2964cd1fbddae04243d56914935881cca01f6d13/data/Sequel_96_barcodes_v1.fasta)
+
+- The reads were cut from the first 10 MB of the BAM by an HTTP range request, before lima ran on them.
+- Each read starts with a few bases, a barcode, and the M13 primer, and ends with the same for the other barcode.
 
 ```bash
 curl -sS -A unmux-recipes/1.0 -r 0-9999999 -o prefix.bam https://downloads.pacbcloud.com/public/dataset/pbAmpliconAnalysis_CYP2D6/workflow_inputs/m64013e_210223_231140.hifi_reads.bam
 ```
 
-Keep the complete records of the cut, and build a tag of each barcode with its M13 primer and a sheet with each pair in both orders:
+Keep the cut's complete records, and build a tag per barcode with its primer and a sheet with each pair both ways:
 
 ```bash
 samtools view -h prefix.bam 2> /dev/null | samtools view -b -o hifi_reads.bam -
@@ -1714,18 +1693,22 @@ awk -F , 'NR == FNR { if (/^>/) id = substr($0, 2); else seq[id] = $0; next }
   Sequel_96_barcodes_v1.fasta biosamples.csv
 ```
 
-```bash
-head -n 3 barcodes.tsv
-head -n 3 barcode_pairs.tsv
-```
+The first rows of `barcodes.tsv`:
 
 ```tsv
 id	seq
 bc1016	CATAGAGAGATAGTATGTAAAACGACGGCCAGT
 bc1056	AGACACACACGCACATCAGGAAACAGCTATGAC
+…
+```
+
+The first rows of `barcode_pairs.tsv`:
+
+```tsv
 sample	start	end
 NA02016	bc1016	bc1056
 NA02016	bc1056	bc1016
+…
 ```
 
 Run lima 26.2.1 with its HiFi preset for a different barcode at each end:
@@ -1750,7 +1733,13 @@ unmux hifi_reads.bam \
   --unassigned unmux/unassigned.bam
 ```
 
-unmux warns about pairs of tags that one read could match within this budget, listing 10 for each group, and about the share of reads it leaves unassigned:
+```bash
+squint -n 1 unmux/NA02016.bam
+```
+
+<img src="recipes/img/pacbio.svg" width="100%" alt="squint's card for the first read of sample NA02016: its HiFi bases with both barcodes trimmed, over a cycle axis with a quality strip, then the tags PacBio wrote.">
+
+unmux warns about tag pairs one read could match, listing 10 per group, and the share left unassigned:
 
 ```text
 [WARN  unmux::demux] group `start`: tags `CATAGAGAGATAGTATGTAAAACGACGGCCAGT` and `CGCATGACACGTGTGTGTAAAACGACGGCCAGT` can both match one read within dist=2:2:3 (the bases `CGCATAGAGAGTGTGTGTAAAACGACGGCCAGT` match both); mode=nearest leaves ambiguous reads unassigned unless delta separates them
@@ -1771,11 +1760,19 @@ Per read, against lima's report (1,261 reads with a sample):
 | A sample from unmux only | 11 |
 | No sample from either | 650 |
 
-The two never call different samples for one read. lima scores each barcode by alignment, and its ASYMMETRIC preset removes a read whose combined score is 80 or less: the 11 reads only unmux assigns score from 53 to 78, though both of their ends fit one sheet row within unmux's budget. unmux needs a tag within its budget at both ends, and in the 8 reads only lima assigns, its `--qc-tag` found a tag at one end only in all 8. The other end holds no tag within the budget, rather than two that tie: with `minFindsPerGroup=1` on both groups, each fails that bound there with no find, where a tie would fail it as `nearest_tie`.
-
-Of the 650 reads neither assigns, unmux found a tag at one end only in 504 and at neither end in 134, and lima passed fewer than two barcode regions in 623. The other 12 carry tags at both ends but not a sample's pair: the same barcode twice in 10 and a pair no sample has in 2, and lima reports the same barcodes. One read, of 47 bases, is missing from lima's report.
-
-Every trimmed read is part of its read, cut within the search windows: a median of 38 bases off the start and 38 off the end, each a 33-base tag and its pad.
+- The two never call different samples for one read.
+- lima's ASYMMETRIC preset removes a read scoring 80 or less; the 11 reads only unmux assigns score 53 to 78.
+- unmux needs a tag at both ends; in the 8 reads only lima assigns, `--qc-tag` found one at one end only in all 8.
+- There the other end holds no tag within the budget, rather than two that tie, as `minFindsPerGroup=1` shows.
+- Of the 650 reads neither assigns, unmux found a tag at one end only in 504 and at neither end in 134.
+- lima passed fewer than two barcode regions in 623 of them.
+- The other 12 hold two tags but no sample's pair: the same barcode twice in 10 and a pair no sample has in 2.
+- lima reports the same barcodes for them.
+- One read, of 47 bases, is missing from lima's report.
+- Each trimmed read is cut within the windows: a median of 38 bases off the start and 38 off the end.
+- Both tools keep the tags PacBio wrote (ec, np, rq, sn, we, ws, zm) on the reads they clip.
+- lima adds its own tags, and unmux sets RG to the sample.
+- Each cut is a 33-base tag and its pad.
 
 How unmux expresses lima's settings:
 
@@ -1793,20 +1790,14 @@ How unmux expresses lima's settings:
 | Finding which barcodes are in use | `--peek-guess` | no equivalent: the sheet lists them |
 | Per-read reports | `bc` and `bq` tags, and the `.lima.report` file | `--qc-tag` JSON, and the metrics files |
 
-> [!NOTE]
-> Both tools keep the tags PacBio wrote (ec, np, rq, sn, we, ws, zm) on the reads they clip, and lima adds its own. unmux sets RG to the sample's read group.
-
 ### 19. Direct RNA reads with U bases to BAM
 
-Use this to store direct RNA reads, which basecallers can write with U for uracil, in an unmapped BAM.
+Store direct RNA reads, which basecallers can write with U for uracil, in an unmapped BAM.
 
 **Data:** a dorado test read written with U, with SAM tags in its FASTQ comment ([fastq_with_us_and_tags.fq](https://raw.githubusercontent.com/nanoporetech/dorado/651980f48c21eb93a5c46c65e1f004136f02c07a/tests/data/bam_reader/fastq_with_us_and_tags.fq)).
 
-```bash
-head -n 2 direct_rna.fastq | cut -c 1-100
-```
-
-```text
+```console
+❯ head -n 2 direct_rna.fastq | cut -c 1-100
 @8623ac42-0956-4692-9a93-bdd99bf1a94e	st:Z:2023-06-22T07:17:48.308+00:00	RG:Z:6a94c5e38fbe36232d63fd
 GUUAUGUUAGUCUACCUUGGUUGCAAGUUGUGGUGCUUGCUGGUUUUUGGCUUGAAGUCUGUGUUUGAAAGCCCUGGCCUUCACAACCCAAACUGAAACU
 ```
@@ -1816,16 +1807,13 @@ unmux direct_rna.fastq --out direct_rna.bam
 ```
 
 ```bash
-samtools view direct_rna.bam | cut -f 10 | cut -c 1-60
-samtools view direct_rna.bam | cut -f 1,2,12-
+squint direct_rna.bam
 ```
 
-```text
-GTTATGTTAGTCTACCTTGGTTGCAAGTTGTGGTGCTTGCTGGTTTTTGGCTTGAAGTCT
-8623ac42-0956-4692-9a93-bdd99bf1a94e	4	st:Z:2023-06-22T07:17:48.308+00:00	RG:Z:direct_rna
-```
+<img src="recipes/img/direct_rna.svg" width="100%" alt="squint's card for the direct RNA read: its bases, stored with T for U, over a cycle axis with a quality strip, then the tags from its FASTQ comment.">
 
-BAM has no code for U, so all 1,473 U bases are stored as T, as `samtools import` stores them. The tags in the comment become SAM tags (more in [recipe 20](#20-lift-sam-tags-from-fastq-comments-back-onto-records)), and RG:Z is replaced by the pool, as for any input.
+- BAM has no code for U, so all 1,473 U bases are stored as T, as `samtools import` stores them.
+- The comment's tags become SAM tags, as in [recipe 20](#20-lift-sam-tags-from-fastq-comments-back-onto-records), and RG:Z becomes the pool.
 
 SAM and FASTQ output keep the U as read:
 
@@ -1841,14 +1829,15 @@ GUUAUGUUAGUCUACCUUGGUUGCAAGUUGUGGUGCUUGC
 GUUAUGUUAGUCUACCUUGGUUGCAAGUUGUGGUGCUUGC
 ```
 
-> [!TIP]
-> When matching, U in a read or a tag counts as T, so DNA barcodes find RNA reads written with U, on either strand. The workflow checks this with a 24-mer of this read's reverse complement written with T.
+- When matching, U in a read or a tag counts as T, so DNA barcodes find RNA reads on either strand.
 
 ### 20. Lift SAM tags from FASTQ comments back onto records
 
-Use this when reads went through FASTQ with their SAM tags in the name comment, as `samtools fastq -T` and basecallers write them, and the tags, MM and ML among them, should be SAM tags again.
+Lift SAM tags from FASTQ comments, as `samtools fastq -T` and basecallers write them, back onto records.
 
-**Data:** ten unmapped Nanopore reads with modified-base calls ([bc_anchored_10_reads.unmapped.bam](https://raw.githubusercontent.com/nanoporetech/modkit/5cecc3fb3a9336068d9e3c68d5c08d678153dd2c/tests/resources/bc_anchored_10_reads.unmapped.bam)), written to FASTQ with every tag in the comment:
+**Data:** ten unmapped Nanopore reads with modified-base calls ([bc_anchored_10_reads.unmapped.bam](https://raw.githubusercontent.com/nanoporetech/modkit/5cecc3fb3a9336068d9e3c68d5c08d678153dd2c/tests/resources/bc_anchored_10_reads.unmapped.bam)).
+
+Write them to FASTQ with every tag in the comment:
 
 ```bash
 samtools fastq -T '*' modbam.unmapped.bam > modbam.fastq
@@ -1882,34 +1871,14 @@ unmux modbam.fastq --out modbam.roundtrip.bam
 ```
 
 ```bash
-samtools view modbam.roundtrip.bam | head -n 1 | cut -f 1,2,12- | tr '\t' '\n' | cut -c 1-60
+squint --tags -n 1 modbam.roundtrip.bam
 ```
 
-```text
-068ce426-129e-4870-bd34-16cd78edaa43
-4
-RG:Z:modbam
-qs:i:10
-ns:i:1542
-ts:i:0
-mx:i:4
-ch:i:442
-st:Z:2022-08-18T14:16:10.445+00:00
-du:f:0.3855
-rn:i:6335
-f5:Z:merged-merged.pod5
-sm:f:94.241
-sd:f:26.357
-sv:Z:quantile
-mv:B:c,5,1,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0
-MM:Z:C+h?,4,1,11,0,0,2,0,2;C+m?,4,1,11,0,0,2,0,2;
-ML:B:C,78,34,67,52,38,53,81,15,27,17,188,203,217,112,163,239
-```
+<img src="recipes/img/comment_tags.svg" width="100%" alt="squint's card for the first read after the round trip: its bases with a quality strip, then its tags, MM and ML among them, lifted from the FASTQ comment.">
 
-On all 10 reads the bases, qualities and tags, MM and ML included, equal the original BAM's, except RG:Z, which becomes the pool as for any input, and NM and MD, which are left out. NM, MD and the other alignment tags describe an alignment that an unmapped record does not have, so unmux drops them from a FASTQ comment as it does from a SAM or BAM record: the round trip gives the records that unmux writes from the BAM itself, but for the pool in RG.
-
-> [!NOTE]
-> A comment that is not a SAM tag, such as Illumina's `1:N:0:ACGT`, is not kept, and a malformed tag stops the run.
+- On all 10 reads the bases, qualities, and tags, MM and ML included, equal the original BAM's.
+- RG:Z becomes the pool, as for any input, and NM and MD are left out, as an unmapped record has no alignment.
+- A comment that is not a SAM tag, such as Illumina's `1:N:0:ACGT`, is not kept, and a malformed tag stops the run.
 
 ## Diagnostics
 
@@ -1917,7 +1886,7 @@ Ways to see what a run did and why.
 
 ### 21. Explain one read's assignment with --qc-tag
 
-Use this to see why a read went where it did. The `--qc-tag` option writes a JSON summary of the match into a tag, ZS unless another is given, in the FASTQ comment or on the SAM record.
+Explain where each read went: the option `--qc-tag` writes a JSON summary of its match to a tag, ZS by default.
 
 **Data:** the pooled lane of [recipe 8](#8-undetermined-reads-and-a-phix-bin).
 
@@ -1936,7 +1905,7 @@ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
   --qc-tag
 ```
 
-A fig2b read whose i7 had one mismatch, a fig2c read, a PhiX read, and the fig2b read the PhiX rule took with one substitution:
+A fig2b read whose i7 had one mismatch, a fig2c read, a PhiX read, and a fig2b read the PhiX rule took:
 
 ```bash
 gzip -dc fastq/N701_N504.R1.fastq.gz | grep '^@M03958:36:000000000-B85D5:1:1101:9622:1073 '
@@ -1952,11 +1921,17 @@ gzip -dc removed/PhiX.0.fastq.gz | grep '^@M03958:36:000000000-B85D5:1:1101:1968
 @M03958:36:000000000-B85D5:1:1101:19685:2435 ZS:Z:{"v":1,"outcome":"removed","rule":"phix","group":"phix","groups":[{"g":"i7","tag":"TTCTCCGT","loc":"2:0:8","obs":"TTCTCCGT","sub":0,"ind":0},{"g":"i5","tag":"AGAGTAGA","loc":"3:0:8","obs":"AGAGTAGA","sub":0,"ind":0},{"g":"phix","tag":"TGCCGCGGATTGGTTTCGCTGAAT","loc":"0:199:223","obs":"ATTCAGCGAAAACAATCCGCGGCA","sub":1,"ind":0,"str":"-"}]}
 ```
 
-Each matched group lists the tag it matched, where (`loc` is file, start and end), the observed bases, and the substitutions and indels it took; a `str` field marks a match on the reverse strand. The fig2c read matched neither index, so no sample claims it and its reason is `no_sample`. A removed read gives the `--remove` rule that took it. The PhiX read lists no groups: neither index matched, and the read holds 11 of the PhiX k-mers exactly, so under `mode=nearest`, the default, the `phix` group settles on none of them, and the whole-group rule `--remove phix` removes a read on any match within `dist`. The last read holds only one PhiX k-mer within one substitution, the one its record gives: such a record is how to find out why a read was removed by mistake. The workflow checks each record's outcome against the file it is in.
+- Each matched group lists its tag, where it matched (`loc`: file, start, and end), the bases, and the edits.
+- A `str` field marks a match on the reverse strand, and a removed read gives the `--remove` rule that took it.
+- The fig2c read matched neither index, so no sample claims it and its reason is `no_sample`.
+- The PhiX read lists no groups: it holds 11 PhiX k-mers exactly, so `mode=nearest` settles on none of them.
+- The whole-group rule `--remove phix` still removes it, on any match within `dist`.
+- The last read holds one PhiX k-mer within one substitution, and its record says which.
+- Such a record shows why a read was removed by mistake.
 
 ### 22. Read the metrics files
 
-Use the three metrics files to check a run: how many reads each sample got, how many matched no sample and why, and the totals.
+Read the three metrics files: each sample's reads, the reads no sample got and why, and the totals.
 
 **Data:** the pooled lane of [recipe 8](#8-undetermined-reads-and-a-phix-bin), whose command wrote all three.
 
@@ -1964,44 +1939,61 @@ Use the three metrics files to check a run: how many reads each sample got, how 
 cat metrics.summary.tsv
 ```
 
-```tsv
-pool	total_reads	reads_assigned	reads_pass_through	reads_unassigned	reads_removed	frac_assigned	frac_bases_unextracted	mean_read_len_by_input
-lane1	27000	19997	0	5000	2003	0.740630	0.000000	289,289,8,17
-```
+| pool | lane1 |
+| --- | --- |
+| total_reads | 27000 |
+| reads_assigned | 19997 |
+| reads_pass_through | 0 |
+| reads_unassigned | 5000 |
+| reads_removed | 2003 |
+| frac_assigned | 0.740630 |
+| frac_bases_unextracted | 0.000000 |
+| mean_read_len_by_input | 289,289,8,17 |
 
-A read is a template: one pair here. Every read is assigned, passed through (when no sample is declared), unassigned or removed, and `frac_assigned` is the assigned share. The `mean_read_len_by_input` column gives the mean length of each input in order, which catches an index read shorter than its tags.
+- A read is a template, here one pair, and each is assigned, passed through, unassigned, or removed.
+- The column `frac_assigned` is the assigned share of the reads.
+- The column `mean_read_len_by_input` gives each input's mean length, to catch an index read shorter than its tags.
 
 ```bash
 head -n 4 metrics.per_sample.tsv
 ```
 
-```tsv
-pool	sample	sub_sample	reads	frac_of_pool	frac_bases_unextracted
-lane1	N701_N504		1763	0.065296	0.000000
-lane1	N702_N504		3221	0.119296	0.000000
-lane1	N703_N504		2383	0.088259	0.000000
-```
+| pool | sample | sub_sample | reads | frac_of_pool | frac_bases_unextracted |
+| --- | --- | --- | --- | --- | --- |
+| lane1 | N701_N504 |  | 1763 | 0.065296 | 0.000000 |
+| lane1 | N702_N504 |  | 3221 | 0.119296 | 0.000000 |
+| lane1 | N703_N504 |  | 2383 | 0.088259 | 0.000000 |
 
-The `frac_bases_unextracted` column is the share of a sample's input bases left out of its output, here the index reads.
+- The column `frac_bases_unextracted` is the share of a sample's bases not in its output, here the index reads.
 
 ```bash
 cat metrics.unassigned.tsv
 ```
 
-```tsv
-pool	reason	group	stream	reads	frac_of_pool
-lane1	no_sample			5000	0.185185
-```
+| pool | reason | group | stream | reads | frac_of_pool |
+| --- | --- | --- | --- | --- | --- |
+| lane1 | no_sample |  |  | 5000 | 0.185185 |
 
-The per-sample reads add up to `reads_assigned` (19,997), the reasons to `reads_unassigned` (5,000), and with the 2,003 removed they make up all 27,000 pairs of the pool; each sample's count, the removed count and the unassigned count also equal the pairs in its files. A reason of `no_sample` means no sample claimed what the groups matched; a group with `minFindsPerGroup` adds rows that give the group and the bound it missed, and, under `mode=nearest`, the default, a `nearest_tie` row for the reads whose best match in the group tied, which [recipe 24](#24-search-windows-wider-than-their-tags) counts by round.
+- The per-sample reads add up to `reads_assigned` (19,997), and the reasons to `reads_unassigned` (5,000).
+- With the 2,003 removed, they make up all 27,000 pairs of the pool, and each count equals the pairs in its files.
+- A reason of `no_sample` means no sample claimed what the groups matched.
+- A group with `minFindsPerGroup` adds rows that give the group and the bound it missed.
+- Under `mode=nearest`, a `nearest_tie` row counts reads whose best match tied, as [recipe 24](#24-search-windows-wider-than-their-tags) counts by round.
 
 ### 23. The tag-collision check
 
-Before it reads a record, unmux checks the tags of each group for pairs that one read can match together within `dist`, and refuses a window that none of the group's tags fits in. What it does with such a pair depends on the mode. Under `mode=nearest`, the default, a read that two tags match equally well is left unassigned, so the pairs are only warned about; under `mode=all` such a read would go to one of the tags by tie-break, so that mode refuses a pair that one read can match without an indel.
+See how unmux checks each group's tags before it reads a record, and what it refuses.
+
+- It checks each group for pairs of tags that one read can match together within `dist`.
+- Under `mode=nearest`, the default, a read that two tags match equally well is left unassigned.
+- So under `mode=nearest` such pairs are only warned about.
+- Under `mode=all`, such a read would go to one tag by tie-break.
+- So `mode=all` refuses a pair that one read can match without an indel.
+- A window that none of a group's tags fits in is refused too, as the group could never match.
 
 **Data:** the 10x and SPLiT-seq inputs from [recipe 12](#12-10x-chromium-cell-barcodes-and-umis) and [recipe 13](#13-split-seq-barcodes-in-three-rounds).
 
-With `mode=all`, unmux refuses the 10x command of [recipe 12](#12-10x-chromium-cell-barcodes-and-umis). Cell barcodes are not designed to be far apart, so some differ in only two places, and a read with one error between them matches both:
+With `mode=all`, unmux refuses the 10x command of [recipe 12](#12-10x-chromium-cell-barcodes-and-umis):
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -2023,12 +2015,10 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 [ERROR unmux] group `cb`: tags `AAACCTGAGAAACCAT` and `AAACCTGAGAAACCGC` can both match one read within dist=1 (the bases `AAACCTGAGAAACCGT` match both); with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs
 ```
 
-Without `mode=all`, as [recipe 12](#12-10x-chromium-cell-barcodes-and-umis) runs it, the command uses `mode=nearest`, the default, which leaves such a read uncorrected, so unmux only warns about the pairs.
+- Cell barcodes are not designed to be far apart: some differ in two places, so one error can match both.
+- Under `mode=nearest`, as [recipe 12](#12-10x-chromium-cell-barcodes-and-umis) runs it, such a read is left uncorrected, and unmux only warns.
 
-With one indel allowed (`dist=1:1:2`) and `mode=all`, the SPLiT-seq command still runs. Its barcodes are at least 4 substitutions apart, so a substitution alone never brings a read within reach of two, but an insertion or deletion can. Pairs that only an indel brings together do not stop the run, even under `mode=all`: they are warned about, and each round ends with a warning that recommends removing `mode=all`:
-
-<details>
-<summary>The command</summary>
+With one indel allowed (`dist=1:1:2`) and `mode=all`, the SPLiT-seq command still runs:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -2059,8 +2049,6 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-</details>
-
 ```text
 [WARN  unmux::demux] group `round1`: tags `ACTCGTAA` and `AAACGATA` can both match one read within dist=1:1 (the bases `AATCGTA` match both); with mode=all such a read goes to one of the tags by tie-break
 …
@@ -2068,12 +2056,11 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 [WARN  unmux::demux] group `round1`: 823 pairs of tags can match one read only through an indel; remove mode=all to leave such reads unassigned (recommended)
 ```
 
-Rounds 2 and 3 warn the same way, and [recipe 24](#24-search-windows-wider-than-their-tags) compares the two modes in windows wider than the tags.
+- The barcodes are at least 4 substitutions apart, so only an indel brings a read within reach of two.
+- Pairs that only an indel brings together are warned about, and each round recommends removing `mode=all`.
+- Rounds 2 and 3 warn the same way, and [recipe 24](#24-search-windows-wider-than-their-tags) compares the two modes in wider windows.
 
-A window that no tag fits in is refused too, as its group could never match. The README command of [recipe 13](#13-split-seq-barcodes-in-three-rounds) with the round-1 window one base short of the barcode, `loc=1:78:85`:
-
-<details>
-<summary>The command</summary>
+The README's SPLiT-seq command with the round-1 window one base short of the barcode, `loc=1:78:85`, is refused:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -2104,24 +2091,23 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-</details>
-
 ```text
 [ERROR unmux] group `round1`: the loc window is at most 7 bp wide, and no tag can match in fewer than 8 bp, so `round1` could never match; widen loc to 8 bp
 ```
 
-For each refusal the workflow checks the exit status, the message, and that no file was written or changed.
-
-> [!TIP]
-> For a set designed to be far apart, such as Illumina indexes, a warning about pairs of its tags usually means `dist` is too large for the set.
+- For each refusal the workflow checks the exit status, the message, and that no file was written.
+- For Illumina indexes and other sets designed to be far apart, such a warning means `dist` is too large.
 
 ### 24. Search windows wider than their tags
 
-Widening a window lets a barcode that an insertion or deletion shifted still be found. But in a window wider than its tags, a read with an error in its barcode can also match another tag, shifted, as closely as its own. unmux estimates how often that happens and warns.
+Widen each window by 1 bp so a barcode an indel shifted is still found, and weigh what that costs.
 
-**Data:** the SPLiT-seq reads of [recipe 13](#13-split-seq-barcodes-in-three-rounds), of which 2,884 miss a round in the README windows.
+- In a window wider than its tags, a read with an error can match another tag, shifted, as well as its own.
+- unmux estimates how often that happens and warns.
 
-The README command with each window 1 bp wider on both sides, one indel allowed, and `mode=all`:
+**Data:** the SPLiT-seq reads of [recipe 13](#13-split-seq-barcodes-in-three-rounds), of which 2,884 miss a round in the README's windows.
+
+The README's command with each window 1 bp wider on both sides, one indel allowed, and `mode=all`:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -2158,10 +2144,9 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 [WARN  unmux::demux] group `round3`: the loc window is 2 bp wider than the tags, so for an estimated 15.7% of reads with an error in the barcode another tag matches at a shifted position as closely as the true tag, and the leftmost match wins; remove mode=all
 ```
 
-The run also prints 36 warnings about tag pairs that one read can match only through an indel, as [recipe 23](#23-the-tag-collision-check) explains. As the warnings advise, the next command sets `mode=nearest`, the default, in each round:
+- The run also prints 36 warnings about tag pairs one read can match only through an indel, as [recipe 23](#23-the-tag-collision-check) explains.
 
-<details>
-<summary>The command</summary>
+As the warnings advise, the next command sets `mode=nearest`, the default, in each round:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -2192,11 +2177,10 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-</details>
+- It warns about the same pairs, whose reads it leaves unassigned, but prints no window warning.
+- Under `mode=nearest`, a window wider than its tags by twice the indel budget is as wide as unmux advises.
 
-It warns about the same pairs, whose reads it leaves unassigned, but prints no window warning: under `mode=nearest`, a window wider than the tags by twice the indel budget is as wide as unmux advises.
-
-Real reads have no known truth, so the table scores each run two ways: against the 568 cells split-pipe called, whose barcodes a correct CB most likely belongs to, and against the README windows, which take no shifted match:
+Real reads have no known truth, so the table scores each run against 568 called cells and the README's windows:
 
 | Command | Written, each with a CB | CB of a called cell | Other CB | Unassigned | CB changed from the README windows |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -2204,18 +2188,24 @@ Real reads have no known truth, so the table scores each run two ways: against t
 | 1 bp wider, `dist=1:1:2,mode=all` | 9,238 | 6,266 | 2,972 | 762 | 106 |
 | 1 bp wider, `dist=1:1:2,mode=nearest` | 8,168 | 6,159 | 2,009 | 1,832 | 1 |
 
-Under `mode=all` the wider windows find 813 more reads of called cells, but they also change the CB of 106 reads that the README windows assign, and add 1,309 reads whose CB is no called cell's. Under `mode=nearest` they find 706 more reads of called cells, while 1 CB changes and 346 reads whose CB is no called cell's are added. Each of the 1,070 reads that `mode=all` writes and `mode=nearest` does not ties between tags of a round: `mode=all` breaks the tie, while `mode=nearest` takes none of them, so the round fails its `minFindsPerGroup=1` and the read is unassigned as `nearest_tie`. unmux counts such reads at the end of the run by the round that failed, 1,142 in all, including 72 that `mode=all` leaves unassigned too:
+- Under `mode=all` the wider windows find 813 more reads of called cells.
+- But they also change the CB of 106 reads the README's windows assign, and add 1,309 reads of no called cell.
+- Under `mode=nearest` they find 706 more reads of called cells, with 1 CB changes and 346 reads of no called cell.
+- Each of the 1,070 reads that `mode=all` writes and `mode=nearest` does not ties between tags of a round.
+- The `mode=all` run breaks the tie; `mode=nearest` takes no tag, so the round fails its bound, a `nearest_tie`.
+
+unmux counts such reads at the end of the run by round, 1,142 in all, 72 of which `mode=all` leaves unassigned too:
 
 ```text
 [INFO  unmux::metrics] metrics pool=sampleA: 1,142 reads unassigned as nearest_tie (round1=614, round2=455, round3=73)
 ```
 
-> [!WARNING]
-> Under `mode=nearest`, only a find bound keeps a tied read out. Without `minFindsPerGroup=1` on the rounds, the same command writes all 10,000 reads, and the 1,142 that tie in a round, like those that miss one, have no CB.
+- Under `mode=nearest`, only a find bound keeps a tied read out.
+- Without `minFindsPerGroup=1` on the rounds, all 10,000 reads are written, and the 1,142 that tie have no CB.
 
 ## Data sources
 
-Every download is pinned: GitHub files by commit, SRA runs by accession and spot range, NCBI sequences by accession and version.
+Every download is pinned: GitHub files by commit, SRA runs by spot range, and NCBI by version.
 
 | Data | Pinned URL |
 | --- | --- |
@@ -2275,7 +2265,9 @@ Every download is pinned: GitHub files by commit, SRA runs by accession and spot
 
 ## Regenerating this page
 
-A Snakemake workflow in `docs/recipes/` fetches the inputs into `docs/recipes/cache/`, runs every recipe with its checks, and rewrites this page. pixi installs the tools it runs, pinned in `pixi.toml` and `pixi.lock`; the lima comparison also needs Docker.
+A Snakemake workflow in `docs/recipes/` fetches the inputs, runs every recipe and its checks, and writes this page.
+
+pixi installs the tools it runs, pinned in `pixi.toml` and `pixi.lock`; the lima comparison also needs Docker.
 
 ```bash
 make -C docs/recipes            # build unmux, run every recipe, and write docs/recipes.md
@@ -2283,6 +2275,44 @@ make -C docs/recipes check      # fail if the page would change
 make -C docs/recipes check CACHE=/tmp/cookbook   # the same, from an empty cache
 ```
 
-Each recipe has its own target, such as `results/uditas.json` for its checks, so `pixi run snakemake --cores 8 results/uditas.json` runs one recipe and what it depends on. Its commands are in `rules/`, its checks in `scripts/checks/`, and its prose in `templates/`; a failed check stops the run and gives the recipe.
+Each recipe has its own target, such as `results/uditas.json`, to run it and what it depends on:
 
-Writing or checking the page also fails if an unmux command under the Quick Start or Examples heading of the README is not on this page exactly as written.
+```bash
+pixi run snakemake --cores 8 results/uditas.json
+```
+
+- Its commands are in `rules/`, its checks in `scripts/checks/`, and its prose in `templates/`.
+- A failed check stops the run and gives the recipe.
+- The page also fails if an unmux command of the README's Quick Start or Examples is missing from it.
+
+## Concordance at a glance
+
+Each row counts, read by read, how unmux's calls compare with another tool's or with the truth.
+
+A call is the sample, cell barcode, UMI, or record each side gives a read; a read pair counts once.
+
+| Recipe | Compared with | Reads compared | Same call | Different call | unmux only | Other only | Neither | Agreement | Main reason for differences |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [2](#2-paired-fastq-to-an-unmapped-bam) | samtools import | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; with `-r` for the read group |
+| [2](#2-paired-fastq-to-an-unmapped-bam) | fgbio 4.1.1 FastqToBam | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; with the same read group |
+| [2](#2-paired-fastq-to-an-unmapped-bam) | fgumi 0.9.0 extract | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; with the same read group |
+| [3](#3-unmapped-bam-back-to-paired-fastq) | samtools fastq -T RG | 2,000 | 2,000 | 0 | 0 | 0 | 0 | 100% | none; samtools' tab before the tags read as a space |
+| [4](#4-what-plain-sam-or-bam-pass-through-keeps-and-changes) | samtools reset | 2 | 2 | 0 | 0 | 0 | 0 | 100% | none; RG left out |
+| [5](#5-split-an-aligned-bam-by-read-group) | samtools split | 17 | 17 | 0 | 0 | 0 | 0 | 100% | none; headers aside |
+| [6](#6-join-read-pairs-end-to-end-for-change-seq) | mergeReads() of CHANGE-seq | 3,406 | 3,406 | 0 | 0 | 0 | 0 | 100% | none |
+| [7](#7-dual-index-demultiplexing-with-a-sample-sheet) | UDiTaS's demultiplex() rules | 20,000 | 20,000 | 0 | 0 | 0 | 0 | 100% | none |
+| [7](#7-dual-index-demultiplexing-with-a-sample-sheet) | fqtk 0.5.0 | 20,000 | 20,000 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 2 --min-mismatch-delta 1` |
+| [8](#8-undetermined-reads-and-a-phix-bin) | the run of each pair, and the UDiTaS rules within fig2b | 27,000 | 19,997 | 0 | 0 | 3 | 7,000 | 99.98% | fig2b pairs that match the PhiX k-mers (3) |
+| [9](#9-inline-barcodes-into-unmapped-bams) | the run each read came from | 8,000 | 8,000 | 0 | 0 | 0 | 0 | 100% | none |
+| [9](#9-inline-barcodes-into-unmapped-bams) | fqtk 0.5.0 | 8,000 | 8,000 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-mismatch-delta 1` |
+| [10](#10-random-duplex-umis-into-rx) | fgbio 4.1.1 FastqToBam | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--read-structures 10M1S+T 10M1S+T` |
+| [10](#10-random-duplex-umis-into-rx) | fgumi 0.9.0 extract | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--read-structures 10M1S+T 10M1S+T` |
+| [11](#11-fixed-duplex-umis-corrected-to-a-list) | fgbio 4.1.1 CorrectUmis | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-distance 1` |
+| [11](#11-fixed-duplex-umis-corrected-to-a-list) | fgumi 0.9.0 correct | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-distance 1` |
+| [12](#12-10x-chromium-cell-barcodes-and-umis) | the whole 10x keeplist | 100,000 | 97,291 | 0 | 0 | 0 | 2,709 | 100% | none |
+| [13](#13-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, tutorial files | 10,000 | 3,473 | 6 | 3,637 | 211 | 2,673 | 47.40% | 43 of the tutorial's 192 round-1 barcodes are this library's |
+| [13](#13-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, this library's lists | 10,000 | 7,116 | 0 | 0 | 0 | 2,884 | 100% | none |
+| [17](#17-nanopore-native-barcodes-at-both-ends) | the run each read came from | 4,800 | 4,748 | 0 | 0 | 52 | 0 | 98.91% | reads left unclassified (52) |
+| [18](#18-pacbio-barcode-pairs-compared-with-lima) | lima 26.2.1 | 1,922 | 1,253 | 0 | 11 | 8 | 650 | 98.50% | lima's score filter (11); one end beyond unmux's budget (8) |
+
+Agreement is the share of same calls among the reads that either side calls.

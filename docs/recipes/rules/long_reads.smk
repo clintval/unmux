@@ -20,9 +20,9 @@ unmux modbam.unmapped.bam --extract "insert=0:20:end" --template insert --out tr
 samtools view kept.bam | head -n 1 | cut -f 12- | tr '\\t' '\\n' | cut -d : -f 1 | paste -s -d ' ' -
 samtools view trimmed.bam | head -n 1 | cut -f 12- | tr '\\t' '\\n' | cut -d : -f 1 | paste -s -d ' ' -"""
 NANOPORE = {
-    "tags": "head -n 3 native_barcodes.tsv\nhead -n 3 barcode_pairs.tsv",
     "demux": NANOPORE_COMMAND,
     "counts": 'for f in demux/NB0[1-3].fastq.gz demux/unclassified.fastq.gz; do\n  echo "$f $(gzip -dc "$f" | wc -l | awk \'{print $1 / 4}\')"\ndone',
+    "card": "samtools import -0 demux/NB14.fastq.gz \\\n  | grep -e '^@' -e '^SRR14560523\\.12[[:space:]]' \\\n  | squint --tags",
     "tight": NANOPORE_COMMAND.replace("dist=12:12:12", "dist=8:8:8").replace("demux/", "demux8/"),
     "mods": {"command": MODS_COMMAND, "cwd": "mods"},
 }
@@ -90,10 +90,10 @@ PACBIO_COMMAND = """unmux hifi_reads.bam \\
   --unassigned unmux/unassigned.bam"""
 PACBIO = {
     "prep": PACBIO_PREP,
-    "heads": "head -n 3 barcodes.tsv\nhead -n 3 barcode_pairs.tsv",
     "version": "lima --version",
     "lima": LIMA_COMMAND,
     "demux": PACBIO_COMMAND,
+    "card": "squint -n 1 unmux/NA02016.bam",
     "qc": PACBIO_COMMAND.replace('--out "unmux/%sample.bam"', '--qc-tag \\\n  --out "qc/%sample.bam"').replace(
         "--unassigned unmux/unassigned.bam", "--unassigned qc/unassigned.bam"
     ),
@@ -141,7 +141,7 @@ DIRECT_RNA_INPUTS = [("dorado", "fastq_with_us_and_tags.fq", "direct_rna.fastq")
 DIRECT_RNA = {
     "head": "head -n 2 direct_rna.fastq | cut -c 1-100",
     "convert": "unmux direct_rna.fastq --out direct_rna.bam",
-    "view": "samtools view direct_rna.bam | cut -f 10 | cut -c 1-60\nsamtools view direct_rna.bam | cut -f 1,2,12-",
+    "card": "squint direct_rna.bam",
     "text": (
         "unmux direct_rna.fastq --out direct_rna.sam\n"
         "grep -v '^@' direct_rna.sam | cut -f 10 | cut -c 1-40\n"
@@ -197,7 +197,7 @@ COMMENT_PREP = "samtools fastq -T '*' modbam.unmapped.bam > modbam.fastq"
 COMMENT_TAGS = {
     "prep": f"{COMMENT_PREP}\nhead -n 1 modbam.fastq | tr '\\t' '\\n' | cut -c 1-60",
     "convert": "unmux modbam.fastq --out modbam.roundtrip.bam",
-    "view": "samtools view modbam.roundtrip.bam | head -n 1 | cut -f 1,2,12- | tr '\\t' '\\n' | cut -c 1-60",
+    "card": "squint --tags -n 1 modbam.roundtrip.bam",
     "direct": "unmux modbam.unmapped.bam --out direct.bam",
 }
 

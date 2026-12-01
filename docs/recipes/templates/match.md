@@ -1,6 +1,10 @@
-Use this to keep only reads from cells you have called and write each cell's name: a `match=` group looks up the three corrected round barcodes, joined, in a list of cells, and a column of the list gives the name.
+Keep only the reads of cells you have called, and write each cell's name to CB.
 
-**Data:** the SPLiT-seq reads of {{ref:splitseq}} and the {{called}} cells split-pipe called in that library ({{geo_link}}). Each cell's `cell_barcode` is its round-3 and round-2 barcodes, then its round-1 well, and the well's oligo-dT and random-hexamer barcodes are rows w and w + 48 of the round-1 list, so the list gets a row for each, with the same `cell`:
+**Data:** the SPLiT-seq reads of {{ref:splitseq}} and the {{called}} cells split-pipe called in that library ({{geo_link}}).
+
+- A cell's `cell_barcode` is its round-3 and round-2 barcodes, then its round-1 well.
+- A well's oligo-dT and random-hexamer barcodes are rows w and w + 48 of the round-1 list.
+- So the list gets a row for each, with the same `cell`:
 
 {{cells_cmd}}
 
@@ -8,15 +12,16 @@ Use this to keep only reads from cells you have called and write each cell's nam
 
 {{match}}
 
-{{view_cmd}}
+{{card}}
 
-{{view}}
+- A `match=` group looks up the three corrected rounds, joined, in the list, and writes its `cell` column to CB.
+- {{kept}} reads were kept, of {{names}} cells, and {{other}} went to other.unmapped.bam, both records of each pair.
+- The kept reads are exactly those whose joined barcode is a called cell's, both primers under one name.
+- {{corrected}} of them needed a correction in some round; `match=` joins each round as corrected.
+- Without `minFindsPerGroup=1` on the `match=` group, reads of other barcodes are written too, without a CB.
 
-{{kept}} reads were kept, of {{names}} cells, and {{other}} went to other.unmapped.bam, both records of each pair as they were read. The workflow checks them against its own lookup of the three windows: the kept reads are exactly those whose joined barcode is a called cell's, each with that cell's name, both primers of a cell under one name. {{corrected}} of them needed a correction in some round and are kept because `match=` joins each round as corrected, the way `--tag` writes it.
-
-unmux warns that CB, a column of cells.tsv, has no base qualities to write to CY, which `CB::qual=none` silences, and that {{share}} of the reads were unassigned, the {{other}} in other.unmapped.bam:
+unmux warns that CB, a column of cells.tsv, has no qualities for CY, and that {{share}} of the reads were unassigned:
 
 {{warnings}}
 
-> [!TIP]
-> Without `minFindsPerGroup=1` on the `match=` group, reads of other barcodes are written too, without a CB.
+- The attribute `CB::qual=none` silences the first warning.

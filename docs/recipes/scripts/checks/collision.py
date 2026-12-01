@@ -52,9 +52,9 @@ def body(ctx, w, runs, templates):
         "tenx_all": cb.fence(templates["tenx_all"], "bash"),
         "error": cb.fence(error, "text"),
         "apart": str(apart),
-        "indel": cb.details("The command", cb.fence(runs["indel"].command, "bash")),
+        "indel": cb.fence(runs["indel"].command, "bash"),
         "indel_warnings": cb.fence("\n".join(excerpt), "text"),
-        "narrow": cb.details("The command", cb.fence(templates["narrow"], "bash")),
+        "narrow": cb.fence(templates["narrow"], "bash"),
         "narrow_error": cb.fence(narrow, "text"),
     }
     return values, []

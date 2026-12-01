@@ -4,10 +4,12 @@ import collections
 import difflib
 import gzip
 import hashlib
+import html
 import importlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -16,6 +18,7 @@ import traceback
 import urllib.request
 from pathlib import Path
 
+import ansi2svg
 import yaml
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +27,7 @@ USER_AGENT = "unmux-recipes/1.0"
 BASES = "ACGT"
 COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 CONCORDANCE = ("same", "different", "unmux", "other", "neither")
+IMAGES = "img"
 
 
 class Source:
@@ -153,6 +157,7 @@ def main(recipe, body):
     ctx = Context(cache)
     runs, templates, used = load_runs(run_json)
     ctx.used = list(used)
+    ctx.images = Path(out).parent / IMAGES
     try:
         values, concordance = body(ctx, ctx.work(recipe), runs, templates)
     except CheckFailed as error:
@@ -239,8 +244,8 @@ def fetch_group(cache, group):
     partial.replace(directory / first.name)
 
 
-def write_tools(cache, unmux, lima):
-    """Put the unmux build and the lima command on the PATH that every recipe command runs with."""
+def write_tools(cache, unmux, lima, squint):
+    """Put the unmux build and the lima and squint commands on the PATH that every recipe command runs with."""
     directory = Path(cache) / "bin"
     directory.mkdir(parents=True, exist_ok=True)
     shim = directory / "unmux"
@@ -250,6 +255,12 @@ def write_tools(cache, unmux, lima):
     wrapper = directory / "lima"
     wrapper.write_text(f"#!/bin/sh\nexec {lima} \"$@\"\n")
     wrapper.chmod(0o755)
+    found = shutil.which(squint)
+    if found is None:
+        raise SystemExit(f"{squint} is not on the PATH; install squint from bioconda or set squint= in the config")
+    colored = directory / "squint"
+    colored.write_text(f"#!/bin/sh\nexec {shlex.quote(found)} --color always \"$@\"\n")
+    colored.chmod(0o755)
 
 
 def write_versions(cache, out):
@@ -257,6 +268,7 @@ def write_versions(cache, out):
     versions = {
         "unmux": ctx.sh(ctx.cache, "unmux --version").out.strip(),
         "samtools": ctx.sh(ctx.cache, "samtools --version | head -n 1").out.strip(),
+        "squint": ctx.sh(ctx.cache, "squint --version").out.strip(),
     }
     Path(out).write_text(json.dumps(versions, indent=1) + "\n")
 
@@ -281,7 +293,7 @@ def fetch_rule(cache, params, log):
 
 
 def tools_rule(cache, input, params, log):
-    logged(log, lambda _: write_tools(cache, input[0], params.lima))
+    logged(log, lambda _: write_tools(cache, input[0], params.lima, params.squint))
 
 
 def versions_rule(cache, output, log):
@@ -329,11 +341,12 @@ def assemble_rule(input, output, log):
 
 
 def page_rule(input, output, log):
-    logged(log, lambda _: shutil.copyfile(input[0], output[0]))
+    logged(log, lambda _: write_page(input[0], output[0]))
 
 
 def check_page_rule(input, log):
     logged(log, lambda _: compare_page(input[0], ROOT.parent / "recipes.md"))
+    logged(log, lambda _: compare_images(Path(input[0]).parent / IMAGES, ROOT / IMAGES))
 
 
 def readme_rule(input, output, log):
@@ -379,6 +392,28 @@ def check_readme(readme, page, out):
                          f"the first begins {missing[0].splitlines()[0]!r}")
     Path(out).write_text("".join(f"{command.splitlines()[0]}\n" for command in commands))
     print(f"all {len(commands)} unmux command(s) in {readme} are on the cookbook page", file=sys.stderr)
+
+
+def write_page(rendered, page):
+    """Write the page and, beside it, the squint pictures it shows, dropping pictures it no longer shows."""
+    shutil.copyfile(rendered, page)
+    drawn, kept = Path(rendered).parent / IMAGES, ROOT / IMAGES
+    kept.mkdir(exist_ok=True)
+    for old in kept.glob("*.svg"):
+        if not (drawn / old.name).exists():
+            old.unlink()
+    for new in drawn.glob("*.svg"):
+        shutil.copyfile(new, kept / new.name)
+
+
+def compare_images(drawn, kept):
+    new = {p.name: p.read_text() for p in Path(drawn).glob("*.svg")}
+    old = {p.name: p.read_text() for p in Path(kept).glob("*.svg")}
+    changed = sorted(name for name in new.keys() | old.keys() if new.get(name) != old.get(name))
+    if changed:
+        raise SystemExit(f"{len(changed)} squint picture(s) differ from the rendered ones, first {changed[0]}; "
+                         "run `make -C docs/recipes` to update them")
+    print(f"all {len(new)} squint pictures are up to date", file=sys.stderr)
 
 
 def compare_page(rendered, committed):
@@ -466,6 +501,32 @@ def fence(text, lang):
     return f"```{lang}\n{text.rstrip(chr(10))}\n```"
 
 
+def tsv_head(path):
+    """The header and first rows of a tag file or sample sheet, under a line that says which."""
+    lines = Path(path).read_text().splitlines()
+    name = Path(path).name
+    if len(lines) > 4:
+        return f"The first rows of `{name}`:\n\n" + fence("\n".join(lines[:3] + ["…"]), "tsv")
+    return f"The file `{name}`:\n\n" + fence("\n".join(lines), "tsv")
+
+
+def tsv_table(text, transpose=False):
+    """A TSV that a command printed, as a Markdown table, with its columns as rows when transposed."""
+    rows = [line.split("\t") for line in text.strip("\n").splitlines()]
+    if transpose:
+        rows = [list(column) for column in zip(*rows)]
+    head, *body = rows
+    lines = ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
+    return "\n".join(lines + ["| " + " | ".join(row) + " |" for row in body])
+
+
+def card(ctx, run, name, alt):
+    """A squint command, then the picture of what it drew, saved beside the page."""
+    ctx.images.mkdir(parents=True, exist_ok=True)
+    (ctx.images / f"{name}.svg").write_text(ansi2svg.render(ansi2svg.parse(run.out), alt))
+    return fence(run.command, "bash") + f'\n\n<img src="recipes/{IMAGES}/{name}.svg" width="100%" alt="{html.escape(alt, quote=False).replace(chr(34), '&quot;')}">'
+
+
 def console(*runs):
     """One-line commands after a ❯ prompt, each followed by what it printed."""
     lines = []
@@ -485,16 +546,17 @@ def link(text, url):
     return f"[{text}]({url})"
 
 
-def details(summary, body):
-    return f"<details>\n<summary>{summary}</summary>\n\n{body}\n\n</details>"
-
-
 def ref(key):
     return "{{ref:" + key + "}}"
 
 
 def source_links(ctx, *keys):
     return ", ".join(link(name, ctx.sources[(key, name)].url) for key, name in keys)
+
+
+def source_list(ctx, *keys):
+    """The pinned files a recipe reads, one link per bullet."""
+    return "\n".join(f"- {link(name, ctx.sources[(key, name)].url)}" for key, name in keys)
 
 
 def fetch_command(ctx, key, name):

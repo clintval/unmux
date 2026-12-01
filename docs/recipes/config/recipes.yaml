@@ -6,7 +6,7 @@
     - {key: quickstart, title: "Three reads sorted by an inline barcode"}
 - section: Conversions
   rules: conversions
-  intro: "Format conversions with nothing to demultiplex: unmux as a converter between FASTQ, SAM and BAM, compared with samtools."
+  intro: "Conversions with nothing to demultiplex, between FASTQ, SAM, and BAM, compared with samtools."
   recipes:
     - {key: fastq_to_ubam, title: "Paired FASTQ to an unmapped BAM"}
     - {key: ubam_to_fastq, title: "Unmapped BAM back to paired FASTQ"}
@@ -15,20 +15,20 @@
     - {key: changeseq, title: "Join read pairs end to end for CHANGE-seq"}
 - section: Illumina demultiplexing
   rules: illumina
-  intro: "Short-read runs split by index reads or inline barcodes, with reads of known origin so each result can be scored."
+  intro: "Short-read runs split by index reads or inline barcodes, with reads of known origin to score each call."
   recipes:
     - {key: uditas, title: "Dual-index demultiplexing with a sample sheet"}
     - {key: bins, title: "Undetermined reads and a PhiX bin"}
     - {key: inline, title: "Inline barcodes into unmapped BAMs"}
 - section: UMIs and duplex sequencing
   rules: umis
-  intro: "Unique molecular identifiers (UMIs) into the RX tag for duplex consensus calling, on reads from the nf-core/fastquorum tests."
+  intro: "UMIs into the RX tag for duplex consensus calling, on reads from the nf-core/fastquorum tests."
   recipes:
     - {key: duplex, title: "Random duplex UMIs into RX"}
     - {key: duplex_fixed, title: "Fixed duplex UMIs corrected to a list"}
 - section: Single cell
   rules: single_cell
-  intro: "Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool, antibody-tag and inDrop libraries."
+  intro: "Cell barcodes and UMIs into SAM tags, from 10x Chromium, split-pool, antibody-tag, and inDrop libraries."
   recipes:
     - {key: tenx, title: "10x Chromium cell barcodes and UMIs"}
     - {key: splitseq, title: "SPLiT-seq barcodes in three rounds"}

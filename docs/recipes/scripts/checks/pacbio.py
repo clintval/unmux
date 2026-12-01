@@ -95,19 +95,20 @@ def body(ctx, w, runs, templates):
     front = sorted(a for a, _ in cuts)[len(cuts) // 2]
     rear = sorted(b for _, b in cuts)[len(cuts) // 2]
     missing_text = ("" if not missing else
-                    f"One read, of {len(reads[missing[0]])} bases, is missing from lima's report." if len(missing) == 1 else
-                    f"{cb.fmt(len(missing))} reads are missing from lima's report.")
+                    f"\n- One read, of {len(reads[missing[0]])} bases, is missing from lima's report." if len(missing) == 1 else
+                    f"\n- {cb.fmt(len(missing))} reads are missing from lima's report.")
     row = cb.concord(lima_version, {z: unmux_calls.get(z) for z in reads}, {z: lima.get(z) for z in reads},
                      f"lima's score filter ({cb.fmt(len(unmux_only))}); one end beyond unmux's budget ({cb.fmt(len(lima_only))})")
     values = {
         "reads": cb.fmt(len(reads)),
         "samples": str(samples),
-        "links": cb.source_links(ctx, ("pacbio-cyp2d6", "prefix.bam"), ("pacbio-cyp2d6", "biosamples.csv"),
+        "links": cb.source_list(ctx, ("pacbio-cyp2d6", "prefix.bam"), ("pacbio-cyp2d6", "biosamples.csv"),
                                  ("pacbio-cyp2d6", "Sequel_96_barcodes_v1.fasta")),
         "fetch": cb.fence(cb.fetch_command(ctx, "pacbio-cyp2d6", "prefix.bam"), "bash"),
         "prep": cb.fence(runs["prep"].command, "bash"),
-        "heads_cmd": cb.fence(runs["heads"].command, "bash"),
-        "heads": cb.fence(runs["heads"].out, "tsv"),
+        "heads": cb.tsv_head(w / "barcodes.tsv") + "\n\n" + cb.tsv_head(w / "barcode_pairs.tsv"),
+        "card": cb.card(ctx, runs["card"], "pacbio", "squint's card for the first read of sample NA02016: its HiFi bases with "
+                        "both barcodes trimmed, over a cycle axis with a quality strip, then the tags PacBio wrote."),
         "lima_version": lima_version,
         "lima": cb.fence(runs["lima"].command, "bash"),
         "demux": cb.fence(run.command, "bash"),

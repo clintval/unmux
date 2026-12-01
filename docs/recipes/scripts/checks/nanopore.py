@@ -54,8 +54,9 @@ def body(ctx, w, runs, templates):
         "reads": cb.fmt(len(records)),
         "fetch": cb.fence(cb.fetch_command(ctx, "sra-verd6", "SRR14560737.fastq"), "bash"),
         "kit_links": cb.source_links(ctx, ("dorado", "barcode_kits.cpp")),
-        "tags_cmd": cb.fence(runs["tags"].command, "bash"),
-        "tags": cb.fence(runs["tags"].out, "tsv"),
+        "tags": cb.tsv_head(w / "native_barcodes.tsv") + "\n\n" + cb.tsv_head(w / "barcode_pairs.tsv"),
+        "card": cb.card(ctx, runs["card"], "nanopore", "squint's card for read SRR14560523.12 after demultiplexing: the "
+                        "bases between its two barcodes, with a quality strip."),
         "demux": cb.fence(run.command, "bash"),
         "counts_cmd": cb.fence(runs["counts"].command, "bash"),
         "counts": cb.fence(runs["counts"].out, "text"),

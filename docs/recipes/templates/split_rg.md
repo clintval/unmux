@@ -1,28 +1,24 @@
-Use this to separate an aligned SAM or BAM that holds several read groups, such as lanes or samples, into one file per read group with the alignments kept whole.
+Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
 
-**Data:** {{total}} aligned records in two read groups, some with no read group or one missing from the header ({{links}}).
+**Data:** {{total}} aligned records in two read groups, some with no read group or one the header lacks ({{links}}).
 
 {{split}}
 
-{{counts_cmd}}
-
 {{counts}}
 
-{{header_cmd}}
+- Each file keeps the input's header and records, with only its own `@RG` line.
+- Records with no read group, or one the header lacks, go to `unknown.bam`.
 
-{{header}}
-
-Each file has only its own `@RG` line, and the records are those `samtools split` writes:
+The records are those `samtools split` writes:
 
 {{compare_cmd}}
 
 {{compare}}
 
-The headers differ only in where `@SQ` sits and the added unmux `@PG` line:
+The headers differ only in where `@SQ` sits and in unmux's `@PG` line:
 
 {{hdiff_cmd}}
 
 {{hdiff}}
 
-> [!TIP]
-> With `--group "rg=@RG::SM"` the files are per sample, merging the read groups of one sample, and `@RG::SM::LB` adds a library level for `--out "%sample.%sub_sample.bam"`.
+- With `--group "rg=@RG::SM"` the files are per sample, and `@RG::SM::LB` adds a library level.

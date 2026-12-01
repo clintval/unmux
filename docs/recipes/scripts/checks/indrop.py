@@ -106,7 +106,8 @@ def body(ctx, w, runs, templates):
     cb.check([line.split() for line in runs["lengths"].out.splitlines()] == [[str(n), str(k)] for k, n in sorted(LENGTHS.items())],
              "the tally of first-barcode lengths agrees")
     cb.check({name: tags.get(name) for name in SHOWN} == SHOWN, "reads 1 and 67 have the tags shown")
-    cb.check([line.split("\t")[0] for line in runs["view"].out.splitlines()] == list(SHOWN), "the view holds reads 1 and 67")
+    cb.check(all(name in runs["card"].out for name in SHOWN) and runs["card"].out.count("unmapped") == len(SHOWN),
+             "the squint card draws reads 1 and 67")
     cb.check("SRR1784313.1" in exact and len(exact["SRR1784313.1"][0].split("-")[0]) == 11,
              "read 1 matches an 11 bp barcode 1, W1 and barcode 2 exactly")
     seq, qual = r1["SRR1784313.67"]
@@ -134,16 +135,14 @@ def body(ctx, w, runs, templates):
         "reads": cb.fmt(len(r1)),
         "run_link": cb.link("SRR1784313", ctx.sources[(KEY, "SRR1784313_1.fastq")].url),
         "fetch": cb.fence(cb.fetch_command(ctx, KEY, "SRR1784313_1.fastq"), "bash"),
-        "links": cb.source_links(ctx, *(("indrops", name) for name in LISTS)),
-        "input_cmd": cb.fence(runs["input"].command, "bash"),
-        "input": cb.fence(runs["input"].out, "text"),
+        "links": cb.source_list(ctx, *(("indrops", name) for name in LISTS)),
+        "input": cb.console(runs["input"]),
         "prep_cmd": cb.fence(runs["prep"].command, "bash"),
-        "prep": cb.fence(runs["prep"].out, "tsv"),
+        "prep": cb.tsv_head(w / "gel_barcode1.tsv") + "\n\n" + cb.tsv_head(w / "gel_barcode2.tsv"),
         "tag": cb.fence(run.command, "bash"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
-        "lengths_cmd": cb.fence(runs["lengths"].command, "bash"),
-        "lengths": cb.fence(runs["lengths"].out, "text"),
+        "card": cb.card(ctx, runs["card"], "indrop", "squint's cards for inDrop reads 1 and 67: each read's cDNA with a quality "
+                        "strip, then CB joining both barcodes with their qualities, the read group, and the 6 bp UMI in RX."),
+        "lengths": cb.console(runs["lengths"]),
         "pairs1": cb.fmt(counted["bc1"]),
         "pairs2": cb.fmt(counted["bc2"]),
         "written": cb.fmt(len(records)),

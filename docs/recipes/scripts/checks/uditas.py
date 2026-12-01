@@ -84,32 +84,25 @@ def body(ctx, w, runs, templates):
                        f"quality masking ({cb.fmt(len(differ))} reads)" if differ else "")
     fqtk_values, fqtk_row = fqtk_comparison(w, runs, mine)
     masking = (
-        f"unmux makes the same call on all {cb.fmt(agree)} reads. UDiTaS also masks bases below "
-        "quality 12 to N before matching, which unmux does not do; no read here has such a base "
-        "that pushes an index past one mismatch, and on a run that has them, UDiTaS would leave "
-        "those reads unmatched where unmux assigns them."
+        f"- unmux makes the same call as those rules on all {cb.fmt(agree)} reads.\n"
+        "- UDiTaS masks bases below Q12 to N before matching; unmux does not, and no call here changes."
         if not differ else
-        f"unmux makes the same call on {cb.fmt(agree)} reads. UDiTaS also masks bases below quality "
-        f"12 to N before matching, which unmux does not do, and the other {cb.fmt(len(differ))} reads "
-        "are all ones that masking pushes over one mismatch, so UDiTaS leaves them unmatched while "
-        f"unmux assigns them ({cb.fmt(low[0])} have a masked base in I1, {cb.fmt(low[1])} in the i5 part "
-        "of I2). With the masking left out of the reimplementation, every read agrees."
+        f"- unmux makes the same call as those rules on {cb.fmt(agree)} reads.\n"
+        f"- UDiTaS masks bases below Q12 to N before matching; unmux does not, and assigns the other {cb.fmt(len(differ))}.\n"
+        f"- Of those, {cb.fmt(low[0])} have a masked base in I1 and {cb.fmt(low[1])} in the i5 part of I2."
     )
     files = [("uditas", f"Undetermined_S0_L001_{r}_001.fastq") for r in ("R1", "R2", "I1", "I2")]
     values = {
         "reads": cb.fmt(len(i1)),
-        "links": cb.source_links(ctx, *files, ("uditas", "sample_info.csv")),
+        "links": cb.source_list(ctx, *files, ("uditas", "sample_info.csv")),
         "samples": str(len(rows)),
-        "index_cmd": cb.fence(runs["index"].command, "bash"),
-        "index": cb.fence(runs["index"].out, "text"),
+        "index": cb.console(runs["i1"], runs["i2"]),
         "sheet": cb.fence(runs["sheet"].command, "bash"),
-        "sheets_cmd": cb.fence(runs["sheets"].command, "bash"),
-        "sheets": cb.fence(runs["sheets"].out, "tsv"),
+        "sheets": "\n\n".join(cb.tsv_head(w / name) for name in ("samples.tsv", "i7.tsv", "i5.tsv")),
         "demux": cb.fence(runs["demux"].command, "bash"),
-        "counts_cmd": cb.fence(runs["counts"].command, "bash"),
-        "counts": cb.fence(runs["counts"].out, "text"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "counts": cb.console(runs["counts"]),
+        "card": cb.card(ctx, runs["card"], "uditas", "squint's card for the first read pair of sample N702_N504: R1 and R2 with "
+                        "their quality strips, both with the UMI in RX and its qualities in QX, and the read group N702_N504."),
         "assigned": cb.fmt(assigned),
         "helpers": cb.link("uditas_helpers.py", ctx.sources[("uditas", "uditas_helpers.py")].url),
         "masking": masking,

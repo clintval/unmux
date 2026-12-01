@@ -49,8 +49,6 @@ def fg_comparison(ctx, w, runs):
         "fgbio_version": fgbio,
         "fgumi_version": fgumi,
         "fg_cmd": cb.fence(runs["fgbio"].command + "\n" + runs["fgumi"].command, "bash"),
-        "fg_view_cmd": cb.fence(runs["fg_view"].command, "bash"),
-        "fg_view": cb.fence(runs["fg_view"].out, "text"),
         "fg_table": cb.agreement_table("the other tool", [("fgbio FastqToBam", rows[0]), ("fgumi extract", rows[1])]),
         "fg_pairs": cb.fmt(len(mine)),
     }
@@ -83,14 +81,13 @@ def body(ctx, w, runs, templates):
     fg_values, fg_rows = fg_comparison(ctx, w, runs)
     values = {
         "pairs": cb.fmt(len(r1)),
-        "links": cb.source_links(ctx, *files),
+        "links": cb.source_list(ctx, *files),
         "structure": structure,
         "spacer_t": cb.pct(spacers["T"], len(r1) + len(r2)),
-        "inputs_cmd": cb.fence(runs["inputs"].command, "bash"),
-        "inputs": cb.fence(runs["inputs"].out, "text"),
+        "inputs": cb.console(runs["r1"], runs["r2"]),
         "duplex": cb.fence(runs["duplex"].command, "bash"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "card": cb.card(ctx, runs["card"], "duplex", "squint's card for the first read pair: both reads with their quality "
+                        "strips, each with the joined UMIs in RX and their qualities in QX."),
         "swapped": cb.fmt(len(both)),
         "umi_pairs": cb.fmt(len(pairs)),
         "molecules": cb.fmt(len(both) // 2),

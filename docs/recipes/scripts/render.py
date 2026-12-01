@@ -31,18 +31,17 @@ def page(order, results, versions, out):
     lines = [
         "# unmux cookbook",
         "",
-        ("This page has recipes for common unmux jobs. Each one says when to use it, the data it ran on, the exact "
-        "command, and an excerpt of what unmux printed or wrote, so you can see the result before "
-        "running it on your own data."),
+        "Recipes for common unmux jobs, each with the data it ran on, its command, and what it wrote.",
         "",
-        cb.callout("NOTE", f"Every command on this page was run with {versions['unmux']} and "
-                           f"{versions['samtools']}, and every output is copied from that run. The workflow in "
-                           "[`docs/recipes/`](recipes/) fetches the inputs, runs the recipes again, and "
-                           "rewrites this page."),
+        f"Every command ran with {versions['unmux']}, {versions['samtools']}, and {versions['squint']}.",
         "",
-        ("Commands are bash and run in a directory that holds their inputs. Log lines appear "
-        "without their timestamps, and an excerpt that skips lines marks the gap with …. Header "
-        "excerpts come from `samtools view --no-PG`, which keeps samtools' own `@PG` line out."),
+        "Every output is copied from that run, and the workflow in [`docs/recipes/`](recipes/) rewrites this page.",
+        "",
+        "Commands are bash and run in a directory that holds their inputs.",
+        "",
+        "Records are drawn with [squint](https://github.com/clintval/squint), installed with bioconda as unmux is.",
+        "",
+        "Logs appear without timestamps, and an excerpt that skips lines marks the gap with ….",
         "",
         "## Contents",
         "",
@@ -55,7 +54,6 @@ def page(order, results, versions, out):
             items.append((n, recipe, json.loads((results / f"{recipe['key']}.json").read_text())))
             anchors[recipe["key"]] = f"[recipe {n}](#{cb.slug(f'{n}. {recipe['title']}')})"
         numbered.append((section, items))
-    lines.append("- [Concordance at a glance](#concordance-at-a-glance)")
     for section, items in numbered:
         lines.append(f"- [{section['section']}](#{cb.slug(section['section'])})")
         for n, recipe, _ in items:
@@ -63,13 +61,13 @@ def page(order, results, versions, out):
             lines.append(f"  - [{title}](#{cb.slug(title)})")
     lines.append("- [Data sources](#data-sources)")
     lines.append("- [Regenerating this page](#regenerating-this-page)")
-    lines += ["", "## Concordance at a glance", "",
-              ("Each row counts, read by read, how unmux's calls compare with another tool's or with the "
-              "truth, from the same results its recipe checks. A call is the sample, cell barcode, UMI or record "
-              "each side gives a read, and a read pair counts once."), "",
-              ("| Recipe | Compared with | Reads compared | Same call | Different call | unmux only | Other only "
-              "| Neither | Agreement | Main reason for differences |"),
-              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+    lines.append("- [Concordance at a glance](#concordance-at-a-glance)")
+    concordance = ["", "## Concordance at a glance", "",
+                   "Each row counts, read by read, how unmux's calls compare with another tool's or with the truth.", "",
+                   "A call is the sample, cell barcode, UMI, or record each side gives a read; a read pair counts once.", "",
+                   ("| Recipe | Compared with | Reads compared | Same call | Different call | unmux only | Other only "
+                    "| Neither | Agreement | Main reason for differences |"),
+                   "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
     for _, items in numbered:
         for n, recipe, result in items:
             for row in result["concordance"]:
@@ -77,9 +75,8 @@ def page(order, results, versions, out):
                 note = ("none" + (f"; {row['note']}" if row["note"] else "")) if clean else row["note"]
                 cells = [f"[{n}](#{cb.slug(f'{n}. {recipe['title']}')})", row["with"], cb.fmt(row["reads"]),
                          *(cb.fmt(row[kind]) for kind in cb.CONCORDANCE), cb.agreement(row), note]
-                lines.append("| " + " | ".join(cells) + " |")
-    lines += ["", ("Agreement is the share of same calls among the reads that at least one side calls; reads "
-              "that neither calls are left out of it."), ""]
+                concordance.append("| " + " | ".join(cells) + " |")
+    concordance += ["", "Agreement is the share of same calls among the reads that either side calls.", ""]
     used = set()
     for section, items in numbered:
         lines += ["", f"## {section['section']}", ""]
@@ -90,8 +87,7 @@ def page(order, results, versions, out):
             lines += [f"### {n}. {recipe['title']}", ""]
             lines += [(results / f"{recipe['key']}.md").read_text().rstrip("\n"), ""]
     lines += ["## Data sources", "",
-              ("Every download is pinned: GitHub files by commit, SRA runs by accession and spot range, "
-              "NCBI sequences by accession and version."), "",
+              "Every download is pinned: GitHub files by commit, SRA runs by spot range, and NCBI by version.", "",
               "| Data | Pinned URL |", "| --- | --- |"]
     rows = []
     for source in cb.SOURCES:
@@ -100,18 +96,17 @@ def page(order, results, versions, out):
             rows.append(row)
     lines += rows
     lines += ["", "## Regenerating this page", "",
-              ("A Snakemake workflow in `docs/recipes/` fetches the inputs into `docs/recipes/cache/`, runs every "
-              "recipe with its checks, and rewrites this page. pixi installs the tools it runs, pinned in "
-              "`pixi.toml` and `pixi.lock`; the lima comparison also needs Docker."), "",
+              "A Snakemake workflow in `docs/recipes/` fetches the inputs, runs every recipe and its checks, and writes this page.", "",
+              "pixi installs the tools it runs, pinned in `pixi.toml` and `pixi.lock`; the lima comparison also needs Docker.", "",
               cb.fence("make -C docs/recipes            # build unmux, run every recipe, and write docs/recipes.md\n"
                        "make -C docs/recipes check      # fail if the page would change\n"
                        "make -C docs/recipes check CACHE=/tmp/cookbook   # the same, from an empty cache", "bash"),
-              "", ("Each recipe has its own target, such as `results/uditas.json` for its checks, so "
-              "`pixi run snakemake --cores 8 results/uditas.json` runs one recipe and what it depends on. "
-              "Its commands are in `rules/`, its checks in `scripts/checks/`, and its prose in "
-              "`templates/`; a failed check stops the run and gives the recipe."), "",
-              ("Writing or checking the page also fails if an unmux command under the Quick Start or "
-               "Examples heading of the README is not on this page exactly as written."), ""]
+              "", "Each recipe has its own target, such as `results/uditas.json`, to run it and what it depends on:", "",
+              cb.fence("pixi run snakemake --cores 8 results/uditas.json", "bash"), "",
+              "- Its commands are in `rules/`, its checks in `scripts/checks/`, and its prose in `templates/`.",
+              "- A failed check stops the run and gives the recipe.",
+              "- The page also fails if an unmux command of the README's Quick Start or Examples is missing from it.", ""]
+    lines += concordance
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
     text = re.sub(r"\{\{ref:([a-z_]+)\}\}", lambda m: anchors.get(m.group(1), f"recipe {m.group(1)}"), text)
     Path(out).write_text(text)

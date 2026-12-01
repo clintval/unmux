@@ -26,9 +26,7 @@ def body(ctx, w, runs, templates):
     row = cb.concord("samtools fastq -T RG", pairs("sampleA"), pairs("samtools"), "samtools' tab before the tags read as a space")
     values = {
         "convert": cb.fence(runs["convert"].command, "bash"),
-        "listing": cb.fence(runs["listing"].out, "text"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "listing": cb.console(runs["listing"], runs["view"]),
         "compare_cmd": cb.fence(same.command, "bash"),
         "compare": cb.fence(same.out, "text"),
         "pairs": cb.fmt(len(back)),

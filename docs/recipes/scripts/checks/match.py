@@ -36,10 +36,10 @@ def body(ctx, w, runs, templates):
         "called": cb.fmt(len(set(cells.values()))),
         "geo_link": cb.link("GSM5169184", ctx.sources[("geo", splitseq.GEO_CELLS)].url),
         "cells_cmd": cb.fence(runs["cells"].command, "bash"),
-        "cells": cb.fence(runs["cells"].out, "tsv"),
+        "cells": cb.console(runs["cells_head"]),
         "match": cb.fence(run.command, "bash"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "card": cb.card(ctx, runs["card"], "match", "squint's card for the first kept read: its cDNA with a quality strip, "
+                        "then CB holding its cell's name, the read group, and the UMI in RX."),
         "kept": cb.fmt(len(kept)),
         "names": cb.fmt(names),
         "other": cb.fmt(len(other)),

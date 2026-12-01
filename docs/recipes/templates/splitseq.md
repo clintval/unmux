@@ -1,6 +1,17 @@
-Use this for split-pool data such as SPLiT-seq, where the cell barcode is three 8 bp barcodes, one per round of barcoding, separated by fixed linkers in R2. This is the README's SPLiT-seq example.
+Correct SPLiT-seq's three cell barcodes on R2, join them in `CB`, and tag each read's UMI, as the README does.
 
-**Data:** {{reads}} read pairs of SRA run {{run_link}}, the C2C12_short_1k library of LR-Split-seq (Rebboah et al. 2021) made with the Parse Biosciences v1 kit, whose R2 has the chemistry v2 layout of the split-seq-pipeline: a 10 bp UMI, round 3, linker 1, round 2, linker 2 and round 1 (`{{amp}}`, where N is the UMI and I a barcode). The barcodes are the pipeline's published lists ({{links}}).
+**Data:** {{reads}} read pairs of SRA run {{run_link}}, LR-Split-seq's C2C12_short_1k library (Rebboah et al. 2021).
+
+- The Parse Biosciences v1 kit made it, and R2 has the split-seq-pipeline's chemistry v2 layout.
+- R2 holds a 10 bp UMI, round 3, linker 1, round 2, linker 2, and round 1, N the UMI and I a barcode:
+
+```text
+{{amp}}
+```
+
+The barcodes are the pipeline's published lists:
+
+{{links}}
 
 {{fetch}}
 
@@ -14,41 +25,47 @@ Make the two tag files from the published lists:
 
 {{demux}}
 
-{{view_cmd}}
+{{card}}
 
-{{view}}
+- CB joins the three corrected barcodes with `-`, and CY their qualities with spaces; RX and QX hold the UMI.
+- A read that misses any round fails `minFindsPerGroup=1` and is dropped.
+- {{written}} of {{reads}} reads were written, each with the CB, CY, RX, and QX of the workflow's own lookup.
+- {{in_cells}} of them belong to {{kept_cells}} of the {{called}} cells split-pipe called in this library ({{geo_link}}).
+- The barcodes are at least {{apart}} substitutions apart, so under `mode=nearest` no window is near two.
+- Without `--pool`, every record gets `RG:Z:{{pool}}`, from `{{stem}}`, the input names' stem less its read marker.
 
-CB joins the three corrected barcodes with `-`, and CY their qualities with spaces; RX and QX hold the UMI. A read that misses any round fails `minFindsPerGroup=1` and is dropped.
-
-{{written}} of {{reads}} reads were written. The workflow looks up each read's three windows itself, a published barcode within one substitution in each, and every written read has the CB, CY, RX and QX that lookup gives, while every read it drops misses a round; each record holds its R1. {{in_cells}} of the written reads belong to {{kept_cells}} of the {{called}} cells that split-pipe called in this library ({{geo_link}}).
-
-The command sets no mode, so each round runs under `mode=nearest`, the default, which leaves a read that two barcodes match equally well unassigned; this library's barcodes are at least {{apart}} substitutions apart, so no window is within one substitution of two. unmux warns that {{share}} of the reads were unassigned, the {{dropped}} that miss a round:
+unmux warns that {{share}} of the reads were unassigned, the {{dropped}} that miss a round:
 
 {{warnings}}
 
-> [!NOTE]
-> The Parse kit primes each round-1 well with an oligo-dT and a random-hexamer barcode, so one cell's reads carry either, and this command gives the cell two CBs; {{both}} called cells appear under both here. A cell list joins them, as in {{ref:match}}.
+- Each round-1 well primes with an oligo-dT and a random-hexamer barcode, so a cell gets two CBs.
+- {{both}} called cells appear under both here; a cell list joins them, as in {{ref:match}}.
 
-> [!NOTE]
-> Without `--pool`, the pool is the common stem of the input names, `{{stem}}`, less its read marker, so every record gets `RG:Z:{{pool}}`; add `--pool` to set another.
+{{splitcode}} reads this layout in its SPLiT-seq tutorial ({{rst_link}}), with these barcode files:
 
-**Compared with {{splitcode}}.** splitcode's SPLiT-seq tutorial ({{rst_link}}) uses the same layout as this command: rounds 1, 2 and 3 at R2 bases 78 to 86, 48 to 56 and 10 to 18, one substitution, and the UMI in R2's first 10 bases. Its config.txt for barcode reformatting, with its barcode files ({{splitcode_links}}):
+{{splitcode_links}}
+
+Its config.txt:
 
 {{config}}
 
 {{splitcode_cmd}}
 
-As the tutorial gives the command, with one `-o` file, splitcode 0.31.6 stops with `Error: Incorrect number of output files`, since it counts the `-o` files against `--nFastqs` even with `--select=0`. A second name, whose file stays empty, is the only change. The file output_R2.fastq.gz then holds each kept read's corrected rounds 3, 2 and 1.
+- As the tutorial gives it, with one `-o` file, splitcode stops with `Error: Incorrect number of output files`.
+- A second `-o` name, whose file stays empty, is the only change; output_R2.fastq.gz then holds the rounds.
+- The tutorial's round-1 files hold {{tutorial1}} barcodes, {{shared}} of them among this library's {{library1}}.
 
-The tutorial's round-1 files hold {{tutorial1}} barcodes, of which {{shared}} are among the {{library1}} of this library's list, while its round-2 and round-3 file is this library's list. A second run keeps the configuration and puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
+A second run puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
 
 {{lists_cmd}}
 
-Per read, against unmux:
-
 {{agreement}}
 
-With this library's lists, splitcode makes unmux's call on every read: {{library_same}} with a CB and {{library_neither}} with none. The two tools treat bases within one substitution of two barcodes differently (see the table below), but no window is that close to two of this library's. With the tutorial's files, of the {{unmux_only}} reads only unmux calls, {{outside}} have a round-1 barcode outside the tutorial's lists{{two}}; the {{other_only}} only splitcode calls hold one of the tutorial's round-1 barcodes, {{other_exact}} of them exactly, more than one substitution from any of this library's; and the {{differ}} calls that differ agree on rounds 2 and 3, while round 1 is one substitution from this library's barcode and {{differ_round1}}, which splitcode takes.
+- With this library's lists, splitcode makes unmux's call on every read: {{library_same}} with a CB and {{library_neither}} without.
+- With the tutorial's files, {{outside}} of the {{unmux_only}} reads only unmux calls have a round-1 barcode outside its lists.{{two}}
+- The {{other_only}} reads only splitcode calls hold a tutorial round-1 barcode, {{other_exact}} exactly, far from this library's.
+- The {{differ}} calls that differ agree on rounds 2 and 3.
+- Their round 1 is one off this library's barcode and {{differ_round1}}, which splitcode takes.
 
 How unmux expresses splitcode's settings:
 
@@ -72,4 +89,5 @@ How unmux expresses splitcode's settings:
 | `--qtrim` and `--filter-len` | no equivalent |
 | `--assign` and `--mapping`, an ID for each combination of tags | no equivalent |
 
-What splitcode does that unmux does not: it trims bases by quality and filters reads by length, and it can give each combination of tags a short ID with a mapping file. It also nests configurations and remultiplexes reads.
+- splitcode trims bases by quality, filters reads by length, and can give each combination of tags a short ID.
+- It also nests configurations and remultiplexes reads.

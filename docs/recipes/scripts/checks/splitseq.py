@@ -67,7 +67,7 @@ def splitcode_comparison(ctx, w, runs, mine):
     values = {
         "splitcode": version,
         "rst_link": cb.link("tutorials_splitseq.rst", ctx.sources[("splitcode", "tutorials_splitseq.rst")].url),
-        "splitcode_links": cb.source_links(ctx, ("splitcode", "r1_R.txt"), ("splitcode", "r1_T.txt"), ("splitcode", "r2_r3.txt")),
+        "splitcode_links": cb.source_list(ctx, ("splitcode", "r1_R.txt"), ("splitcode", "r1_T.txt"), ("splitcode", "r2_r3.txt")),
         "config": cb.fence((w / "splitcode-tutorial" / "config.txt").read_text(), "text"),
         "splitcode_cmd": cb.fence(runs["tutorial"].command, "bash"),
         "tutorial1": cb.fmt(len(tutorial1)),
@@ -79,8 +79,8 @@ def splitcode_comparison(ctx, w, runs, mine):
         "library_neither": cb.fmt(library["neither"]),
         "unmux_only": cb.fmt(len(unmux_only)),
         "outside": cb.fmt(outside),
-        "two": (f" and {cb.fmt(two)} have round-1 bases within one substitution of two of its barcodes, "
-                "which splitcode matches to neither" if two else ""),
+        "two": (f"\n- {cb.fmt(two)} have round-1 bases within one substitution of two of its barcodes, which splitcode "
+                "matches to neither." if two else ""),
         "other_only": cb.fmt(len(other_only)),
         "other_exact": cb.fmt(exact),
         "differ": cb.fmt(len(differ)),
@@ -130,14 +130,14 @@ def body(ctx, w, runs, templates):
         "reads": cb.fmt(reads),
         "run_link": cb.link("SRR13948565", ctx.sources[("sra-SRR13948565", "SRR13948565_1.fastq")].url),
         "amp": amp,
-        "links": cb.source_links(ctx, ("splitseq", "bc_8nt_v2.csv"), ("splitseq", "bc_8nt_v1.csv"), ("splitseq", "tools.py")),
+        "links": cb.source_list(ctx, ("splitseq", "bc_8nt_v2.csv"), ("splitseq", "bc_8nt_v1.csv"), ("splitseq", "tools.py")),
         "fetch": cb.fence(cb.fetch_command(ctx, "sra-SRR13948565", "SRR13948565_1.fastq"), "bash"),
         "r2": cb.fence(f"@{r2[0]}\n{r2[1]}\n+\n{r2[2]}", "text"),
         "tags_cmd": cb.fence(runs["tags"].command, "bash"),
-        "tags": cb.fence(runs["tags"].out, "tsv"),
+        "tags": cb.tsv_head(w / "round1.tags.txt") + "\n\n" + cb.tsv_head(w / "round2_3.tags.txt"),
         "demux": cb.fence(run.command, "bash"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "card": cb.card(ctx, runs["card"], "splitseq", "squint's card for the first SPLiT-seq record: its cDNA bases over a "
+                        "cycle axis with a quality strip, the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX."),
         "written": cb.fmt(len(records)),
         "in_cells": cb.fmt(sum(kept_cells.values())),
         "kept_cells": cb.fmt(len(kept_cells)),

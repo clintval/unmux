@@ -151,7 +151,7 @@ def body(ctx, w, runs, templates):
         cb.check((f1[9], f2[9]) == (a[1][8:], b[1][8:]), f"{f1[0]}: each record holds its read after the UMI")
         if pick is None and n1 != a[1][:8]:
             pick = f1[0]
-    view = ctx.sh(w, templates["view"].replace("{{pick}}", pick))
+    view = ctx.sh(w, templates["card"].replace("{{pick}}", pick))
     counted = runs["counted"]
     either = sum(1 for a, b in zip(r1, r2) if a[1][:8] not in umis or b[1][:8] not in umis)
     exact_records = cb.sam_records(ctx, w, "sampleA.exact.bam")
@@ -167,20 +167,19 @@ def body(ctx, w, runs, templates):
     names = ("synthetic_nonrandom_umi_1.fastq.gz", "synthetic_nonrandom_umi_2.fastq.gz", "idt-xgen-cfdna-umis.txt",
              "samplesheet.nonrandom.csv")
     values = {
-        "links": cb.source_links(ctx, *(("fastquorum", n) for n in names)),
+        "links": cb.source_list(ctx, *(("fastquorum", n) for n in names)),
         "pairs": cb.fmt(len(r1)),
         "umis": str(len(umis)),
         "apart": str(apart),
         "corrected": cb.fmt(fixed[0] + fixed[1]),
         "reads": cb.fmt(2 * len(r1)),
         "structure": structure,
-        "inputs_cmd": cb.fence(runs["inputs"].command, "bash"),
-        "inputs": cb.fence(runs["inputs"].out, "text"),
+        "inputs": cb.console(runs["inputs"]),
         "prep_cmd": cb.fence(runs["prep"].command, "bash"),
-        "prep": cb.fence(runs["prep"].out, "tsv"),
+        "prep": cb.tsv_head(w / "umis.tsv"),
         "fixed": cb.fence(runs["fixed"].command, "bash"),
-        "view_cmd": cb.fence(view.command, "bash"),
-        "view": cb.fence(view.out, "text"),
+        "card": cb.card(ctx, view, "duplex_fixed", f"squint's card for read pair {pick}: both reads, each with the corrected "
+                        "UMIs in RX and the UMIs as read in OX, with their qualities in BZ."),
         "corrected_r1": cb.fmt(fixed[0]),
         "corrected_r2": cb.fmt(fixed[1]),
         "exact": cb.fence(runs["exact"].command, "bash"),

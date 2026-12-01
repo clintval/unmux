@@ -24,12 +24,10 @@ def body(ctx, w, runs, templates):
     values = {
         "treated": cb.fmt(counts["TEST"]),
         "control": cb.fmt(counts["TEST_control"]),
-        "links": cb.source_links(ctx, *files),
-        "inputs_cmd": cb.fence(runs["inputs"].command, "bash"),
-        "inputs": cb.fence(runs["inputs"].out, "text"),
+        "links": cb.source_list(ctx, *files),
+        "inputs": cb.console(runs["r1"], runs["r2"]),
         "merge": cb.fence(runs["merge"].command, "bash"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "card": cb.card(ctx, runs["card"], "changeseq", "squint's card for the first joined read: its 302 bases, R1 reverse-complemented then R2, over a cycle axis with a quality strip."),
         "merge_link": cb.link("mergeReads.py", ctx.sources[("changeseq", "mergeReads.py")].url),
     }
     return values, [cb.concord("mergeReads() of CHANGE-seq", mine, theirs, "")]

@@ -87,7 +87,7 @@ def body(ctx, w, runs, templates):
         "wide_all": cb.fence(run.command, "bash"),
         "warned": cb.fence("\n".join(warned), "text"),
         "pairs": cb.fmt(len(pairs)),
-        "wide_nearest": cb.details("The command", cb.fence(run2.command, "bash")),
+        "wide_nearest": cb.fence(run2.command, "bash"),
         "called": cb.fmt(len(set(cells.values()))),
         "table": table,
         "more_cells": cb.fmt(wide_all[2] - readme[2]),

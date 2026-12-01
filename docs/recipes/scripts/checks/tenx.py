@@ -62,7 +62,7 @@ def body(ctx, w, runs, templates):
             pick_fixed = pick_fixed or fields[0]
     cb.check(agree == len(records), f"CB agrees with the whole keeplist on every read ({agree} of {len(records)})")
     none = kinds["far"] + kinds["tied"]
-    view_cmd = templates["view"].replace("{{fixed}}", str(pick_fixed)).replace("{{none}}", str(pick_none))
+    view_cmd = templates["card"].replace("{{fixed}}", str(pick_fixed)).replace("{{none}}", str(pick_none))
     view = ctx.sh(w, view_cmd)
     shown = [line for line in run.err.split("\n") if "WARN" in line]
     pairs = [line for line in shown if "group `cb`: tags `" in line and "mode=nearest leaves ambiguous reads unassigned" in line]
@@ -72,12 +72,13 @@ def body(ctx, w, runs, templates):
     excerpt = "\n".join(shown[:3] + (["…"] + shown[-1:] if len(shown) > 4 else shown[3:]))
     values = {
         "reads": cb.fmt(len(records)),
-        "links": cb.source_links(ctx, *(("nfcore", name) for name in FILES)),
+        "links": cb.source_list(ctx, *(("nfcore", name) for name in FILES)),
         "keeplist": cb.fmt(len(keep)),
         "cells_cmd": cb.fence(runs["cells"].command, "bash"),
+        "cells": cb.tsv_head(w / "cells.tsv"),
         "tag": cb.fence(run.command, "bash"),
-        "view_cmd": cb.fence(view_cmd, "bash"),
-        "view": cb.fence(view.out, "text"),
+        "card": cb.card(ctx, view, "tenx", "squint's cards for two 10x reads: one with no keeplist barcode near, so no CB, then "
+                        "one whose barcode was corrected, CB beside CR and its quality strip, each with its UMI in UR and UB."),
         "exact": cb.fmt(exact),
         "corrected": cb.fmt(corrected),
         "none": cb.fmt(none),

@@ -1,15 +1,15 @@
-Use this to turn read pairs into the single reads that CIRCLE-seq and CHANGE-seq align: the pipeline's `mergeReads()` writes the reverse complement of R1 followed by R2, with R1's qualities reversed, so both reads of a cleaved site line up on one strand.
+Join each read pair end to end, as CIRCLE-seq and CHANGE-seq align it: R1 reverse-complemented, then R2.
 
-**Data:** the treated ({{treated}} pairs) and control ({{control}} pairs) test libraries of the CHANGE-seq pipeline ({{links}}).
+**Data:** the CHANGE-seq pipeline's test libraries, {{treated}} treated pairs and {{control}} control pairs:
 
-{{inputs_cmd}}
+{{links}}
 
 {{inputs}}
 
 {{merge}}
 
-{{view_cmd}}
+{{card}}
 
-{{view}}
-
-The `~` reverse-complements the R1 stream, qualities reversed with it, and `+` joins the two streams into one read. Every merged read of both libraries equals what {{merge_link}} writes for its pair, bases and qualities, and keeps the pair's name without its comment.
+- The `~` reverse-complements the R1 stream, its qualities reversed with it.
+- The `+` joins the two streams into one read, named for the pair without its comment.
+- Every joined read of both libraries equals what {{merge_link}} writes, bases and qualities.

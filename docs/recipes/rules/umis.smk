@@ -15,9 +15,10 @@ awk 'BEGIN { FS = "-" } { print $2 "-" $1 }' umi_pairs.txt | sort | comm -12 - u
   | awk 'END { print NR }'"""
 DUPLEX_FG = "--sample sampleA --library sampleA --read-group-id sampleA"
 DUPLEX = {
-    "inputs": "gzip -dc sampleA_R1.fastq.gz | head -n 4 | cut -c 1-60\ngzip -dc sampleA_R2.fastq.gz | head -n 4 | cut -c 1-60",
+    "r1": "gzip -dc sampleA_R1.fastq.gz | head -n 4 | cut -c 1-60",
+    "r2": "gzip -dc sampleA_R2.fastq.gz | head -n 4 | cut -c 1-60",
     "duplex": DUPLEX_COMMAND,
-    "view": "samtools view sampleA.unmapped.bam | head -n 2 | cut -f 1,2,12-\nsamtools view sampleA.unmapped.bam | head -n 2 | cut -f 10 | cut -c 1-49",
+    "card": "squint --tags -n 1 sampleA.unmapped.bam",
     "swap": SWAP_COMMAND,
     "fgbio_version": "fgbio --version",
     "fgumi_version": "fgumi --version",
@@ -30,10 +31,6 @@ DUPLEX = {
         "fgumi extract --inputs sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\\n"
         "  --read-structures 10M1S+T 10M1S+T --store-umi-quals \\\n"
         f"  {DUPLEX_FG} \\\n  --output fgumi.unmapped.bam"
-    ),
-    "fg_view": (
-        "samtools view fgbio.unmapped.bam | head -n 1 | cut -f 1,2,12-\n"
-        "samtools view fgumi.unmapped.bam | head -n 1 | cut -f 1,2,12-"
     ),
 }
 
@@ -102,7 +99,7 @@ CORRECT_UMIS = """fgbio CorrectUmis --input sampleA.raw.bam --output fgbio.{0}.b
   --umi-files idt-xgen-cfdna-umis.txt --max-mismatches {2} --min-distance {3}"""
 FGUMI_CORRECT = CORRECT_UMIS.replace("fgbio CorrectUmis", "fgumi correct").replace("fgbio.", "fgumi.")
 DUPLEX_FIXED = {
-    "prep": f"{UMI_PREP}\nhead -n 3 umis.tsv",
+    "prep": UMI_PREP,
     "inputs": "gzip -dc sampleA_R1.fastq.gz | head -n 4 | cut -c 1-60",
     "fixed": FIXED_COMMAND,
     "exact": DUPLEX_FIXED_EXACT,
@@ -127,7 +124,7 @@ DUPLEX_FIXED = {
     "fgumi_lead2": FGUMI_CORRECT.format("lead2", "lead2.rejects", 1, 2),
     "delta2": FIXED_COMMAND.replace("dist=1", "dist=1,delta=2").replace("sampleA.unmapped.bam", "sampleA.delta2.bam"),
 }
-DUPLEX_FIXED_TEMPLATES = {"view": "samtools view sampleA.unmapped.bam | awk '$1 == \"{{pick}}\"' | cut -f 1,2,12-"}
+DUPLEX_FIXED_TEMPLATES = {"card": "samtools view -h sampleA.unmapped.bam | grep -e '^@' -e '^{{pick}}[[:space:]]' | squint --tags"}
 
 
 rule duplex_fixed_fetch:

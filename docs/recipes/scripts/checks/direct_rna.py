@@ -17,11 +17,10 @@ def body(ctx, w, runs, templates):
     cb.check(len(list(cb.read_fastq(w / "probe.dna.fastq"))) == 1, "a T-only tag from the other strand finds the U read")
     values = {
         "links": cb.source_links(ctx, ("dorado", "fastq_with_us_and_tags.fq")),
-        "head_cmd": cb.fence(runs["head"].command, "bash"),
-        "head": cb.fence(runs["head"].out, "text"),
+        "head": cb.console(runs["head"]),
         "convert": cb.fence(runs["convert"].command, "bash"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
+        "card": cb.card(ctx, runs["card"], "direct_rna", "squint's card for the direct RNA read: its bases, stored with T for U, "
+                        "over a cycle axis with a quality strip, then the tags from its FASTQ comment."),
         "u": cb.fmt(seq_in.count("U")),
         "text_cmd": cb.fence(runs["text"].command, "bash"),
         "text": cb.fence(runs["text"].out, "text"),

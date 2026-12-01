@@ -1,18 +1,15 @@
-Use this to store direct RNA reads, which basecallers can write with U for uracil, in an unmapped BAM.
+Store direct RNA reads, which basecallers can write with U for uracil, in an unmapped BAM.
 
 **Data:** a dorado test read written with U, with SAM tags in its FASTQ comment ({{links}}).
-
-{{head_cmd}}
 
 {{head}}
 
 {{convert}}
 
-{{view_cmd}}
+{{card}}
 
-{{view}}
-
-BAM has no code for U, so all {{u}} U bases are stored as T, as `samtools import` stores them. The tags in the comment become SAM tags (more in {{ref:comment_tags}}), and RG:Z is replaced by the pool, as for any input.
+- BAM has no code for U, so all {{u}} U bases are stored as T, as `samtools import` stores them.
+- The comment's tags become SAM tags, as in {{ref:comment_tags}}, and RG:Z becomes the pool.
 
 SAM and FASTQ output keep the U as read:
 
@@ -20,5 +17,4 @@ SAM and FASTQ output keep the U as read:
 
 {{text}}
 
-> [!TIP]
-> When matching, U in a read or a tag counts as T, so DNA barcodes find RNA reads written with U, on either strand. The workflow checks this with a 24-mer of this read's reverse complement written with T.
+- When matching, U in a read or a tag counts as T, so DNA barcodes find RNA reads on either strand.

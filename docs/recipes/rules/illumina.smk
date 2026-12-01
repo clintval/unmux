@@ -35,12 +35,12 @@ FQTK_UDITAS = """fqtk demux \\
   --umi-in-name false \\
   --output fqtk"""
 UDITAS = {
-    "index": "gzip -dc Undetermined_S0_L001_I1_001.fastq.gz | head -n 4\ngzip -dc Undetermined_S0_L001_I2_001.fastq.gz | head -n 4",
+    "i1": "gzip -dc Undetermined_S0_L001_I1_001.fastq.gz | head -n 4",
+    "i2": "gzip -dc Undetermined_S0_L001_I2_001.fastq.gz | head -n 4",
     "sheet": UDITAS_SHEET,
-    "sheets": "head -n 4 samples.tsv\nhead -n 3 i7.tsv\ncat i5.tsv",
     "demux": UDITAS_COMMAND,
     "counts": 'for f in bam/*.bam; do echo "$f $(samtools view -c -f 64 "$f")"; done',
-    "view": "samtools view bam/N702_N504.unmapped.bam | head -n 2 | cut -f 1,2,12-",
+    "card": "squint --tags -n 1 bam/N702_N504.unmapped.bam",
     "fqtk_version": "fqtk --version",
     "fqtk_sheet": FQTK_UDITAS_SHEET,
     "fqtk_head": "head -n 3 fqtk.samples.tsv",
@@ -194,13 +194,13 @@ FQTK_RAD = """fqtk demux \\
   --max-mismatches 1 --min-mismatch-delta 1 \\
   --output fqtk"""
 INLINE = {
-    "head": "head -n 4 barcodes.tsv\ngzip -dc pool.fastq.gz | head -n 2",
+    "read": "gzip -dc pool.fastq.gz | head -n 2",
     "demux": INLINE_COMMAND,
     "exact": INLINE_COMMAND.replace("bc::loc=0:0:5,dist=1", "bc::loc=0:0:5,dist=0").replace("bam/", "exact/"),
     "fqtk_version": "fqtk --version",
     "fqtk": f"{FQTK_RAD_SHEET}\n{FQTK_RAD}",
 }
-INLINE_TEMPLATES = {"view": "samtools view bam/{{sample}}.unmapped.bam | awk '$1 == \"{{read}}\"' | cut -f 1,2,12-"}
+INLINE_TEMPLATES = {"card": "samtools view -h bam/{{sample}}.unmapped.bam | grep -e '^@' -e '^{{read}}[[:space:]]' | squint --tags"}
 
 
 rule inline_fetch:

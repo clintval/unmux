@@ -26,6 +26,7 @@ rule tools:
         logfile("tools"),
     params:
         lima=config["lima"],
+        squint=config["squint"],
     run:
         cookbook.tools_rule(CACHE, input, params, log)
 

@@ -5,7 +5,8 @@ FASTQ_TO_UBAM_INPUTS = [
 FASTQ_TO_UBAM_FG = "--sample sampleA --library sampleA --read-group-id sampleA --platform ILLUMINA"
 FASTQ_TO_UBAM = {
     "convert": "unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\\n  --rg-tag PL=ILLUMINA \\\n  --out sampleA.unmapped.bam",
-    "view": "samtools view --no-PG -h sampleA.unmapped.bam | head -n 5",
+    "header": "samtools view -H --no-PG sampleA.unmapped.bam | grep -v '^@PG'",
+    "card": "squint --tags -n 1 sampleA.unmapped.bam",
     "compare": (
         "samtools import -r ID:sampleA -r SM:sampleA -r LB:sampleA -r PL:ILLUMINA \\\n"
         "  -1 sampleA_R1.fastq.gz -2 sampleA_R2.fastq.gz -o samtools.unmapped.bam\n"
@@ -113,22 +114,13 @@ rule ubam_to_fastq_run:
 
 
 PASSTHROUGH_INPUTS = [("modkit", "fwd_rev_modbase_records.bam", "modbam.aligned.bam")]
-PASSTHROUGH_BEFORE = (
-    "samtools view --no-PG -H modbam.aligned.bam | grep -v '^@SQ' | cut -c 1-100\n"
-    "samtools view modbam.aligned.bam | cut -f 1-6\n"
-    "samtools view modbam.aligned.bam | head -n 1 | cut -f 12- | tr '\\t' '\\n' | cut -d : -f 1 | paste -s -d ' ' -"
-)
 PASSTHROUGH = {
     "convert": "unmux modbam.aligned.bam --out modbam.kept.bam",
-    "sq": "samtools view --no-PG -H modbam.aligned.bam | grep -c '^@SQ'",
-    "before": PASSTHROUGH_BEFORE,
-    "after": PASSTHROUGH_BEFORE.replace("modbam.aligned.bam", "modbam.kept.bam"),
     "same": "diff <(samtools view -x RG modbam.aligned.bam) <(samtools view -x RG modbam.kept.bam) && echo identical",
+    "card_kept": "squint -n 1 modbam.kept.bam",
     "cram": {"command": "unmux modbam.aligned.bam --out modbam.kept.cram", "ok": [1]},
     "unmap": 'unmux modbam.aligned.bam --extract "read=0:0:end" --template read --out modbam.unmapped.bam',
-    "unmapped": PASSTHROUGH_BEFORE.replace("modbam.aligned.bam", "modbam.unmapped.bam").replace(
-        " | grep -v '^@SQ' | cut -c 1-100", ""
-    ),
+    "card_unmapped": "squint -n 1 modbam.unmapped.bam",
     "compare": (
         "samtools reset -o reset.bam modbam.aligned.bam\n"
         "diff <(samtools view -x RG reset.bam) <(samtools view -x RG modbam.unmapped.bam) && echo identical"
@@ -174,7 +166,7 @@ SPLIT_RG_INPUTS = [("samtools", "split.sam", "sampleA.sam")]
 SPLIT_RG = {
     "split": 'unmux sampleA.sam \\\n  --group "rg=@RG" \\\n  --sample-from-group rg \\\n  --out "by_rg/%sample.bam" \\\n  --unassigned by_rg/unknown.bam',
     "counts": 'for f in by_rg/*.bam; do echo "$f $(samtools view -c "$f")"; done',
-    "header": "samtools view --no-PG -H by_rg/grp1.bam | grep -v '^@CO'",
+    "header": "samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'",
     "compare": (
         'samtools split --no-PG -u unknown.samtools.bam -f "%!.samtools.bam" sampleA.sam\n'
         "for rg in grp1 grp2 unknown; do\n"
@@ -228,7 +220,8 @@ CHANGESEQ_INPUTS = [
     ("changeseq", "mergeReads.py", None),
 ]
 CHANGESEQ = {
-    "inputs": "gzip -dc TEST.r1.fastq.gz | head -n 2 | cut -c 1-70\ngzip -dc TEST.r2.fastq.gz | head -n 2 | cut -c 1-70",
+    "r1": "gzip -dc TEST.r1.fastq.gz | head -n 2 | cut -c 1-70",
+    "r2": "gzip -dc TEST.r2.fastq.gz | head -n 2 | cut -c 1-70",
     "merge": """unmux TEST.r1.fastq.gz TEST.r2.fastq.gz \\
   --extract "r1=0:0:end" --extract "r2=1:0:end" \\
   --template "~r1+r2" \\
@@ -237,7 +230,7 @@ unmux TEST_control.r1.fastq.gz TEST_control.r2.fastq.gz \\
   --extract "r1=0:0:end" --extract "r2=1:0:end" \\
   --template "~r1+r2" \\
   --out control_TEST_merged.fastq.gz""",
-    "view": "gzip -dc TEST_merged.fastq.gz | head -n 2 | cut -c 1-70",
+    "card": "samtools import -0 TEST_merged.fastq.gz | squint -n 1",
 }
 
 

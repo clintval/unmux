@@ -46,6 +46,8 @@ def body(ctx, w, runs, templates):
         cb.check((fields[0], fields[9], fields[10]) == (name, seq, qual), f"record {k} equals its FASTQ read")
         cb.check(int(fields[1]) == (77 if k % 2 == 0 else 141) and fields[4] == "0" and tags == {"RG": "sampleA"},
                  f"record {k}: flags 77 or 141, MAPQ 0 and only RG")
+    cb.check(runs["header"].out.splitlines() == ["@HD\tVN:1.6\tSO:unsorted\tGO:query", "@RG\tID:sampleA\tSM:sampleA\tLB:sampleA\tPL:ILLUMINA"],
+             "the header holds only @HD, the pool's read group and the @PG lines")
     cb.check(same.out.strip() == "identical", f"the records equal those of samtools import ({same.out.strip()!r})")
     mine = cb.by_name(ctx, w, "sampleA.unmapped.bam")
     rows = [cb.concord("samtools import", mine, cb.by_name(ctx, w, "samtools.unmapped.bam"), "with `-r` for the read group")]
@@ -55,10 +57,8 @@ def body(ctx, w, runs, templates):
         "run_link": cb.link("SRR390728", ctx.sources[("sra-SRR390728", "SRR390728_1.fastq")].url),
         "fetch": cb.fence(cb.fetch_command(ctx, "sra-SRR390728", "SRR390728_1.fastq"), "bash"),
         "convert": cb.fence(run.command, "bash"),
-        "log": cb.fence(cb.log_lines(run.err, ["input", "output", "Demultiplexed", "metrics"]), "text"),
-        "view_cmd": cb.fence(runs["view"].command, "bash"),
-        "view": cb.fence(runs["view"].out, "text"),
-        "records": cb.fmt(len(records)),
+        "header": cb.console(runs["header"]),
+        "card": cb.card(ctx, runs["card"], "fastq_to_ubam", "squint's card for read pair SRR390728.1: R1 and R2, each 36 bases over a cycle axis with a quality strip and the read group sampleA."),
         "compare_cmd": cb.fence(same.command, "bash"),
         "compare": cb.fence(same.out, "text"),
         **fg_values,
