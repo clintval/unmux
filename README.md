@@ -702,8 +702,6 @@ unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
 
 A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 
-Draw the first record with [squint](https://github.com/clintval/squint):
-
 ```bash
 squint --tags -n 1 splitseq.unmapped.bam
 ```
@@ -717,9 +715,6 @@ squint --tags -n 1 splitseq.unmapped.bam
 Correct 10x cell barcodes to the 737,280-barcode v2 keeplist and tag each read's UMI.
 
 <img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair drawn base by base against a cycle axis, and the record unmux writes from it, with a miscalled barcode base corrected in CB, the barcode as read in CR and the UMI in UR and UB.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
@@ -747,16 +742,11 @@ samtools view -h S10.unmapped.bam \
 
 This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keeps it as read.
 
-</details>
-
 ### CITE-seq
 
 Find each antibody barcode in R2, correct it, and tag the record with the antibody's name.
 
 <img src=".github/img/cite-seq.svg" width="100%" alt="A CITE-seq read pair with the cell barcode and UMI on R1 and the antibody barcode on R2, and the record that holds the antibody's id.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \
@@ -786,16 +776,11 @@ squint --tags -n 1 adt.unmapped.bam
 - The stream `@ab::id` writes the matched antibody's `id` to `fx` as text.
 - The tag `fb` holds the corrected antibody barcode.
 
-</details>
-
 ### Duplex Sequencing UMIs
 
 Move the UMI at the start of each read into one `RX` tag, R1's first, and trim it off.
 
 <img src=".github/img/duplex-umis.svg" width="100%" alt="A duplex read pair, each read with a 10 bp UMI and a spacer base, joined into one RX tag with the reads trimmed.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux SRR6109255_1.fastq.gz SRR6109255_2.fastq.gz \
@@ -841,16 +826,11 @@ samtools view -h umis.unmapped.bam \
 
 The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
 
-</details>
-
 ### Explaining Assignments
 
 Add `--qc-tag` to record in a `ZS` tag how each read was routed.
 
 <img src=".github/img/qc-tag.svg" width="100%" alt="A read's two index reads against the tags they matched, one with a miscalled base, and the ZS fields that describe the match.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
@@ -901,16 +881,11 @@ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
 - This read was assigned with one substitution in its i5 index and none in its i7.
 - An unassigned read gives its `reason`, and a removed read the rule that took it.
 
-</details>
-
 ### FASTQ to Unmapped BAM
 
 Store read pairs as one unmapped BAM, with a read group on every record.
 
 <img src=".github/img/fastq-to-ubam.svg" width="100%" alt="A read pair of SRR390728 and the two unmapped BAM records it becomes, flagged 77 and 141, each with its read group.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
@@ -932,16 +907,11 @@ squint --tags -n 1 SRR390728.unmapped.bam
 
 The read group takes its name from the input names; set it with `--pool`.
 
-</details>
-
 ### Illumina Dual-Index Demultiplexing
 
 Split an Illumina run into per-sample BAMs by its two index reads and a sample sheet.
 
 <img src=".github/img/illumina-dual-index.svg" width="100%" alt="An Illumina read pair with its i7 and i5 index reads, the sample the two indexes pick from the sheet, and the UMI after the i5 index written to RX.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz \
@@ -958,21 +928,24 @@ unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz 
   --metrics-per-sample metrics.per_sample.tsv
 ```
 
+```bash
+samtools view -h bam/N712_N504.unmapped.bam \
+  | grep -e '^@' -e 'M03958:36:000000000-B85D5:1:1101:19875:5628' \
+  | squint --tags
+```
+
+<img src=".github/img/squint-illumina.svg" width="100%" alt="squint's card for read pair M03958:36:000000000-B85D5:1:1101:19875:5628: R1 and R2, each 300 bases with a quality strip, both with the UMI AATAATAAAT in RX and the read group N712_N504.">
+
 - Each index group searches its own index read, allowing one substitution.
 - A read goes to the sheet row that holds both of its indexes; its UMI goes to `RX`.
 - A `sub_sample` column adds a level, written with `--out "%sample.%sub_sample.bam"`.
 - Add `--metrics-summary` and `--metrics-unassigned` for pool totals and unassigned reasons.
-
-</details>
 
 ### inDrop Variable-Length Barcodes
 
 Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first barcode.
 
 <img src=".github/img/indrop.svg" width="100%" alt="Two inDrop barcode reads with 11 and 8 bp first barcodes, so the linker, second barcode and UMI of the second start 3 cycles earlier, and the CB and RX tags unmux writes from each.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \
@@ -1005,16 +978,11 @@ samtools view -h SRR1784313.unmapped.bam \
 - The UMI is the 6 bp just past `bc2`, taken by `@bc2+0:6` wherever that falls.
 - The tag files hold the inDrops gel barcode lists, reverse-complemented to read as R1 does.
 
-</details>
-
 ### Oxford Nanopore Native Barcoding
 
 Demultiplex ONT reads by the native barcode at each end, and trim both barcodes off.
 
 <img src=".github/img/ont-native-barcoding.svg" width="100%" alt="A Nanopore read with its native barcode near the start and its reverse complement near the end, and the insert between them that becomes the record.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux reads.fastq.gz \
@@ -1029,19 +997,22 @@ unmux reads.fastq.gz \
   --unassigned demux/unclassified.fastq.gz
 ```
 
+```bash
+samtools import -0 demux/NB14.fastq.gz \
+  | grep -e '^@' -e '^SRR14560523\.12[[:space:]]' \
+  | squint --tags
+```
+
+<img src=".github/img/squint-nanopore.svg" width="100%" alt="squint's card for read SRR14560523.12 after demultiplexing: the 379 bases between its two barcodes, with a quality strip.">
+
 - The front and rear groups search the first and last 150 bases, allowing 12 edits.
 - The sheet asks for one barcode at both ends; `@front..@rear` keeps the bases between.
-
-</details>
 
 ### RAD-seq Inline Barcodes
 
 Demultiplex RAD-seq reads by the 5 bp barcode at their start, as fqtk does with `5B+T`.
 
 <img src=".github/img/radseq-inline-barcodes.svg" width="100%" alt="A RAD-seq read with its 5 bp barcode, the PstI remnant checked after it, and the insert the record keeps.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux pool.fastq.gz \
@@ -1065,16 +1036,11 @@ squint --tags -n 1 bam/CR01.unmapped.bam
 - The site group requires the PstI remnant `TGCAG` after the barcode; the insert keeps it.
 - This read's barcode AAGAA is one substitution from CR01's AAAAA; `BC` keeps it as read.
 
-</details>
-
 ### Read Group Splits
 
 Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
 
 <img src=".github/img/read-group-split.svg" width="100%" alt="Aligned records fanning out by their read group into one BAM per read group, with records of no known read group in unknown.bam.">
-
-<details>
-<summary>Command and output</summary>
 
 ```bash
 unmux split.sam \
@@ -1097,8 +1063,6 @@ unmux split.sam \
 - Each file keeps the input's header and records, with only its own `@RG` line.
 - Records with no read group, or one the header lacks, go to `unknown.bam`.
 - With `--group "rg=@RG::SM"` the files are per sample instead.
-
-</details>
 
 ## Development and Testing
 
