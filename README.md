@@ -1049,13 +1049,12 @@ unmux sampleA.sam \
 ```
 
 ```console
-❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e 'PN:unmux'
+❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
 @HD	VN:1.4	SO:coordinate
 @SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
 @SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
 @SQ	SN:ref3_unused	LN:70	M5:5fdd18c2c6ecac4838996d029bf395b5
 @RG	ID:grp1	DS:Group 1	LB:Library 1	SM:Sample
-@PG	ID:prog1	PN:emacs	CL:emacs	VN:23.1.1
 ```
 
 - Each file keeps the input's header and records, with only its own `@RG` line.
