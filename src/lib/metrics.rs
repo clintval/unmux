@@ -1,7 +1,9 @@
 //! Demux metrics: per-fan-out-target and pool-level record counts plus
 //! `frac_bases_unextracted`, written as headered, concatenable TSVs
 //! (`--metrics-per-sample` / `--metrics-summary`) and always logged to stderr,
-//! and unassigned record counts by reason (`--metrics-unassigned`).
+//! and unassigned record counts by reason (`--metrics-unassigned`): a find bound
+//! or `nearest_tie` with its group, `missing_stream` or `short_stream` with its
+//! stream, or `no_sample`.
 //!
 //! `frac_bases_unextracted` is the fraction of bases in retained records not
 //! routed into a `--template` or `--tag` stream, pooled as `sum(unextracted) /
@@ -28,6 +30,7 @@ enum UnassignedReason {
     FindConstraint { group: usize, kind: FindKind },
     NearestTie { group: usize },
     MissingStream(String),
+    ShortStream(String),
     NoSample,
 }
 
@@ -46,6 +49,7 @@ impl From<&Unassigned> for UnassignedReason {
                 failure: FindFailure::NearestTie,
             } => Self::NearestTie { group: *group },
             Unassigned::MissingStream(stream) => Self::MissingStream(stream.clone()),
+            Unassigned::ShortStream { stream, .. } => Self::ShortStream(stream.clone()),
             Unassigned::NoSample => Self::NoSample,
         }
     }
@@ -59,6 +63,7 @@ impl UnassignedReason {
             Self::FindConstraint { group, kind } => (kind.as_str(), name(group), ""),
             Self::NearestTie { group } => ("nearest_tie", name(group), ""),
             Self::MissingStream(stream) => ("missing_stream", "", stream.as_str()),
+            Self::ShortStream(stream) => ("short_stream", "", stream.as_str()),
             Self::NoSample => ("no_sample", "", ""),
         }
     }

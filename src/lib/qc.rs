@@ -19,7 +19,9 @@
 //! Unassigned also carries a `reason`: `find_constraint` adds the offending
 //! `group`, the failed `constraint`, and the observed `found` vs the `limit`;
 //! `nearest_tie` adds the `group` whose `mode=nearest` tie failed its find
-//! bounds; `missing_stream` adds the `stream`. Removed carries `rule` (the `--remove`
+//! bounds; `missing_stream` adds the `stream`; `short_stream` adds the `stream`,
+//! the `length` its fixed-length span asks for, and the bases `found` in the
+//! read, fewer than that `length`. Removed carries `rule` (the `--remove`
 //! selector verbatim, e.g. `grp::C` or a bare `grp`), the resolved `group`, and
 //! the triggering `tag` (canonical bases; omitted for a bare-group rule). JSON
 //! is built directly (no serde dependency); all string values are escaped.
@@ -45,6 +47,16 @@ pub enum Unassigned {
     /// A `--template` stream's anchoring group did not match, so the body could
     /// not be assembled.
     MissingStream(String),
+    /// A fixed-length stream that a `--template`, `--tag`, or `match=` group
+    /// takes runs off its read.
+    ShortStream {
+        /// The stream.
+        stream: String,
+        /// The bases its span asks for.
+        length: usize,
+        /// The bases the read gives.
+        found: usize,
+    },
 }
 
 /// Append `value` to `out` as a quoted, escaped JSON string.
@@ -209,6 +221,19 @@ pub fn unassigned_slug(
             push_member_str(&mut out, "reason", "missing_stream");
             out.push(',');
             push_member_str(&mut out, "stream", stream);
+        }
+        Unassigned::ShortStream {
+            stream,
+            length,
+            found,
+        } => {
+            push_member_str(&mut out, "reason", "short_stream");
+            out.push(',');
+            push_member_str(&mut out, "stream", stream);
+            out.push_str(",\"length\":");
+            out.push_str(&length.to_string());
+            out.push_str(",\"found\":");
+            out.push_str(&found.to_string());
         }
     }
     // The groups that DID match before the read failed (empty for a read whose
