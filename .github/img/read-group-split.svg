@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="752" height="348" viewBox="52 0 752 348" role="img" aria-labelledby="title">
-  <title id="title">Records of split.sam, a SAM file of 34 aligned and unaligned records, fanning out by their RG tag into one BAM per read group with unmux. The records with RG:Z:grp1 go to by_rg/grp1.bam and those with RG:Z:grp2 to by_rg/grp2.bam, 14 to each, and each file&#x27;s header keeps only its own @RG line. The 6 records with no RG tag, or with RG:Z:grp3, a read group the header lacks, go to by_rg/unknown.bam. Every record is written whole.</title>
+  <title id="title">Records of sampleA.sam, a SAM file of 34 aligned and unaligned records, fanning out by their RG tag into one BAM per read group with unmux. The records with RG:Z:grp1 go to by_rg/grp1.bam and those with RG:Z:grp2 to by_rg/grp2.bam, 14 to each, and each file&#x27;s header keeps only its own @RG line. The 6 records with no RG tag, or with RG:Z:grp3, a read group the header lacks, go to by_rg/unknown.bam. Every record is written whole.</title>
   <style>
     text { font-family: Helvetica, Arial, sans-serif; }
     .head { fill: #57606a; font-size: 13px; font-weight: 700; }
@@ -38,8 +38,8 @@
       .fix { fill: #79c0ff; }
     }
   </style>
-  <text class="head" x="60.0" y="24.0" text-anchor="start">split.sam</text>
-  <text class="ink" x="136.0" y="24.0" text-anchor="start">34 records, sorted by position</text>
+  <text class="head" x="60.0" y="24.0" text-anchor="start">sampleA.sam</text>
+  <text class="ink" x="156.0" y="24.0" text-anchor="start">34 records, sorted by position</text>
   <text class="tick" x="60.0" y="46.0" text-anchor="start">QNAME</text>
   <text class="tick" x="224.0" y="46.0" text-anchor="end">FLAG</text>
   <text class="tick" x="236.0" y="46.0" text-anchor="start">POS</text>

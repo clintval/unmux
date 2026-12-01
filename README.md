@@ -672,7 +672,7 @@ Process a SPLiT-seq run, with cDNA on R1 and a UMI and three cell barcodes on R2
 <img src=".github/img/splitseq-read-structure.svg" width="100%" alt="A SPLiT-seq read pair drawn base by base against a cycle axis, and the record unmux writes from it, with two miscalled barcode bases corrected in CB and the UMI in RX.">
 
 ```bash
-unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:86" \
   --group "round1::dist=1" \
@@ -697,13 +697,13 @@ unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --tag "CB::qual-sep=%20" \
   --tag "RX=umi" \
   --tag "RX::qual=QX" \
-  --out "splitseq.unmapped.bam"
+  --out sampleA.unmapped.bam
 ```
 
 A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 
 ```bash
-squint --tags -n 1 splitseq.unmapped.bam
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
 <img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group and the UMI in RX.">
@@ -717,7 +717,7 @@ Correct 10x cell barcodes to the 737,280-barcode v2 keeplist and tag each read's
 <img src=".github/img/10x-read-structure.svg" width="100%" alt="A 10x Chromium v2 read pair drawn base by base against a cycle axis, and the record unmux writes from it, with a miscalled barcode base corrected in CB, the barcode as read in CR and the UMI in UR and UB.">
 
 ```bash
-unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "cb=cells.tsv" \
   --group "cb::loc=0:0:16,dist=1" \
   --extract "cell=@cb" \
@@ -729,11 +729,11 @@ unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \
   --tag "CR=barcode" \
   --tag "UR=umi" --tag "UR::qual=UY" \
   --tag "UB=umi" \
-  --out S10.unmapped.bam
+  --out sampleA.unmapped.bam
 ```
 
 ```bash
-samtools view -h S10.unmapped.bam \
+samtools view -h sampleA.unmapped.bam \
   | grep -e '^@' -e 'A00111:245:HGKNTDMXX:1:1101:19461:23296' \
   | squint --tags
 ```
@@ -749,9 +749,7 @@ Find each antibody barcode in R2, correct it, and tag the record with the antibo
 <img src=".github/img/cite-seq.svg" width="100%" alt="A CITE-seq read pair with the cell barcode and UMI on R1 and the antibody barcode on R2, and the record that holds the antibody's id.">
 
 ```bash
-unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \
-  subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz \
-  --pool antiCMV_AB \
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "ab=antibodies.tsv" \
   --group "ab::loc=1:10:25,dist=1,minFindsPerGroup=1" \
   --extract "cell=0:0:16" \
@@ -764,11 +762,11 @@ unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \
   --tag "UR=umi" --tag "UR::qual=UY" \
   --tag "fb=barcode" \
   --tag "fx=antibody" \
-  --out adt.unmapped.bam
+  --out sampleA.unmapped.bam
 ```
 
 ```bash
-squint --tags -n 1 adt.unmapped.bam
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
 <img src=".github/img/squint-cite-seq.svg" width="100%" alt="squint's card for a CITE-seq read: its 90 bases with a quality strip, then the cell barcode as read in CR, the corrected antibody barcode in fb, the UMI in UR and the antibody CD8 in fx.">
@@ -783,16 +781,16 @@ Move the UMI at the start of each read into one `RX` tag, R1's first, and trim i
 <img src=".github/img/duplex-umis.svg" width="100%" alt="A duplex read pair, each read with a 10 bp UMI and a spacer base, joined into one RX tag with the reads trimmed.">
 
 ```bash
-unmux SRR6109255_1.fastq.gz SRR6109255_2.fastq.gz \
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
   --extract "r1=0:11:end" --extract "r2=1:11:end" \
   --template r1 r2 \
   --tag "RX=umi1+umi2" \
-  --out SRR6109255.unmapped.bam
+  --out sampleA.unmapped.bam
 ```
 
 ```bash
-squint --tags -n 1 SRR6109255.unmapped.bam
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
 <img src=".github/img/squint-duplex.svg" width="100%" alt="squint's card for read pair SRR6109255.184: both reads with their quality strips, each with the joined UMIs CGCCATACAA-TAATGCTCCC in RX and their qualities in QX.">
@@ -804,7 +802,7 @@ For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
 <img src=".github/img/duplex-umis-fixed.svg" width="100%" alt="A duplex read pair whose UMIs are each corrected to a fixed list, with the corrected UMIs in RX and the UMIs as read in OX.">
 
 ```bash
-unmux synthetic_nonrandom_umi_1.fastq.gz synthetic_nonrandom_umi_2.fastq.gz \
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "umi1=umis.tsv" --group "umi1::loc=0:0:8,dist=1" \
   --group "umi2=umis.tsv" --group "umi2::loc=1:0:8,dist=1" \
   --extract "fixed1=@umi1" --extract "fixed2=@umi2" \
@@ -813,11 +811,11 @@ unmux synthetic_nonrandom_umi_1.fastq.gz synthetic_nonrandom_umi_2.fastq.gz \
   --template r1 r2 \
   --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
   --tag "OX=seen1+seen2" \
-  --out umis.unmapped.bam
+  --out sampleA.unmapped.bam
 ```
 
 ```bash
-samtools view -h umis.unmapped.bam \
+samtools view -h sampleA.unmapped.bam \
   | grep -e '^@' -e '^SRR6109255\.1031[[:space:]]' \
   | squint --tags
 ```
@@ -885,22 +883,22 @@ unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
 
 Store read pairs as one unmapped BAM, with a read group on every record.
 
-<img src=".github/img/fastq-to-ubam.svg" width="100%" alt="A read pair of SRR390728 and the two unmapped BAM records it becomes, flagged 77 and 141, each with its read group.">
+<img src=".github/img/fastq-to-ubam.svg" width="100%" alt="A read pair and the two unmapped BAM records it becomes, flagged 77 and 141, each with the read group sampleA.">
 
 ```bash
-unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --rg-tag PL=ILLUMINA \
-  --out SRR390728.unmapped.bam
+  --out sampleA.unmapped.bam
 ```
 
 ```console
-❯ samtools view -H --no-PG SRR390728.unmapped.bam | grep -v '^@PG'
+❯ samtools view -H --no-PG sampleA.unmapped.bam | grep -v '^@PG'
 @HD	VN:1.6	SO:unsorted	GO:query
-@RG	ID:SRR390728	SM:SRR390728	LB:SRR390728	PL:ILLUMINA
+@RG	ID:sampleA	SM:sampleA	LB:sampleA	PL:ILLUMINA
 ```
 
 ```bash
-squint --tags -n 1 SRR390728.unmapped.bam
+squint --tags -n 1 sampleA.unmapped.bam
 ```
 
 <img src=".github/img/squint-fastq-to-ubam.svg" width="100%" alt="squint's card for read pair SRR390728.1: R1 and R2, each 36 bases over a cycle axis with a quality strip and the read group.">
@@ -948,7 +946,7 @@ Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first 
 <img src=".github/img/indrop.svg" width="100%" alt="Two inDrop barcode reads with 11 and 8 bp first barcodes, so the linker, second barcode and UMI of the second start 3 cycles earlier, and the CB and RX tags unmux writes from each.">
 
 ```bash
-unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "bc1=gel_barcode1.tsv" \
   --group "bc1::loc=0:0:11,anchor=5p,dist=1,next=w1:0-22,minFindsPerGroup=1" \
   --group "w1={GAGTGATTGCTTGTGACGCCTT}" \
@@ -962,11 +960,11 @@ unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \
   --template cdna \
   --tag "CB=bc1+bc2" \
   --tag "RX=umi" \
-  --out SRR1784313.unmapped.bam
+  --out sampleA.unmapped.bam
 ```
 
 ```bash
-samtools view -h SRR1784313.unmapped.bam \
+samtools view -h sampleA.unmapped.bam \
   | grep -E -e '^@' -e '^SRR1784313\.(1|67)[[:space:]]' \
   | squint --tags
 ```
@@ -1043,7 +1041,7 @@ Write each read group of an aligned SAM or BAM to its own file, keeping every al
 <img src=".github/img/read-group-split.svg" width="100%" alt="Aligned records fanning out by their read group into one BAM per read group, with records of no known read group in unknown.bam.">
 
 ```bash
-unmux split.sam \
+unmux sampleA.sam \
   --group "rg=@RG" \
   --sample-from-group rg \
   --out "by_rg/%sample.bam" \
