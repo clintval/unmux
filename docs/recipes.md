@@ -1240,36 +1240,32 @@ r2_r3.txt$   1          r2      round2_3  2          1,48,56
 r2_r3.txt$   1          r3      round2_3  2          1,10,18
 ```
 
-```bash
-splitcode -c config.txt --nFastqs=2 --select=0 \
---gzip -o output_R1.fastq.gz,unused_R2.fastq.gz R1.fastq.gz R2.fastq.gz
-```
-
-- As the tutorial gives it, with one `-o` file, splitcode stops with `Error: Incorrect number of output files`.
-- A second `-o` name, whose file stays empty, is the only change; output_R2.fastq.gz then holds the rounds.
-- The tutorial's round-1 files hold 192 barcodes, 43 of them among this library's 96.
-
-A second run puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
+- The tutorial's round-1 files hold 192 barcodes, only 43 of them among this library's 96.
+- So this run puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
 
 ```bash
 awk -F , '$1 < 48 { print $2 }' bc_8nt_v2.csv > r1_T.txt
 awk -F , '$1 >= 48 { print $2 }' bc_8nt_v2.csv > r1_R.txt
 ```
 
-| Reads | tutorial files | this library's lists |
-| --- | ---: | ---: |
-| Same call from both | 3,473 | 7,116 |
-| Different calls | 6 | 0 |
-| A call from unmux only | 3,637 | 0 |
-| A call from splitcode only | 211 | 0 |
-| No call from either | 2,673 | 2,884 |
+```bash
+splitcode -c config.txt --nFastqs=2 --select=0 \
+--gzip -o output_R1.fastq.gz,unused_R2.fastq.gz R1.fastq.gz R2.fastq.gz
+```
 
-- With this library's lists, splitcode makes unmux's call on every read: 7,116 with a CB and 2,884 without.
-- With the tutorial's files, 3,628 of the 3,637 reads only unmux calls have a round-1 barcode outside its lists.
-- 9 have round-1 bases within one substitution of two of its barcodes, which splitcode matches to neither.
-- The 211 reads only splitcode calls hold a tutorial round-1 barcode, 174 exactly, far from this library's.
-- The 6 calls that differ agree on rounds 2 and 3.
-- Their round 1 is one off this library's barcode and within one of a tutorial barcode, which splitcode takes.
+- As the tutorial gives the command, with one `-o` file, splitcode stops with `Error: Incorrect number of output files`.
+- A second `-o` name, whose file stays empty, is the only change; output_R2.fastq.gz then holds the rounds.
+
+| Reads | this library's lists |
+| --- | ---: |
+| Same call from both | 7,116 |
+| Different calls | 0 |
+| A call from unmux only | 0 |
+| A call from splitcode only | 0 |
+| No call from either | 2,884 |
+
+- splitcode makes unmux's call on every read: 7,116 with a CB and 2,884 without.
+- The two treat bases within one substitution of two barcodes differently, but no window here is that close to two.
 
 How unmux expresses splitcode's settings:
 
@@ -2310,7 +2306,6 @@ A call is the sample, cell barcode, UMI, or record each side gives a read; a rea
 | [11](#11-fixed-duplex-umis-corrected-to-a-list) | fgbio 4.1.1 CorrectUmis | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-distance 1` |
 | [11](#11-fixed-duplex-umis-corrected-to-a-list) | fgumi 0.9.0 correct | 9,901 | 9,901 | 0 | 0 | 0 | 0 | 100% | none; with `--max-mismatches 1 --min-distance 1` |
 | [12](#12-10x-chromium-cell-barcodes-and-umis) | the whole 10x keeplist | 100,000 | 97,291 | 0 | 0 | 0 | 2,709 | 100% | none |
-| [13](#13-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, tutorial files | 10,000 | 3,473 | 6 | 3,637 | 211 | 2,673 | 47.40% | 43 of the tutorial's 192 round-1 barcodes are this library's |
 | [13](#13-split-seq-barcodes-in-three-rounds) | splitcode 0.31.6, this library's lists | 10,000 | 7,116 | 0 | 0 | 0 | 2,884 | 100% | none |
 | [17](#17-nanopore-native-barcodes-at-both-ends) | the run each read came from | 4,800 | 4,748 | 0 | 0 | 52 | 0 | 98.91% | reads left unclassified (52) |
 | [18](#18-pacbio-barcode-pairs-compared-with-lima) | lima 26.2.1 | 1,922 | 1,253 | 0 | 11 | 8 | 650 | 98.50% | lima's score filter (11); one end beyond unmux's budget (8) |

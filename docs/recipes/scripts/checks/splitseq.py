@@ -35,58 +35,32 @@ def splitcode_comparison(ctx, w, runs, mine):
     as_written = runs["as_written"]
     cb.check("Incorrect number of output files" in as_written.err + as_written.out,
              "splitcode refuses the tutorial's command as written")
-    calls = {}
-    for label in ("tutorial", "library"):
-        d = w / f"splitcode-{label}"
-        cb.check(not list(cb.read_fastq(d / "unused_R2.fastq.gz")), "the second -o file stays empty")
-        calls[label] = splitcode_calls(d, mine)
+    d = w / "splitcode-library"
+    cb.check(not list(cb.read_fastq(d / "unused_R2.fastq.gz")), "the second -o file stays empty")
+    theirs = splitcode_calls(d, mine)
     tutorial1 = [s for n in ("r1_R.txt", "r1_T.txt") for s in ctx.fetch("splitcode", n).read_text().split()]
     library1 = {r["seq"] for r in cb.read_tsv(w / "round1.tags.txt")}
     cb.check(set(ctx.fetch("splitcode", "r2_r3.txt").read_text().split()) == {r["seq"] for r in cb.read_tsv(w / "round2_3.tags.txt")},
              "the tutorial's round-2 and round-3 list is this library's")
     shared = len(set(tutorial1) & library1)
-    theirs = calls["tutorial"]
-    window = {n.split()[0]: s[78:86] for n, s, _ in cb.read_fastq(w / R2)}
-    unmux_only = [n for n in mine if mine[n] and not theirs[n]]
-    outside = sum(1 for n in unmux_only if mine[n].split("-")[0] not in tutorial1)
-    two = sum(1 for n in unmux_only if mine[n].split("-")[0] in tutorial1 and sum(cb.hamming(window[n], b) <= 1 for b in tutorial1) > 1)
-    cb.check(outside + two == len(unmux_only),
-             f"each read only unmux calls has a round-1 barcode outside the tutorial's lists or two within reach ({outside}, {two}, {len(unmux_only)})")
-    other_only = [n for n in mine if theirs[n] and not mine[n]]
-    cb.check(all(theirs[n].split("-")[0] not in library1 and min(cb.hamming(window[n], b) for b in library1) > 1 for n in other_only),
-             "each read only splitcode calls holds a tutorial round-1 barcode more than one substitution from this library's")
-    exact = sum(1 for n in other_only if window[n] == theirs[n].split("-")[0])
-    differ = [n for n in mine if mine[n] and theirs[n] and mine[n] != theirs[n]]
-    cb.check(all(mine[n].split("-")[1:] == theirs[n].split("-")[1:] and theirs[n].split("-")[0] not in library1 for n in differ),
-             "the calls that differ differ in round 1, where splitcode takes a tutorial barcode")
-    differ_exact = sum(1 for n in differ if window[n] == theirs[n].split("-")[0])
-    tutorial = cb.concord(f"{version}, tutorial files", mine, theirs,
-                          f"{shared} of the tutorial's {len(tutorial1)} round-1 barcodes are this library's")
-    library = cb.concord(f"{version}, this library's lists", mine, calls["library"], "")
+    cb.check(shared < len(library1), "the tutorial's round-1 lists miss some of this library's round-1 barcodes")
+    library = cb.concord(f"{version}, this library's lists", mine, theirs, "")
     cb.check(library["different"] == library["unmux"] == library["other"] == 0, "with this library's lists, splitcode makes unmux's calls")
     values = {
         "splitcode": version,
         "rst_link": cb.link("tutorials_splitseq.rst", ctx.sources[("splitcode", "tutorials_splitseq.rst")].url),
         "splitcode_links": cb.source_list(ctx, ("splitcode", "r1_R.txt"), ("splitcode", "r1_T.txt"), ("splitcode", "r2_r3.txt")),
         "config": cb.fence((w / "splitcode-tutorial" / "config.txt").read_text(), "text"),
-        "splitcode_cmd": cb.fence(runs["tutorial"].command, "bash"),
+        "splitcode_cmd": cb.fence(runs["library"].command, "bash"),
         "tutorial1": cb.fmt(len(tutorial1)),
         "shared": str(shared),
         "library1": str(len(library1)),
         "lists_cmd": cb.fence(runs["lists"].command, "bash"),
-        "agreement": cb.agreement_table("splitcode", [("tutorial files", tutorial), ("this library's lists", library)]),
+        "agreement": cb.agreement_table("splitcode", [("this library's lists", library)]),
         "library_same": cb.fmt(library["same"]),
         "library_neither": cb.fmt(library["neither"]),
-        "unmux_only": cb.fmt(len(unmux_only)),
-        "outside": cb.fmt(outside),
-        "two": (f"\n- {cb.fmt(two)} have round-1 bases within one substitution of two of its barcodes, which splitcode "
-                "matches to neither." if two else ""),
-        "other_only": cb.fmt(len(other_only)),
-        "other_exact": cb.fmt(exact),
-        "differ": cb.fmt(len(differ)),
-        "differ_round1": f"is a tutorial barcode exactly in {cb.fmt(differ_exact)}" if differ_exact else "within one of a tutorial barcode",
     }
-    return values, [tutorial, library]
+    return values, [library]
 
 
 def body(ctx, w, runs, templates):

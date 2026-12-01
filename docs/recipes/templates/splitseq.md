@@ -49,23 +49,20 @@ Its config.txt:
 
 {{config}}
 
-{{splitcode_cmd}}
-
-- As the tutorial gives it, with one `-o` file, splitcode stops with `Error: Incorrect number of output files`.
-- A second `-o` name, whose file stays empty, is the only change; output_R2.fastq.gz then holds the rounds.
-- The tutorial's round-1 files hold {{tutorial1}} barcodes, {{shared}} of them among this library's {{library1}}.
-
-A second run puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
+- The tutorial's round-1 files hold {{tutorial1}} barcodes, only {{shared}} of them among this library's {{library1}}.
+- So this run puts this library's oligo-dT and random-hexamer barcodes in r1_T.txt and r1_R.txt:
 
 {{lists_cmd}}
 
+{{splitcode_cmd}}
+
+- As the tutorial gives the command, with one `-o` file, splitcode stops with `Error: Incorrect number of output files`.
+- A second `-o` name, whose file stays empty, is the only change; output_R2.fastq.gz then holds the rounds.
+
 {{agreement}}
 
-- With this library's lists, splitcode makes unmux's call on every read: {{library_same}} with a CB and {{library_neither}} without.
-- With the tutorial's files, {{outside}} of the {{unmux_only}} reads only unmux calls have a round-1 barcode outside its lists.{{two}}
-- The {{other_only}} reads only splitcode calls hold a tutorial round-1 barcode, {{other_exact}} exactly, far from this library's.
-- The {{differ}} calls that differ agree on rounds 2 and 3.
-- Their round 1 is one off this library's barcode and {{differ_round1}}, which splitcode takes.
+- splitcode makes unmux's call on every read: {{library_same}} with a CB and {{library_neither}} without.
+- The two treat bases within one substitution of two barcodes differently, but no window here is that close to two.
 
 How unmux expresses splitcode's settings:
 

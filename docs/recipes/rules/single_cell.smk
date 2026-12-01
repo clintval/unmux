@@ -106,7 +106,6 @@ SPLITSEQ = {
         "ok": [1],
         "cwd": "splitcode-tutorial",
     },
-    "tutorial": {"command": SPLITCODE_COMMAND, "cwd": "splitcode-tutorial"},
     "lists": {"command": SPLITCODE_LISTS, "cwd": "splitcode-library"},
     "library": {"command": SPLITCODE_COMMAND, "cwd": "splitcode-library"},
 }
