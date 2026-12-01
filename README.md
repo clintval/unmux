@@ -1151,6 +1151,68 @@ $18	RG:Z:antiCMV_AB
 
 </details>
 
+### inDrop Variable-Length Barcodes
+
+Parse inDrop reads, whose second barcode and UMI shift with an 8 to 11 bp first barcode.
+
+Of 10,000 read pairs, 7,012 hold both barcodes and the W1 linker between them.
+
+<img src=".github/img/indrop.svg" width="100%" alt="Two inDrop barcode reads with 11 and 8 bp first barcodes, so the linker, second barcode and UMI of the second start 3 cycles earlier, and the CB and RX tags unmux writes from each.">
+
+<details>
+<summary>Command and output</summary>
+
+```bash
+unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \
+  --group "bc1=gel_barcode1.tsv" \
+  --group "bc1::loc=0:0:11,anchor=5p,dist=1,next=w1:0-22,minFindsPerGroup=1" \
+  --group "w1={GAGTGATTGCTTGTGACGCCTT}" \
+  --group "w1::dist=2,next=bc2:0-8,minFindsPerGroup=1" \
+  --group "bc2=gel_barcode2.tsv" \
+  --group "bc2::dist=1,minFindsPerGroup=1" \
+  --extract "bc1=@bc1" \
+  --extract "bc2=@bc2" \
+  --extract "umi=@bc2+0:6" \
+  --extract "cdna=1:0:end" \
+  --template cdna \
+  --tag "CB=bc1+bc2" \
+  --tag "RX=umi" \
+  --out SRR1784313.unmapped.bam
+```
+
+```console
+❯ samtools view SRR1784313.unmapped.bam | grep -E '^SRR1784313\.(1|67)[[:space:]]' | cut -f 1,12- | verticalize -n
+>>> 1
+$1	SRR1784313.1
+$2	CB:Z:TGAAGGAGCTT-TGTGGCTA
+$3	CY:Z:8-6-A9,,9CE F9E8,:C,
+$4	RX:Z:TCATTT
+$5	QX:Z:CE,EFF
+$6	RG:Z:SRR1784313
+<<< 1
+
+>>> 2
+$1	SRR1784313.67
+$2	CB:Z:TGACCAGT-GAATACGC
+$3	CY:Z:@--@@98; ,,;C,;7,
+$4	RX:Z:CTCCGA
+$5	QX:Z:@8@F:6
+$6	RG:Z:SRR1784313
+<<< 2
+❯ samtools view SRR1784313.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c
+2083 8
+1512 9
+1604 10
+1813 11
+```
+
+- The `bc1` list holds tags of 8 to 11 bp, and `anchor=5p` starts each at base 0.
+- Each `next=` link searches the next group just past a match, in a window as wide as its tag.
+- The UMI is the 6 bp just past `bc2`, taken by `@bc2+0:6` wherever that falls.
+- The tag files hold the inDrops gel barcode lists, reverse-complemented to read as R1 does.
+
+</details>
+
 ### Oxford Nanopore Native Barcoding
 
 Demultiplex ONT reads by the native barcode at each end, and trim both barcodes off.
