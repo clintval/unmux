@@ -325,6 +325,14 @@ struct DemuxCmd {
     /// (full record length); negatives count from the record end. The
     /// anchored `@grp` forms take a `LENGTH` as the trailing number instead.
     ///
+    /// A `file:start:end` whose bounds both count from the record start, as
+    /// `0:8:14`, or both from its end, as `0:-10:end` and `0:-8:-2`, and an
+    /// anchored form with a numeric `LENGTH` take a fixed number of bases. A
+    /// read too short for them, at either end and on either strand, is
+    /// unassigned as `short_stream` where a `--template`, `--tag`, or
+    /// `match=` group takes the stream, rather than given fewer bases. A short
+    /// stream is not absent, so a `--tag` does not fall back from it with '`|`'.
+    ///
     /// The `@grpA..@grpB` form is the bases from the end of `grpA`'s match to
     /// the start of `grpB`'s, in `grpA`'s orientation. It is empty, but still
     /// present, where a group is unmatched or `grpB` does not follow `grpA` in
@@ -615,6 +623,14 @@ struct DemuxCmd {
     metrics_summary: Option<PathBuf>,
 
     /// Unassigned-reason metrics TSV with one row per reason seen.
+    ///
+    /// A record's `reason` is the first it meets, in this order: the first
+    /// group to fail, on a find bound such as `min_finds_per_group`, on a
+    /// `nearest_tie`, or, for a `match=` group, on a short stream it joins
+    /// (`short_stream`); then `no_sample`; then an absent `--template` stream
+    /// (`missing_stream`); then a `--template` or `--tag` stream the record
+    /// is too short for (`short_stream`). The `group` or `stream` column
+    /// tells which. A `--remove` rule that fires removes the record instead.
     ///
     /// Only `%pool` is a valid path placeholder.
     ///
