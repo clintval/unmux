@@ -743,7 +743,7 @@ The first rows of `round1.tags.txt`:
 id	seq
 bc0	ACTCGTAA
 bc1	AAACGATA
-bc2	TTACCTCG
+…
 ```
 
 The first rows of `round2_3.tags.txt`:
@@ -752,7 +752,7 @@ The first rows of `round2_3.tags.txt`:
 id	seq
 bc1	AACGTGAT
 bc2	AAACATCG
-bc3	ATGCCTAA
+…
 ```
 
 A read that misses a round fails `minFindsPerGroup=1` and is dropped.
@@ -793,7 +793,7 @@ The first rows of `cells.tsv`:
 id	seq
 1	AAACCTGAGAAACCAT
 2	AAACCTGAGAAACCGC
-3	AAACCTGAGAAACCTA
+…
 ```
 
 ```bash
@@ -835,7 +835,7 @@ The first rows of `antibodies.tsv`:
 id	seq
 CD3	CTCATTGTAACTCCT
 CD4	TGTTCCCGCTCAACT
-CD8	GCGCAACTTGATGAT
+…
 ```
 
 ```bash
@@ -893,7 +893,7 @@ The first rows of `umis.tsv`:
 id	seq
 1	GAGACGAT
 2	TTCCAAGG
-3	CGCATGAT
+…
 ```
 
 ```bash
@@ -933,7 +933,7 @@ The first rows of `i7.tsv`:
 id	seq
 N701	ATTCCGCT
 N702	GCATGATC
-N703	TCCGTCTT
+…
 ```
 
 The file `i5.tsv`:
@@ -949,7 +949,7 @@ The first rows of `phix.tsv`:
 id	seq
 phix_1	GAGTTTTATCGCTTCCATGACGCA
 phix_13	TTCCATGACGCAGAAGTTAACACT
-phix_25	GAAGTTAACACTTTCGGATATTTC
+…
 ```
 
 The first rows of `samples.tsv`:
@@ -958,7 +958,7 @@ The first rows of `samples.tsv`:
 i7	i5	sample
 N701	N504	N701_N504
 N702	N504	N702_N504
-N703	N504	N703_N504
+…
 ```
 
 ```console
@@ -1048,7 +1048,7 @@ The first rows of `i7.tsv`:
 id	seq
 N701	ATTCCGCT
 N702	GCATGATC
-N703	TCCGTCTT
+…
 ```
 
 The file `i5.tsv`:
@@ -1064,7 +1064,7 @@ The first rows of `samples.tsv`:
 i7	i5	sample
 N701	N504	N701_N504
 N702	N504	N702_N504
-N703	N504	N703_N504
+…
 ```
 
 ```bash
@@ -1110,7 +1110,7 @@ The first rows of `gel_barcode1.tsv`:
 id	seq
 bc1-001	GTTTGTTT
 bc1-002	ACCGTGTTT
-bc1-003	GATAGTGTTT
+…
 ```
 
 The first rows of `gel_barcode2.tsv`:
@@ -1119,7 +1119,7 @@ The first rows of `gel_barcode2.tsv`:
 id	seq
 bc2-001	GTTTGTTT
 bc2-002	CCGTGTTT
-bc2-003	TAGTGTTT
+…
 ```
 
 ```bash
@@ -1160,7 +1160,7 @@ The first rows of `native_barcodes.tsv`:
 id	seq
 NB01	ATTGCTAAGGTTAACACAAAGACACCGACAACTTTCTTCAGCACCT
 NB02	ATTGCTAAGGTTAAACAGACGACTACAAACGGAATCGACAGCACCT
-NB03	ATTGCTAAGGTTAACCTGGTAACTGGGACACAAGACTCCAGCACCT
+…
 ```
 
 The first rows of `barcode_pairs.tsv`:
@@ -1169,7 +1169,7 @@ The first rows of `barcode_pairs.tsv`:
 sample	front	rear
 NB01	NB01	NB01
 NB02	NB02	NB02
-NB03	NB03	NB03
+…
 ```
 
 ```bash
@@ -1208,7 +1208,7 @@ The first rows of `barcodes.tsv`:
 id	seq
 CR01	AAAAA
 CR02	AACCC
-CR03	AAGGG
+…
 ```
 
 ```bash
