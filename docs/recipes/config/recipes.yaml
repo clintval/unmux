@@ -1,4 +1,9 @@
 # The page in order: each section's file under rules/, its introduction, and its recipes.
+- section: Quick start
+  rules: illumina
+  intro: "The README's Quick Start, run as written."
+  recipes:
+    - {key: quickstart, title: "Three reads sorted by an inline barcode"}
 - section: Conversions
   rules: conversions
   intro: "Format conversions with nothing to demultiplex: unmux as a converter between FASTQ, SAM and BAM, compared with samtools."

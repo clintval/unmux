@@ -1,29 +1,29 @@
 FASTQ_TO_UBAM_INPUTS = [
-    ("sra-SRR390728", "SRR390728_1.fastq", "SRR390728_1.fastq.gz"),
-    ("sra-SRR390728", "SRR390728_2.fastq", "SRR390728_2.fastq.gz"),
+    ("sra-SRR390728", "SRR390728_1.fastq", "sampleA_R1.fastq.gz"),
+    ("sra-SRR390728", "SRR390728_2.fastq", "sampleA_R2.fastq.gz"),
 ]
-FASTQ_TO_UBAM_FG = "--sample SRR390728 --library SRR390728 --read-group-id SRR390728 --platform ILLUMINA"
+FASTQ_TO_UBAM_FG = "--sample sampleA --library sampleA --read-group-id sampleA --platform ILLUMINA"
 FASTQ_TO_UBAM = {
-    "convert": "unmux SRR390728_1.fastq.gz SRR390728_2.fastq.gz \\\n  --rg-tag PL=ILLUMINA \\\n  --out SRR390728.unmapped.bam",
-    "view": "samtools view --no-PG -h SRR390728.unmapped.bam | head -n 5",
+    "convert": "unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\\n  --rg-tag PL=ILLUMINA \\\n  --out sampleA.unmapped.bam",
+    "view": "samtools view --no-PG -h sampleA.unmapped.bam | head -n 5",
     "compare": (
-        "samtools import -r ID:SRR390728 -r SM:SRR390728 -r LB:SRR390728 -r PL:ILLUMINA \\\n"
-        "  -1 SRR390728_1.fastq.gz -2 SRR390728_2.fastq.gz -o samtools.unmapped.bam\n"
-        "diff <(samtools view samtools.unmapped.bam) <(samtools view SRR390728.unmapped.bam) && echo identical"
+        "samtools import -r ID:sampleA -r SM:sampleA -r LB:sampleA -r PL:ILLUMINA \\\n"
+        "  -1 sampleA_R1.fastq.gz -2 sampleA_R2.fastq.gz -o samtools.unmapped.bam\n"
+        "diff <(samtools view samtools.unmapped.bam) <(samtools view sampleA.unmapped.bam) && echo identical"
     ),
     "fgbio_version": "fgbio --version",
     "fgumi_version": "fgumi --version",
     "fgbio": (
-        "fgbio FastqToBam --input SRR390728_1.fastq.gz SRR390728_2.fastq.gz \\\n"
+        "fgbio FastqToBam --input sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\\n"
         f"  {FASTQ_TO_UBAM_FG} \\\n  --output fgbio.unmapped.bam"
     ),
     "fgumi": (
-        "fgumi extract --inputs SRR390728_1.fastq.gz SRR390728_2.fastq.gz \\\n"
+        "fgumi extract --inputs sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\\n"
         f"  {FASTQ_TO_UBAM_FG} \\\n  --output fgumi.unmapped.bam"
     ),
     "fg_compare": (
         "for tool in fgbio fgumi; do\n"
-        '  diff <(samtools view $tool.unmapped.bam) <(samtools view SRR390728.unmapped.bam) && echo "$tool identical"\n'
+        '  diff <(samtools view $tool.unmapped.bam) <(samtools view sampleA.unmapped.bam) && echo "$tool identical"\n'
         "done"
     ),
 }
@@ -51,7 +51,7 @@ rule fastq_to_ubam_run:
         TOOLS,
     output:
         run=work("fastq_to_ubam", "run.json"),
-        bam=work("fastq_to_ubam", "SRR390728.unmapped.bam"),
+        bam=work("fastq_to_ubam", "sampleA.unmapped.bam"),
     threads: 8
     log:
         logfile("fastq_to_ubam.run"),
@@ -65,13 +65,13 @@ rule fastq_to_ubam_run:
 
 
 UBAM_TO_FASTQ = {
-    "convert": 'unmux SRR390728.unmapped.bam --out "SRR390728.R%ordinal.fastq.gz"',
-    "listing": "ls SRR390728.R*.fastq.gz",
-    "view": "gzip -dc SRR390728.R1.fastq.gz | head -n 4",
+    "convert": 'unmux sampleA.unmapped.bam --out "sampleA.R%ordinal.fastq.gz"',
+    "listing": "ls sampleA.R*.fastq.gz",
+    "view": "gzip -dc sampleA.R1.fastq.gz | head -n 4",
     "compare": (
-        "samtools fastq -T RG -1 samtools.R1.fastq.gz -2 samtools.R2.fastq.gz SRR390728.unmapped.bam\n"
+        "samtools fastq -T RG -1 samtools.R1.fastq.gz -2 samtools.R2.fastq.gz sampleA.unmapped.bam\n"
         "for r in 1 2; do\n"
-        "  diff <(gzip -dc samtools.R$r.fastq.gz | tr '\\t' ' ') <(gzip -dc SRR390728.R$r.fastq.gz) && echo \"R$r identical\"\n"
+        "  diff <(gzip -dc samtools.R$r.fastq.gz | tr '\\t' ' ') <(gzip -dc sampleA.R$r.fastq.gz) && echo \"R$r identical\"\n"
         "done"
     ),
 }
@@ -82,13 +82,13 @@ rule ubam_to_fastq_fetch:
         bam=rules.fastq_to_ubam_run.output.bam,
         reads=rules.fastq_to_ubam_fetch.output,
     output:
-        work("ubam_to_fastq", "SRR390728.unmapped.bam"),
+        work("ubam_to_fastq", "sampleA.unmapped.bam"),
     log:
         logfile("ubam_to_fastq.fetch"),
     params:
         recipe="ubam_to_fastq",
         inputs=[],
-        copies=lambda wildcards, input: list([(input.bam, "SRR390728.unmapped.bam")]),
+        copies=lambda wildcards, input: list([(input.bam, "sampleA.unmapped.bam")]),
         after=[],
     run:
         cookbook.stage_rule(CACHE, params, log)
@@ -170,13 +170,13 @@ rule passthrough_run:
         cookbook.record_rule(CACHE, output, params, log)
 
 
-SPLIT_RG_INPUTS = [("samtools", "split.sam", "split.sam")]
+SPLIT_RG_INPUTS = [("samtools", "split.sam", "sampleA.sam")]
 SPLIT_RG = {
-    "split": 'unmux split.sam \\\n  --group "rg=@RG" \\\n  --sample-from-group rg \\\n  --out "by_rg/%sample.bam" \\\n  --unassigned by_rg/unknown.bam',
+    "split": 'unmux sampleA.sam \\\n  --group "rg=@RG" \\\n  --sample-from-group rg \\\n  --out "by_rg/%sample.bam" \\\n  --unassigned by_rg/unknown.bam',
     "counts": 'for f in by_rg/*.bam; do echo "$f $(samtools view -c "$f")"; done',
     "header": "samtools view --no-PG -H by_rg/grp1.bam | grep -v '^@CO'",
     "compare": (
-        'samtools split --no-PG -u unknown.samtools.bam -f "%!.samtools.bam" split.sam\n'
+        'samtools split --no-PG -u unknown.samtools.bam -f "%!.samtools.bam" sampleA.sam\n'
         "for rg in grp1 grp2 unknown; do\n"
         '  diff <(samtools view by_rg/$rg.bam) <(samtools view $rg.samtools.bam) && echo "$rg identical"\n'
         "done"
@@ -185,7 +185,7 @@ SPLIT_RG = {
         "command": "diff <(samtools view --no-PG -H by_rg/grp1.bam) <(samtools view --no-PG -H grp1.samtools.bam)",
         "ok": [0, 1],
     },
-    "total": "grep -vc '^@' split.sam",
+    "total": "grep -vc '^@' sampleA.sam",
 }
 
 
@@ -193,7 +193,7 @@ rule split_rg_fetch:
     input:
         downloads(SPLIT_RG_INPUTS),
     output:
-        work("split_rg", "split.sam"),
+        work("split_rg", "sampleA.sam"),
     log:
         logfile("split_rg.fetch"),
     params:

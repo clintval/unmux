@@ -157,13 +157,13 @@ WIDE_QC_OUTPUTS = (
     '--qc-tag \\\n  --out "qc.unmapped.bam" \\\n  --unassigned "qc.unassigned.bam" \\\n'
     '  --metrics-unassigned "qc.metrics.unassigned.tsv"'
 )
-WIDE_UNBOUND_COMMAND = WIDE_NEAREST_COMMAND.replace('--out "splitseq.unmapped.bam"', '--out "unbound.unmapped.bam"')
+WIDE_UNBOUND_COMMAND = WIDE_NEAREST_COMMAND.replace("--out sampleA.unmapped.bam", "--out unbound.unmapped.bam")
 for r in ("round1", "round2", "round3"):
     WIDE_UNBOUND_COMMAND = WIDE_UNBOUND_COMMAND.replace(f'  --group "{r}::minFindsPerGroup=1" \\\n', "")
 WIDE = {
     "wide_all": WIDE_ALL_COMMAND,
     "wide_nearest": {"command": WIDE_NEAREST_COMMAND, "cwd": "nearest"},
-    "qc": {"command": WIDE_NEAREST_COMMAND.replace('--out "splitseq.unmapped.bam"', WIDE_QC_OUTPUTS), "cwd": "nearest"},
+    "qc": {"command": WIDE_NEAREST_COMMAND.replace("--out sampleA.unmapped.bam", WIDE_QC_OUTPUTS), "cwd": "nearest"},
     "unbound": {"command": WIDE_UNBOUND_COMMAND, "cwd": "nearest"},
 }
 
@@ -188,7 +188,7 @@ rule wide_fetch:
 rule wide_run:
     input:
         rules.wide_fetch.output,
-        work("splitseq", "splitseq.unmapped.bam"),
+        work("splitseq", "sampleA.unmapped.bam"),
         TOOLS,
     output:
         run=work("wide", "run.json"),

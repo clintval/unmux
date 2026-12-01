@@ -96,7 +96,7 @@ def body(ctx, w, runs, templates):
     r1 = {n: (s, q) for n, s, q in cb.read_fastq(w / R1)}
     stem = os.path.commonprefix([name.split(".")[0] for name in (R1, R2)])
     pool = re.sub(r"[_.-]*R$", "", stem) or "pool"
-    records = cb.sam_records(ctx, w, "splitseq.unmapped.bam")
+    records = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
     for fields, tags in records:
         want = oracle[fields[0]]
         cb.check(want is not None, f"{fields[0]}: written only when every round matches")

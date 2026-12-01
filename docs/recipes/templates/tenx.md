@@ -2,7 +2,7 @@ Use this to tag 10x Chromium reads with their cell barcode and UMI in an unmappe
 
 **Data:** the {{reads}} 10x v2 read pairs of the nf-core/scrnaseq test set (R1: 16 bp barcode and 10 bp UMI; R2: cDNA) and the 10x v2 barcode keeplist of {{keeplist}} barcodes ({{links}}).
 
-The command matches against the whole keeplist. unmux reads tag files with `id` and `seq` columns, so each barcode is both:
+The command matches against the whole keeplist. unmux reads tag files with `id` and `seq` columns, so each barcode is numbered:
 
 {{cells_cmd}}
 

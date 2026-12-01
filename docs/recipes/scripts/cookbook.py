@@ -345,14 +345,14 @@ PROMPT = re.compile(r"^(\$|❯) ")
 
 
 def readme_commands(text, sections=README_SECTIONS):
-    """Each unmux command, less a `$` or `❯` prompt, that starts a line of a code block under the given level-2 headings."""
+    """Each unmux command, less a `$` or `❯` prompt, that starts a line of a code block under the given level-1 headings."""
     commands, block, current, continued, section = [], False, None, False, None
     for line in text.splitlines():
         if line.startswith("```"):
             block, current, continued = not block, None, False
             continue
         if not block:
-            section = line[3:].strip() if line.startswith("## ") else section
+            section = line[2:].strip() if line.startswith("# ") else section
             continue
         if section not in sections:
             continue
@@ -464,6 +464,16 @@ def slug(title):
 
 def fence(text, lang):
     return f"```{lang}\n{text.rstrip(chr(10))}\n```"
+
+
+def console(*runs):
+    """One-line commands after a ❯ prompt, each followed by what it printed."""
+    lines = []
+    for run in runs:
+        lines.append(f"❯ {run.command}")
+        if run.out.strip():
+            lines.append(run.out.rstrip("\n"))
+    return fence("\n".join(lines), "console")
 
 
 def callout(kind, text):

@@ -1,10 +1,12 @@
 import splitseq
 
 TENX_INPUTS = [
-    ("nfcore", name, name) for name in ("S10_L001_R1_001.fastq.gz", "S10_L001_R2_001.fastq.gz", "10xv2_whitelist.txt")
+    ("nfcore", "S10_L001_R1_001.fastq.gz", "sampleA_R1.fastq.gz"),
+    ("nfcore", "S10_L001_R2_001.fastq.gz", "sampleA_R2.fastq.gz"),
+    ("nfcore", "10xv2_whitelist.txt", "10xv2_whitelist.txt"),
 ]
-CELLS_COMMAND = """awk 'BEGIN { print "id\\tseq" } { print $1 "\\t" $1 }' 10xv2_whitelist.txt > cells.tsv"""
-TENX_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
+CELLS_COMMAND = """awk 'BEGIN { print "id\\tseq" } { print NR "\\t" $1 }' 10xv2_whitelist.txt > cells.tsv"""
+TENX_COMMAND = """unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\
   --group "cb=cells.tsv" \\
   --group "cb::loc=0:0:16,dist=1" \\
   --extract "cell=@cb" \\
@@ -16,9 +18,9 @@ TENX_COMMAND = """unmux S10_L001_R1_001.fastq.gz S10_L001_R2_001.fastq.gz \\
   --tag "CR=barcode" \\
   --tag "UR=umi" --tag "UR::qual=UY" \\
   --tag "UB=umi" \\
-  --out S10.unmapped.bam"""
+  --out sampleA.unmapped.bam"""
 TENX = {"cells": CELLS_COMMAND, "tag": TENX_COMMAND}
-TENX_TEMPLATES = {"view": "samtools view S10.unmapped.bam | grep -E '^({{fixed}}|{{none}})[[:space:]]' | cut -f 1,2,12-"}
+TENX_TEMPLATES = {"view": "samtools view sampleA.unmapped.bam | grep -E '^({{fixed}}|{{none}})[[:space:]]' | cut -f 1,2,12-"}
 
 
 rule tenx_fetch:
@@ -44,7 +46,7 @@ rule tenx_run:
     output:
         run=work("tenx", "run.json"),
         cells=work("tenx", "cells.tsv"),
-        bam=work("tenx", "S10.unmapped.bam"),
+        bam=work("tenx", "sampleA.unmapped.bam"),
     threads: 8
     log:
         logfile("tenx.run"),
@@ -64,7 +66,7 @@ SPLITSEQ_INPUTS = splitseq.README_INPUTS + [
     ("splitcode", "r1_T.txt", None),
     ("splitcode", "r2_r3.txt", None),
 ]
-SPLITSEQ_COMMAND = """unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \\
+SPLITSEQ_COMMAND = """unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\
   --group "round1=round1.tags.txt" \\
   --group "round1::loc=1:78:86" \\
   --group "round1::dist=1" \\
@@ -89,7 +91,7 @@ SPLITSEQ_COMMAND = """unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \\
   --tag "CB::qual-sep=%20" \\
   --tag "RX=umi" \\
   --tag "RX::qual=QX" \\
-  --out "splitseq.unmapped.bam\""""
+  --out sampleA.unmapped.bam"""
 SPLITCODE_COMMAND = """splitcode -c config.txt --nFastqs=2 --select=0 \\
 --gzip -o output_R1.fastq.gz,unused_R2.fastq.gz R1.fastq.gz R2.fastq.gz"""
 SPLITCODE_LISTS = """awk -F , '$1 < 48 { print $2 }' bc_8nt_v2.csv > r1_T.txt
@@ -97,7 +99,7 @@ awk -F , '$1 >= 48 { print $2 }' bc_8nt_v2.csv > r1_R.txt"""
 SPLITSEQ = {
     "tags": f"{splitseq.SPLITSEQ_TAGS}\nhead -n 3 round1.tags.txt",
     "demux": SPLITSEQ_COMMAND,
-    "view": "samtools view splitseq.unmapped.bam | head -n 2 | cut -f 1,2,12-",
+    "view": "samtools view sampleA.unmapped.bam | head -n 2 | cut -f 1,2,12-",
     "splitcode_version": "splitcode --version",
     "as_written": {
         "command": SPLITCODE_COMMAND.replace(",unused_R2.fastq.gz", ""),
@@ -132,7 +134,7 @@ rule splitseq_run:
         TOOLS,
     output:
         run=work("splitseq", "run.json"),
-        bam=work("splitseq", "splitseq.unmapped.bam"),
+        bam=work("splitseq", "sampleA.unmapped.bam"),
     threads: 8
     log:
         logfile("splitseq.run"),
@@ -207,12 +209,14 @@ CITE_NAMES = (
     "subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz",
     "5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv",
 )
-CITE_INPUTS = [("nfcore-modules", name, name) for name in CITE_NAMES]
+CITE_INPUTS = [
+    ("nfcore-modules", CITE_NAMES[0], "sampleA_R1.fastq.gz"),
+    ("nfcore-modules", CITE_NAMES[1], "sampleA_R2.fastq.gz"),
+    ("nfcore-modules", CITE_NAMES[2], CITE_NAMES[2]),
+]
 CITE_PREP = """awk -F , 'NR == 1 { print "id\\tseq"; next } { print $1 "\\t" $5 }' \\
   5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv > antibodies.tsv"""
-CITE_COMMAND = """unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1_001.fastq.gz \\
-  subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R2_001.fastq.gz \\
-  --pool antiCMV_AB \\
+CITE_COMMAND = """unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\
   --group "ab=antibodies.tsv" \\
   --group "ab::loc=1:10:25,dist=1,minFindsPerGroup=1" \\
   --extract "cell=0:0:16" \\
@@ -225,14 +229,14 @@ CITE_COMMAND = """unmux subsampled_5k_human_antiCMV_T_TBNK_connect_AB_S2_L004_R1
   --tag "UR=umi" --tag "UR::qual=UY" \\
   --tag "fb=barcode" \\
   --tag "fx=antibody" \\
-  --out adt.unmapped.bam"""
+  --out sampleA.unmapped.bam"""
 CITE = {
     "prep": f"{CITE_PREP}\nhead -n 3 5k_human_antiCMV_T_TBNK_connect_Multiplex_count_feature_reference.csv\nhead -n 3 antibodies.tsv",
-    "input": f"gzip -dc {CITE_NAMES[1]} | head -n 2",
+    "input": "gzip -dc sampleA_R2.fastq.gz | head -n 2",
     "tag": CITE_COMMAND,
-    "view": "samtools view adt.unmapped.bam | head -n 2 | cut -f 1,2,12-",
+    "view": "samtools view sampleA.unmapped.bam | head -n 2 | cut -f 1,2,12-",
     "count": (
-        "samtools view adt.unmapped.bam | grep -o 'fx:Z:[^[:space:]]*' \\\n"
+        "samtools view sampleA.unmapped.bam | grep -o 'fx:Z:[^[:space:]]*' \\\n"
         "  | sort | uniq -c | awk '{ print $1, $2 }' | sort -k1,1nr -k2,2 | head -n 5"
     ),
 }
@@ -273,8 +277,8 @@ rule cite_run:
 
 
 INDROP_INPUTS = [
-    ("sra-SRR1784313", "SRR1784313_1.fastq", "SRR1784313_1.fastq.gz"),
-    ("sra-SRR1784313", "SRR1784313_2.fastq", "SRR1784313_2.fastq.gz"),
+    ("sra-SRR1784313", "SRR1784313_1.fastq", "sampleA_R1.fastq.gz"),
+    ("sra-SRR1784313", "SRR1784313_2.fastq", "sampleA_R2.fastq.gz"),
     ("indrops", "gel_barcode1_list.txt", "gel_barcode1_list.txt"),
     ("indrops", "gel_barcode2_list.txt", "gel_barcode2_list.txt"),
 ]
@@ -282,7 +286,7 @@ INDROP_PREP = """for n in 1 2; do
   tr -d '\\r' < gel_barcode${n}_list.txt | rev | tr ACGT TGCA \\
     | awk -v n=$n 'BEGIN { print "id\\tseq" } { printf "bc%d-%03d\\t%s\\n", n, NR, $1 }' > gel_barcode${n}.tsv
 done"""
-INDROP_COMMAND = """unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \\
+INDROP_COMMAND = """unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \\
   --group "bc1=gel_barcode1.tsv" \\
   --group "bc1::loc=0:0:11,anchor=5p,dist=1,next=w1:0-22,minFindsPerGroup=1" \\
   --group "w1={GAGTGATTGCTTGTGACGCCTT}" \\
@@ -296,13 +300,13 @@ INDROP_COMMAND = """unmux SRR1784313_1.fastq.gz SRR1784313_2.fastq.gz \\
   --template cdna \\
   --tag "CB=bc1+bc2" \\
   --tag "RX=umi" \\
-  --out SRR1784313.unmapped.bam"""
+  --out sampleA.unmapped.bam"""
 INDROP = {
-    "input": "gzip -dc SRR1784313_1.fastq.gz | paste - - - - | grep -E '^@SRR1784313\\.(1|67)[[:space:]]' | cut -f 1,2",
+    "input": "gzip -dc sampleA_R1.fastq.gz | paste - - - - | grep -E '^@SRR1784313\\.(1|67)[[:space:]]' | cut -f 1,2",
     "prep": f"{INDROP_PREP}\nhead -n 3 gel_barcode1.tsv",
     "tag": INDROP_COMMAND,
-    "view": "samtools view SRR1784313.unmapped.bam | grep -E '^SRR1784313\\.(1|67)[[:space:]]' | cut -f 1,2,12-",
-    "lengths": "samtools view SRR1784313.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c",
+    "view": "samtools view sampleA.unmapped.bam | grep -E '^SRR1784313\\.(1|67)[[:space:]]' | cut -f 1,2,12-",
+    "lengths": "samtools view sampleA.unmapped.bam | grep -o 'CB:Z:[ACGT]*' | awk '{ print length($0) - 5 }' | sort -n | uniq -c",
 }
 
 

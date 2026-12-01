@@ -12,8 +12,8 @@ def body(ctx, w, runs, templates):
     same = runs["compare"]
     cb.check(same.out.split("\n")[:2] == ["R1 identical", "R2 identical"],
              f"R1 and R2 equal what samtools fastq writes ({same.out.strip()!r})")
-    back = [(s, q) for _, s, q in cb.read_fastq(w / "SRR390728.R1.fastq.gz")]
-    orig = [(s, q) for _, s, q in cb.read_fastq(ctx.work("fastq_to_ubam") / "SRR390728_1.fastq.gz")]
+    back = [(s, q) for _, s, q in cb.read_fastq(w / "sampleA.R1.fastq.gz")]
+    orig = [(s, q) for _, s, q in cb.read_fastq(ctx.work("fastq_to_ubam") / "sampleA_R1.fastq.gz")]
     cb.check(back == orig, "the FASTQ written back holds the bases and qualities of the input R1")
 
     def pairs(prefix):
@@ -23,7 +23,7 @@ def body(ctx, w, runs, templates):
                 reads[name.split()[0]].append((name.replace("\t", " "), seq, qual))
         return {name: tuple(mates) for name, mates in reads.items()}
 
-    row = cb.concord("samtools fastq -T RG", pairs("SRR390728"), pairs("samtools"), "samtools' tab before the tags read as a space")
+    row = cb.concord("samtools fastq -T RG", pairs("sampleA"), pairs("samtools"), "samtools' tab before the tags read as a space")
     values = {
         "convert": cb.fence(runs["convert"].command, "bash"),
         "listing": cb.fence(runs["listing"].out, "text"),

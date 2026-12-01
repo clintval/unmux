@@ -29,17 +29,17 @@ def header(ctx, w, path):
 def fg_comparison(ctx, w, runs):
     fgbio = f"{cb.tool_version(runs['fgbio_version'], 'fgbio')} FastqToBam"
     fgumi = f"{cb.tool_version(runs['fgumi_version'], 'fgumi')} extract"
-    mine = pairs_of(ctx, w, "SRR6109255.unmapped.bam")
+    mine = pairs_of(ctx, w, "sampleA.unmapped.bam")
     note = "with `--read-structures 10M1S+T 10M1S+T`"
     rows = [cb.concord(fgbio, mine, pairs_of(ctx, w, "fgbio.unmapped.bam"), note),
             cb.concord(fgumi, mine, pairs_of(ctx, w, "fgumi.unmapped.bam"), note)]
     cb.check(all(r["same"] == r["reads"] == len(mine) for r in rows),
              "fgbio and fgumi write each pair's flags, bases, qualities, RX, QX and RG as unmux does")
     order = [[t.split(":")[0] for t in f[11:]] for f, _ in (cb.sam_records(ctx, w, p)[0] for p in
-             ("SRR6109255.unmapped.bam", "fgbio.unmapped.bam", "fgumi.unmapped.bam"))]
+             ("sampleA.unmapped.bam", "fgbio.unmapped.bam", "fgumi.unmapped.bam"))]
     cb.check(order == [["RX", "QX", "RG"], ["RG", "QX", "RX"], ["RG", "RX", "QX"]], f"each tool writes the tags in its own order ({order})")
-    ours, theirs, its = (header(ctx, w, f"{t}.unmapped.bam") for t in ("SRR6109255", "fgbio", "fgumi"))
-    cb.check(ours[1] == ["@RG", "ID:SRR6109255", "SM:SRR6109255", "LB:SRR6109255"]
+    ours, theirs, its = (header(ctx, w, f"{t}.unmapped.bam") for t in ("sampleA", "fgbio", "fgumi"))
+    cb.check(ours[1] == ["@RG", "ID:sampleA", "SM:sampleA", "LB:sampleA"]
              and theirs[1] == its[1] == ours[1] + ["PL:illumina"], "fgbio and fgumi add PL:illumina to the read group")
     cb.check(ours[0] == theirs[0] == its[0] == ["@HD", "VN:1.6", "SO:unsorted", "GO:query"],
              f"the three mark the file SO:unsorted GO:query ({ours[0]}, {theirs[0]}, {its[0]})")
@@ -60,9 +60,9 @@ def fg_comparison(ctx, w, runs):
 def body(ctx, w, runs, templates):
     structure = fastquorum.read_structure(ctx.fetch("fastquorum", "samplesheet.tiny.csv"), "SRR6109255_1.fastq.gz")
     cb.check(structure == "10M1S+T 10M1S+T", f"the test sheet gives the read structure 10M1S+T 10M1S+T ({structure})")
-    r1 = list(cb.read_fastq(w / "SRR6109255_1.fastq.gz"))
-    r2 = list(cb.read_fastq(w / "SRR6109255_2.fastq.gz"))
-    records = cb.sam_records(ctx, w, "SRR6109255.unmapped.bam")
+    r1 = list(cb.read_fastq(w / "sampleA_R1.fastq.gz"))
+    r2 = list(cb.read_fastq(w / "sampleA_R2.fastq.gz"))
+    records = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
     cb.check(len(records) == 2 * len(r1) == 2 * len(r2), "one record for each read of each pair")
     pairs = collections.Counter()
     for k, (a, b) in enumerate(zip(r1, r2)):

@@ -10,14 +10,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cookbook as cb
 
 KEY = "sra-SRR1784313"
-READS = ("SRR1784313_1.fastq.gz", "SRR1784313_2.fastq.gz")
+READS = ("sampleA_R1.fastq.gz", "sampleA_R2.fastq.gz")
 LISTS = ("gel_barcode1_list.txt", "gel_barcode2_list.txt")
 W1 = "GAGTGATTGCTTGTGACGCCTT"
-RECORDS = 7012
-LENGTHS = {8: 2083, 9: 1512, 10: 1604, 11: 1813}
+RECORDS = 7002
+LENGTHS = {8: 2079, 9: 1511, 10: 1602, 11: 1810}
 SHOWN = {
-    "SRR1784313.1": {"CB": "TGAAGGAGCTT-TGTGGCTA", "CY": "8-6-A9,,9CE F9E8,:C,", "RX": "TCATTT", "QX": "CE,EFF", "RG": "SRR1784313"},
-    "SRR1784313.67": {"CB": "TGACCAGT-GAATACGC", "CY": "@--@@98; ,,;C,;7,", "RX": "CTCCGA", "QX": "@8@F:6", "RG": "SRR1784313"},
+    "SRR1784313.1": {"CB": "TGAAGGAGCTT-TGTGGCTA", "CY": "8-6-A9,,9CE F9E8,:C,", "RX": "TCATTT", "QX": "CE,EFF", "RG": "sampleA"},
+    "SRR1784313.67": {"CB": "TGACCAGT-GAATACGC", "CY": "@--@@98; ,,;C,;7,", "RX": "CTCCGA", "QX": "@8@F:6", "RG": "sampleA"},
 }
 
 
@@ -54,6 +54,12 @@ def parse(seq, bc1, bc2):
     return None
 
 
+def ends_early(seq, bc1, bc2):
+    """An exact listed barcode 1, then W1, then an exact listed barcode 2, with fewer than 6 bases after it."""
+    return any(seq[:size] in bc1 and seq[size:size + 22] == W1 and seq[size + 22:size + 30] in bc2 and len(seq) < size + 36
+               for size in (8, 9, 10, 11))
+
+
 def body(ctx, w, runs, templates):
     run = runs["tag"]
     first, second = tag_lists(w)
@@ -62,7 +68,7 @@ def body(ctx, w, runs, templates):
     bc1, bc2 = set(first), set(second)
     r1 = {n.split()[0]: (s, q) for n, s, q in cb.read_fastq(w / READS[0])}
     r2 = {n.split()[0]: (s, q) for n, s, q in cb.read_fastq(w / READS[1])}
-    records = cb.sam_records(ctx, w, "SRR1784313.unmapped.bam")
+    records = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
     tags = {fields[0]: t for fields, t in records}
     cb.check(len(tags) == len(records), "one record per read pair")
 
@@ -75,25 +81,25 @@ def body(ctx, w, runs, templates):
                      f"{name}: written with CB {found[0]} and RX {found[1]}, as an exact parse of R1 gives")
 
     shape = re.compile(r"[ACGT]{8,11}-[ACGT]{8}")
-    short = []
     for fields, t in records:
         name = fields[0]
         seq, qual = r1[name]
         cb.check(shape.fullmatch(t["CB"]) is not None, f"{name}: CB is an 8 to 11 bp barcode, a dash and an 8 bp barcode")
         one, two = t["CB"].split("-")
         size = len(one)
-        cb.check(len(t["RX"]) == 6 or len(seq) < size + 36, f"{name}: RX is 6 bp wherever R1 holds 6 bases past barcode 2")
+        cb.check(len(t["RX"]) == 6, f"{name}: RX is 6 bp")
         cb.check(one in bc1 and two in bc2, f"{name}: each half of CB is a listed barcode")
         cb.check(cb.hamming(one, seq[:size]) <= 1 and cb.hamming(W1, seq[size:size + 22]) <= 2
                  and cb.hamming(two, seq[size + 22:size + 30]) <= 1 and len(seq) > size + 30,
                  f"{name}: barcode 1, W1 and barcode 2 are in R1 where CB puts them, within their dist")
         cb.check(t["CY"] == f"{qual[:size]} {qual[size + 22:size + 30]}", f"{name}: CY holds the qualities of both barcodes")
         cb.check((t["RX"], t["QX"]) == (seq[size + 30:size + 36], qual[size + 30:size + 36]), f"{name}: RX and QX follow barcode 2")
-        cb.check((fields[1], fields[9], fields[10], t["RG"]) == ("4", *r2[name], "SRR1784313"), f"{name}: the record is R2")
+        cb.check((fields[1], fields[9], fields[10], t["RG"]) == ("4", *r2[name], "sampleA"), f"{name}: the record is R2")
         cb.check(set(t) == {"CB", "CY", "RX", "QX", "RG"}, f"{name}: the record has no tag but CB, CY, RX, QX and RG")
-        if len(t["RX"]) < 6:
-            short.append(len(t["RX"]))
 
+    short = [name for name, (seq, _) in r1.items() if ends_early(seq, bc1, bc2)]
+    cb.check(short and not any(name in tags for name in short),
+             f"the {len(short)} reads whose R1 ends before the UMI's 6 bases are unassigned, not written with a shorter RX")
     cb.check(len(records) == RECORDS, f"{cb.fmt(RECORDS)} reads are written ({cb.fmt(len(records))})")
     lengths = collections.Counter(len(t["CB"].split("-")[0]) for t in tags.values())
     cb.check(lengths == LENGTHS, f"the first barcodes have the expected lengths ({dict(sorted(lengths.items()))})")
@@ -119,7 +125,7 @@ def body(ctx, w, runs, templates):
     share = cb.pct(len(missing), len(r1))
     *pair_lines, last = [line for line in run.err.split("\n") if "WARN" in line] or [""]
     cb.check(all(re.search(r"group `bc[12]`: (tags `|\d+ more pairs)", line) for line in pair_lines)
-             and f"metrics pool=SRR1784313: {share} of reads were unassigned" in last,
+             and f"metrics pool=sampleA: {share} of reads were unassigned" in last,
              "unmux warns only about tag pairs in the two lists and then the unassigned share")
     no_w1 = sum(1 for name in missing if all(cb.hamming(W1, r1[name][0][size:size + 22]) > 2 for size in (8, 9, 10, 11)))
     cb.check(2 * no_w1 > len(missing), f"most unassigned reads have no W1 within two substitutions ({no_w1} of {len(missing)})")
@@ -143,7 +149,6 @@ def body(ctx, w, runs, templates):
         "written": cb.fmt(len(records)),
         "exact": cb.fmt(len(exact)),
         "short": cb.fmt(len(short)),
-        "short_sizes": " or ".join(map(str, sorted(set(short)))),
         "listed": str(listed),
         "share": share,
         "unassigned": cb.fmt(len(missing)),

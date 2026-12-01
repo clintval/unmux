@@ -1,4 +1,4 @@
-Use this for split-pool data such as SPLiT-seq, where the cell barcode is three 8 bp barcodes, one per round of barcoding, separated by fixed linkers in R2. This is the README's Quick Start command.
+Use this for split-pool data such as SPLiT-seq, where the cell barcode is three 8 bp barcodes, one per round of barcoding, separated by fixed linkers in R2. This is the README's SPLiT-seq example.
 
 **Data:** {{reads}} read pairs of SRA run {{run_link}}, the C2C12_short_1k library of LR-Split-seq (Rebboah et al. 2021) made with the Parse Biosciences v1 kit, whose R2 has the chemistry v2 layout of the split-seq-pipeline: a 10 bp UMI, round 3, linker 1, round 2, linker 2 and round 1 (`{{amp}}`, where N is the UMI and I a barcode). The barcodes are the pipeline's published lists ({{links}}).
 

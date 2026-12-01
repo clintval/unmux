@@ -44,7 +44,7 @@ def wide_run(ctx, w, runs, umis, ups):
         named = len(re.findall(rf"group `{group}`: tags `", wide.err))
         cb.check(more is not None and named == listed and named + int(more.group(1)) == close,
                  f"group {group}: unmux warns about the {close} pairs of list UMIs within four substitutions")
-    cb.check(cb.by_name(ctx, w, "umis.dist2.bam") == cb.by_name(ctx, w, "umis.unmapped.bam"),
+    cb.check(cb.by_name(ctx, w, "sampleA.dist2.bam") == cb.by_name(ctx, w, "sampleA.unmapped.bam"),
              "with dist=2 every record equals its dist=1 record")
     values = {
         "close_pairs": str(close),
@@ -64,20 +64,20 @@ def lead_of_two(ctx, w, mine, ups):
         calls = umi_calls(ctx, w, f"{tool}.lead2.bam", f"{tool}.lead2.rejects.bam")
         cb.check(rejected == lead2 and all(calls[n] == mine[n] for n in mine if n not in lead2),
                  f"with --min-distance 2 {tool} rejects the pairs with a UMI two from a second list UMI, and only those")
-    cb.check(umi_calls(ctx, w, "umis.delta2.bam") == mine, "with dist=1,delta=2 unmux corrects every pair as delta=1 does")
+    cb.check(umi_calls(ctx, w, "sampleA.delta2.bam") == mine, "with dist=1,delta=2 unmux corrects every pair as delta=1 does")
     return {"lead2": cb.fmt(len(lead2))}
 
 
 def fg_comparison(ctx, w, runs, pairs, either, ups):
     fgbio = f"{cb.tool_version(runs['fgbio_version'], 'fgbio')} CorrectUmis"
     fgumi = f"{cb.tool_version(runs['fgumi_version'], 'fgumi')} correct"
-    raw = cb.sam_records(ctx, w, "umis.raw.bam")
-    ours = cb.sam_records(ctx, w, "umis.unmapped.bam")
+    raw = cb.sam_records(ctx, w, "sampleA.raw.bam")
+    ours = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
     cb.check(len(raw) == len(ours) and all(r[0][0] == o[0][0] and r[1]["RX"] == o[1]["OX"] and r[1]["QX"] == o[1]["BZ"]
                                             for r, o in zip(raw, ours)),
              "the input of CorrectUmis holds in RX and QX the UMIs as read and their qualities, as OX and BZ do")
-    mine = umi_calls(ctx, w, "umis.unmapped.bam")
-    kept = umi_calls(ctx, w, "umis.kept.bam", "umis.aside.bam")
+    mine = umi_calls(ctx, w, "sampleA.unmapped.bam")
+    kept = umi_calls(ctx, w, "sampleA.kept.bam", "sampleA.aside.bam")
     rows, exact, oxen = [], [], []
     for tool, label in (("fgbio", fgbio), ("fgumi", fgumi)):
         theirs = umi_calls(ctx, w, f"{tool}.corrected.bam", f"{tool}.rejects.bam")
@@ -94,7 +94,7 @@ def fg_comparison(ctx, w, runs, pairs, either, ups):
              "with none both reject the pairs unmux sets aside and give the others unmux's RX")
     cb.check(oxen == [either, either], f"both write OX on the {either} pairs with a substitution in either UMI ({oxen})")
     rejects = runs["rejects"].out.split()
-    cb.check(rejects == ["umis.aside.bam", str(either), "fgbio.exact.rejects.bam", str(either),
+    cb.check(rejects == ["sampleA.aside.bam", str(either), "fgbio.exact.rejects.bam", str(either),
                          "fgumi.exact.rejects.bam", str(either)], f"the listing counts the pairs set aside ({rejects})")
     columns = [("CorrectUmis, one mismatch", rows[0]), ("fgumi correct, one mismatch", rows[1]),
                ("CorrectUmis, no mismatch", exact[0]), ("fgumi correct, no mismatch", exact[1])]
@@ -121,14 +121,14 @@ def body(ctx, w, runs, templates):
     umis = [row["seq"] for row in cb.read_tsv(w / "umis.tsv")]
     apart = min(cb.hamming(a, b) for a, b in itertools.combinations(umis, 2))
     cb.check(apart == 3, f"the list UMIs are at least 3 substitutions apart ({apart})")
-    r1 = list(cb.read_fastq(w / "synthetic_nonrandom_umi_1.fastq.gz"))
-    r2 = list(cb.read_fastq(w / "synthetic_nonrandom_umi_2.fastq.gz"))
+    r1 = list(cb.read_fastq(w / "sampleA_R1.fastq.gz"))
+    r2 = list(cb.read_fastq(w / "sampleA_R2.fastq.gz"))
     for made, end in ((r1, 1), (r2, 2)):
         real = list(cb.read_fastq(ctx.fetch("fastquorum", f"SRR6109255_{end}.fastq.gz")))
         cb.check([m[0] for m in made] == [r[0] for r in real], f"the R{end} reads are those of SRR6109255, in order")
         cb.check(all(m[1][8:] == r[1][11:] and m[2][8:] == r[2][11:] and m[2][:8] == "I" * 8 for m, r in zip(made, real)),
                  f"each R{end} read is 8 bases of quality I and the SRR6109255 read after its first 11 bases")
-    records = cb.sam_records(ctx, w, "umis.unmapped.bam")
+    records = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
     cb.check(len(records) == 2 * len(r1), "one record for each read of each pair")
 
     def nearest(seen):
@@ -154,12 +154,12 @@ def body(ctx, w, runs, templates):
     view = ctx.sh(w, templates["view"].replace("{{pick}}", pick))
     counted = runs["counted"]
     either = sum(1 for a, b in zip(r1, r2) if a[1][:8] not in umis or b[1][:8] not in umis)
-    exact_records = cb.sam_records(ctx, w, "umis.exact.bam")
+    exact_records = cb.sam_records(ctx, w, "sampleA.exact.bam")
     cb.check(all("OX" in t and "BZ" in t for _, t in exact_records), "with dist=0 every record still has OX and BZ")
     cb.check(counted.out.split() == [str(len(r1)), str(len(r1) - either)],
              f"with dist=0 every pair is written and only those with both UMIs on the list have RX ({counted.out.split()})")
-    kept = cb.sam_records(ctx, w, "umis.kept.bam", "-f 64")
-    set_aside = cb.sam_records(ctx, w, "umis.aside.bam", "-f 64")
+    kept = cb.sam_records(ctx, w, "sampleA.kept.bam", "-f 64")
+    set_aside = cb.sam_records(ctx, w, "sampleA.aside.bam", "-f 64")
     cb.check(len(set_aside) == either and len(kept) == len(r1) - either and all("RX" in t for _, t in kept),
              "with minFindsPerGroup=1 the pairs without a corrected UMI go to --unassigned")
     ups = runners_up(umis, r1, r2)

@@ -5,8 +5,8 @@ UDITAS_INPUTS = [
     ("uditas", "sample_info.csv", "sample_info.csv"),
     ("uditas", "uditas_helpers.py", None),
 ]
-UDITAS_SHEET = """awk -F , 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; print "sample\\ti7\\ti5"; next }
-  { print $c["index_I1"] "_" $c["index_I2"] "\\t" $c["index_I1"] "\\t" $c["index_I2"] }' sample_info.csv > samples.tsv
+UDITAS_SHEET = """awk -F , 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; print "i7\\ti5\\tsample"; next }
+  { print $c["index_I1"] "\\t" $c["index_I2"] "\\t" $c["index_I1"] "_" $c["index_I2"] }' sample_info.csv > samples.tsv
 awk -F , 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; print "id\\tseq"; next }
   !seen[$c["index_I1"]]++ { print $c["index_I1"] "\\t" $c["barcode_I1"] }' sample_info.csv > i7.tsv
 awk -F , 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; print "id\\tseq"; next }
@@ -25,7 +25,7 @@ UDITAS_COMMAND = """unmux Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L
   --metrics-per-sample metrics.per_sample.tsv"""
 FQTK_UDITAS_SHEET = """awk 'BEGIN { print "sample_id\\tbarcode" } FNR == 1 { next }
   FILENAME == "i7.tsv" { i7[$1] = $2; next } FILENAME == "i5.tsv" { i5[$1] = $2; next }
-  { print $1 "\\t" i7[$2] i5[$3] }' i7.tsv i5.tsv samples.tsv > fqtk.samples.tsv"""
+  { print $3 "\\t" i7[$1] i5[$2] }' i7.tsv i5.tsv samples.tsv > fqtk.samples.tsv"""
 FQTK_UDITAS = """fqtk demux \\
   --inputs Undetermined_S0_L001_R1_001.fastq.gz Undetermined_S0_L001_R2_001.fastq.gz \\
     Undetermined_S0_L001_I1_001.fastq.gz Undetermined_S0_L001_I2_001.fastq.gz \\
@@ -234,5 +234,54 @@ rule inline_run:
         templates=INLINE_TEMPLATES,
         used=INLINE_INPUTS,
         recipe="inline",
+    run:
+        cookbook.record_rule(CACHE, output, params, log)
+
+
+QUICKSTART_COMMAND = """unmux reads.fq \\
+  --group "bc={s1=ACGTACGT,s2=TGCATGCA}" \\
+  --group "bc::loc=0:0:8,dist=1" \\
+  --extract "barcode=@bc" \\
+  --extract "insert=0:8:end" \\
+  --template insert \\
+  --tag "BC=barcode" \\
+  --sample-from-group bc \\
+  --out "%sample.sam" \\
+  --unassigned unassigned.sam"""
+QUICKSTART = {
+    "reads": "cat reads.fq",
+    "sort": QUICKSTART_COMMAND,
+    "assigned": "grep -v '^@' s1.sam s2.sam | cut -f 1,10,12-",
+    "unassigned": "grep -v '^@' unassigned.sam | cut -f 1,10,12-",
+}
+
+
+rule quickstart_fetch:
+    output:
+        work("quickstart", "reads.fq"),
+    log:
+        logfile("quickstart.fetch"),
+    params:
+        inputs=[],
+        recipe="quickstart",
+        copies=[],
+        after=[("illumina.stage_quickstart", "")],
+    run:
+        cookbook.stage_rule(CACHE, params, log)
+
+
+rule quickstart_run:
+    input:
+        rules.quickstart_fetch.output,
+        TOOLS,
+    output:
+        run=work("quickstart", "run.json"),
+    log:
+        logfile("quickstart.run"),
+    params:
+        commands=QUICKSTART,
+        used=[],
+        recipe="quickstart",
+        templates={},
     run:
         cookbook.record_rule(CACHE, output, params, log)

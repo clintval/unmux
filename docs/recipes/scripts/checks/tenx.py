@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cookbook as cb
 
 FILES = ("S10_L001_R1_001.fastq.gz", "S10_L001_R2_001.fastq.gz", "10xv2_whitelist.txt")
+READS = ("sampleA_R1.fastq.gz", "sampleA_R2.fastq.gz")
 
 
 def body(ctx, w, runs, templates):
@@ -17,15 +18,15 @@ def body(ctx, w, runs, templates):
     rows = cb.read_tsv(w / "cells.tsv")
     listed = [line.strip() for line in (w / "10xv2_whitelist.txt").read_text().splitlines() if line.strip()]
     keep = set(listed)
-    cb.check(len(keep) == len(listed) and [row["seq"] for row in rows] == listed and all(row["id"] == row["seq"] for row in rows),
-             "cells.tsv holds every keeplist barcode once, in order, as both id and seq")
-    records = cb.sam_records(ctx, w, "S10.unmapped.bam")
-    r1 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / "S10_L001_R1_001.fastq.gz")}
-    r2 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / "S10_L001_R2_001.fastq.gz")}
+    cb.check(len(keep) == len(listed) and [row["seq"] for row in rows] == listed and [row["id"] for row in rows] == [str(n) for n in range(1, len(rows) + 1)],
+             "cells.tsv holds every keeplist barcode once, in order, numbered from 1")
+    records = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
+    r1 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / READS[0])}
+    r2 = {name.split()[0]: (seq, qual) for name, seq, qual in cb.read_fastq(w / READS[1])}
     cb.check(len(records) == len(r1), "one record per read pair")
-    stem = os.path.commonprefix([name.split(".")[0] for name in FILES[:2]])
+    stem = os.path.commonprefix([name.split(".")[0] for name in READS])
     pool = re.sub(r"[_.-]*R$", "", stem)
-    header = ctx.sh(w, "samtools view -H S10.unmapped.bam").out
+    header = ctx.sh(w, "samtools view -H sampleA.unmapped.bam").out
     cb.check(f"@RG\tID:{pool}\t" in header, f"the read group is {pool}, the stem of the file names without the read marker")
 
     def neighbors(observed):

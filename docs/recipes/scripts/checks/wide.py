@@ -27,13 +27,13 @@ def body(ctx, w, runs, templates):
     cells = splitseq.called_cells(ctx, w)
     base = ctx.work("splitseq")
     near = w / "nearest"
-    reference = {f[0]: t.get("CB") for f, t in cb.sam_records(ctx, base, "splitseq.unmapped.bam")}
+    reference = {f[0]: t.get("CB") for f, t in cb.sam_records(ctx, base, "sampleA.unmapped.bam")}
     oracle = splitseq.splitseq_oracle(w, splitseq.README_READS["R2.fastq.gz"])
     total = len(oracle)
     rows = [
-        ("README windows, `dist=1`", splitseq.splitseq_scores(ctx, base, "splitseq.unmapped.bam", cells)),
-        ("1 bp wider, `dist=1:1:2,mode=all`", splitseq.splitseq_scores(ctx, w, "splitseq.unmapped.bam", cells, reference)),
-        ("1 bp wider, `dist=1:1:2,mode=nearest`", splitseq.splitseq_scores(ctx, near, "splitseq.unmapped.bam", cells, reference)),
+        ("README windows, `dist=1`", splitseq.splitseq_scores(ctx, base, "sampleA.unmapped.bam", cells)),
+        ("1 bp wider, `dist=1:1:2,mode=all`", splitseq.splitseq_scores(ctx, w, "sampleA.unmapped.bam", cells, reference)),
+        ("1 bp wider, `dist=1:1:2,mode=nearest`", splitseq.splitseq_scores(ctx, near, "sampleA.unmapped.bam", cells, reference)),
     ]
     for label, (written, found, _, _) in rows:
         cb.check(written == found, f"{label}: every written read has a CB")
@@ -54,7 +54,7 @@ def body(ctx, w, runs, templates):
     cb.check(pairs_of(pair_lines(run2)) == pairs_of(pair_lines(run)) and "wider than" not in run2.err,
              "mode=nearest lists the same pairs and gives no window warning")
 
-    all_written, near_written = names(ctx, w, "splitseq.unmapped.bam"), names(ctx, near, "splitseq.unmapped.bam")
+    all_written, near_written = names(ctx, w, "sampleA.unmapped.bam"), names(ctx, near, "sampleA.unmapped.bam")
     cb.check(near_written <= all_written, "every read mode=nearest writes, mode=all writes too")
     reasons = {}
     for fields, tags in cb.sam_records(ctx, near, "qc.unassigned.bam"):
@@ -78,7 +78,7 @@ def body(ctx, w, runs, templates):
     cb.check(metrics == dict(by_round), "the unassigned metrics give a nearest_tie row per round with its reads")
 
     unbound = {f[0]: t.get("CB") for f, t in cb.sam_records(ctx, near, "unbound.unmapped.bam")}
-    nearest_cb = {f[0]: t["CB"] for f, t in cb.sam_records(ctx, near, "splitseq.unmapped.bam")}
+    nearest_cb = {f[0]: t["CB"] for f, t in cb.sam_records(ctx, near, "sampleA.unmapped.bam")}
     cb.check(set(unbound) == set(oracle) and {n: c for n, c in unbound.items() if c} == nearest_cb,
              "without find bounds, mode=nearest writes every read, with a CB only on the reads the bounded run writes")
     cb.check(all(unbound[n] is None for n in tied), "without find bounds, a read that ties in a round is written with no CB")

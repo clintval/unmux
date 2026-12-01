@@ -14,7 +14,7 @@ The log reports what unmux read and wrote:
 
 {{view}}
 
-Every record carries `RG:Z:SRR390728`. The pool, which becomes the read group's ID, SM and LB, defaults to the common stem of the input names; set it with `--pool`.
+Every record carries `RG:Z:sampleA`. The pool, which becomes the read group's ID, SM and LB, defaults to the common stem of the input names; set it with `--pool`.
 
 Each of the {{records}} records has the name, bases and qualities of its FASTQ read, flags 77 and 141 for the two reads of a pair, MAPQ 0, and no tag but RG.
 

@@ -19,7 +19,7 @@ def fg_comparison(ctx, w, runs, mine):
     rows = [cb.concord(fgbio, mine, cb.by_name(ctx, w, "fgbio.unmapped.bam"), "with the same read group"),
             cb.concord(fgumi, mine, cb.by_name(ctx, w, "fgumi.unmapped.bam"), "with the same read group")]
     cb.check(all(r["same"] == r["reads"] == len(mine) for r in rows), "fgbio and fgumi make unmux's call on every read")
-    ours, theirs, its = (header(ctx, w, f"{t}.unmapped.bam") for t in ("SRR390728", "fgbio", "fgumi"))
+    ours, theirs, its = (header(ctx, w, f"{t}.unmapped.bam") for t in ("sampleA", "fgbio", "fgumi"))
     cb.check(ours[0] == theirs[0] == its[0] == ["@HD", "VN:1.6", "SO:unsorted", "GO:query"],
              f"the three mark the file SO:unsorted GO:query ({ours[0]}, {theirs[0]}, {its[0]})")
     cb.check(ours[1] == theirs[1] == its[1] and ours[1][0] == "@RG", "the three write the same @RG line")
@@ -38,16 +38,16 @@ def fg_comparison(ctx, w, runs, mine):
 
 def body(ctx, w, runs, templates):
     run, same = runs["convert"], runs["compare"]
-    records = cb.sam_records(ctx, w, "SRR390728.unmapped.bam")
-    mates = [list(cb.read_fastq(w / f"SRR390728_{r}.fastq.gz")) for r in (1, 2)]
+    records = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
+    mates = [list(cb.read_fastq(w / f"sampleA_R{r}.fastq.gz")) for r in (1, 2)]
     cb.check(len(records) == 2 * len(mates[0]), "one record per read")
     for k, (fields, tags) in enumerate(records):
         name, seq, qual = mates[k % 2][k // 2]
         cb.check((fields[0], fields[9], fields[10]) == (name, seq, qual), f"record {k} equals its FASTQ read")
-        cb.check(int(fields[1]) == (77 if k % 2 == 0 else 141) and fields[4] == "0" and tags == {"RG": "SRR390728"},
+        cb.check(int(fields[1]) == (77 if k % 2 == 0 else 141) and fields[4] == "0" and tags == {"RG": "sampleA"},
                  f"record {k}: flags 77 or 141, MAPQ 0 and only RG")
     cb.check(same.out.strip() == "identical", f"the records equal those of samtools import ({same.out.strip()!r})")
-    mine = cb.by_name(ctx, w, "SRR390728.unmapped.bam")
+    mine = cb.by_name(ctx, w, "sampleA.unmapped.bam")
     rows = [cb.concord("samtools import", mine, cb.by_name(ctx, w, "samtools.unmapped.bam"), "with `-r` for the read group")]
     fg_values, fg_rows = fg_comparison(ctx, w, runs, mine)
     values = {

@@ -9,6 +9,15 @@ CARABUS_BARCODES = [
     "TAATG", "TACGT", "TAGCA", "TATAC", "TCAGA", "TCCTC", "TCGAG", "TCTCT",
 ]
 CARABUS = [(f"DRR0219{59 + k}", f"CR{k + 1:02d}", barcode) for k, barcode in enumerate(CARABUS_BARCODES)]
+QUICKSTART_READS = [
+    ("r1", "ACGTACGTTTTTGGGGCCCC", "IIIIIIIIIIIIIIIIIIII"),
+    ("r2", "TGCAAGCAAAAACCCCGGGG", "IIII#IIIIIIIIIIIIIII"),
+    ("r3", "GGGGGGGGTTTTACGTACGT", "IIIIIIIIIIIIIIIIIIII"),
+]
+
+
+def stage_quickstart(ctx, w):
+    cb.write_fastq(w / "reads.fq", QUICKSTART_READS)
 
 
 def uditas_calls(i1, i2, rows, masked=True):

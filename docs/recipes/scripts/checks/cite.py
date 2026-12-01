@@ -16,15 +16,15 @@ NAMES = (
 def body(ctx, w, runs, templates):
     panel = {row["id"]: row["seq"] for row in cb.read_tsv(w / "antibodies.tsv")}
     gap = min(cb.hamming(a, b) for a in panel.values() for b in panel.values() if a != b)
-    r1 = {n.split()[0]: (s, q) for n, s, q in cb.read_fastq(w / NAMES[0])}
-    r2 = {n.split()[0]: (s, q) for n, s, q in cb.read_fastq(w / NAMES[1])}
+    r1 = {n.split()[0]: (s, q) for n, s, q in cb.read_fastq(w / "sampleA_R1.fastq.gz")}
+    r2 = {n.split()[0]: (s, q) for n, s, q in cb.read_fastq(w / "sampleA_R2.fastq.gz")}
 
     def lookup(window):
         hits = [i for i, s in panel.items() if cb.hamming(window, s) <= 1 and len(window) == len(s)]
         return hits[0] if len(hits) == 1 else None
 
     want = {n: lookup(s[10:25]) for n, (s, _) in r2.items()}
-    records = cb.sam_records(ctx, w, "adt.unmapped.bam")
+    records = cb.sam_records(ctx, w, "sampleA.unmapped.bam")
     for fields, tags in records:
         (s1, q1), (s2, q2) = r1[fields[0]], r2[fields[0]]
         cb.check(tags["fx"] == want[fields[0]] and tags["fb"] == panel[tags["fx"]], f"{fields[0]}: fx and fb match the panel lookup")

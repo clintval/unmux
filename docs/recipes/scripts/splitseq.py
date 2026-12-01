@@ -15,7 +15,7 @@ INPUTS = [
     ("geo", GEO_CELLS, GEO_CELLS),
 ]
 STAGED = [path for _, _, path in INPUTS] + ["round1.tags.txt", "round2_3.tags.txt", "cells.tsv"]
-README_READS = {"R1.fastq.gz": "splitseq_R1.fastq.gz", "R2.fastq.gz": "splitseq_R2.fastq.gz"}
+README_READS = {"R1.fastq.gz": "sampleA_R1.fastq.gz", "R2.fastq.gz": "sampleA_R2.fastq.gz"}
 README_INPUTS = [(key, name, README_READS.get(path, path)) for key, name, path in INPUTS]
 README_STAGED = [path for _, _, path in README_INPUTS] + STAGED[len(INPUTS):]
 
