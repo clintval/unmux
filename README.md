@@ -13,7 +13,6 @@ Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
 
 - [Introduction](#introduction)
 - [How It Works](#how-it-works)
-- [Basic Usage](#basic-usage)
 - [Quick Start](#quick-start)
 - [Examples](#examples)
   - [10x Genomics Chromium Single Cell 3′](#10x-genomics-chromium-single-cell-3)
@@ -26,6 +25,7 @@ Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
   - [Oxford Nanopore Native Barcoding](#oxford-nanopore-native-barcoding)
   - [RAD-seq Inline Barcodes](#rad-seq-inline-barcodes)
   - [Read Group Splits](#read-group-splits)
+  - [SPLiT-seq Combinatorial Barcodes](#split-seq-combinatorial-barcodes)
 - [Development and Testing](#development-and-testing)
 
 # Introduction
@@ -655,7 +655,7 @@ MIT License 2026 · Clint Valentine
 
 Flags repeat, and one flag can set several attributes: `--group "bc::loc=0:0:8,dist=1"`.
 
-# Basic Usage
+# Quick Start
 
 Sort three reads by the 8 bp barcode at their start, allowing one substitution:
 
@@ -701,67 +701,6 @@ r3	GGGGGGGGTTTTACGTACGT	RG:Z:reads
 
 - Each record keeps the read's insert, with its barcode in `BC` and qualities as read in `QT`.
 - Read r2 had a miscalled base and was corrected to s2; r3 matched neither barcode.
-
-# Quick Start
-
-Process a SPLiT-seq run, with cDNA on R1 and a UMI and three cell barcodes on R2:
-
-<img src=".github/img/splitseq-read-structure.svg" width="100%" alt="A SPLiT-seq read pair drawn base by base against a cycle axis, and the record unmux writes from it, with two miscalled barcode bases corrected in CB and the UMI in RX.">
-
-```bash
-unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
-  --group "round1=round1.tags.txt" \
-  --group "round1::loc=1:78:86" \
-  --group "round1::dist=1" \
-  --group "round1::minFindsPerGroup=1" \
-  --group "round2=round2_3.tags.txt" \
-  --group "round2::loc=1:48:56" \
-  --group "round2::dist=1" \
-  --group "round2::minFindsPerGroup=1" \
-  --group "round3=round2_3.tags.txt" \
-  --group "round3::loc=1:10:18" \
-  --group "round3::dist=1" \
-  --group "round3::minFindsPerGroup=1" \
-  --extract "cdna=0:0:end" \
-  --extract "umi=1:0:10" \
-  --extract "bc1=@round1" \
-  --extract "bc2=@round2" \
-  --extract "bc3=@round3" \
-  --template "cdna" \
-  --tag "CB=bc1+bc2+bc3" \
-  --tag "CB::qual=CY" \
-  --tag "CB::sep=-" \
-  --tag "CB::qual-sep=%20" \
-  --tag "RX=umi" \
-  --tag "RX::qual=QX" \
-  --out sampleA.unmapped.bam
-```
-
-The first rows of `round1.tags.txt`:
-
-```tsv
-id	seq
-bc0	ACTCGTAA
-bc1	AAACGATA
-…
-```
-
-The first rows of `round2_3.tags.txt`:
-
-```tsv
-id	seq
-bc1	AACGTGAT
-bc2	AAACATCG
-…
-```
-
-A read that misses a round fails `minFindsPerGroup=1` and is dropped.
-
-```bash
-squint --tags -n 1 sampleA.unmapped.bam
-```
-
-<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
 
 # Examples
 
@@ -1246,6 +1185,68 @@ unmux sampleA.sam \
 - Each file keeps the input's header and records, with only its own `@RG` line.
 - Records with no read group, or one the header lacks, go to `unknown.bam`.
 - With `--group "rg=@RG::SM"` the files are per sample instead.
+
+## SPLiT-seq Combinatorial Barcodes
+
+Correct SPLiT-seq's three cell barcodes on R2, join them in `CB`, and tag each read's UMI.
+
+<img src=".github/img/splitseq-read-structure.svg" width="100%" alt="A SPLiT-seq read pair drawn base by base against a cycle axis, and the record unmux writes from it, with two miscalled barcode bases corrected in CB and the UMI in RX.">
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --group "round1=round1.tags.txt" \
+  --group "round1::loc=1:78:86" \
+  --group "round1::dist=1" \
+  --group "round1::minFindsPerGroup=1" \
+  --group "round2=round2_3.tags.txt" \
+  --group "round2::loc=1:48:56" \
+  --group "round2::dist=1" \
+  --group "round2::minFindsPerGroup=1" \
+  --group "round3=round2_3.tags.txt" \
+  --group "round3::loc=1:10:18" \
+  --group "round3::dist=1" \
+  --group "round3::minFindsPerGroup=1" \
+  --extract "cdna=0:0:end" \
+  --extract "umi=1:0:10" \
+  --extract "bc1=@round1" \
+  --extract "bc2=@round2" \
+  --extract "bc3=@round3" \
+  --template "cdna" \
+  --tag "CB=bc1+bc2+bc3" \
+  --tag "CB::qual=CY" \
+  --tag "CB::sep=-" \
+  --tag "CB::qual-sep=%20" \
+  --tag "RX=umi" \
+  --tag "RX::qual=QX" \
+  --out sampleA.unmapped.bam
+```
+
+The first rows of `round1.tags.txt`:
+
+```tsv
+id	seq
+bc0	ACTCGTAA
+bc1	AAACGATA
+…
+```
+
+The first rows of `round2_3.tags.txt`:
+
+```tsv
+id	seq
+bc1	AACGTGAT
+bc2	AAACATCG
+…
+```
+
+```bash
+squint --tags -n 1 sampleA.unmapped.bam
+```
+
+<img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for the first SPLiT-seq record: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
+
+- A read that misses a round fails `minFindsPerGroup=1` and is dropped.
+- The barcodes in `CB` are joined with `-`, and their qualities in `CY` with a space (`%20`).
 
 # Development and Testing
 
