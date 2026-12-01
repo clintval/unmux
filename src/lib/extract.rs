@@ -23,14 +23,17 @@ use anyhow::Result;
 
 use crate::grammar::{AnchorLen, Endpoint, Span, SpanBody};
 
-/// The bases a span asks for when it alone sets its length, as `0:8:14` and `@grp+0:6` do.
+/// The bases a span asks for when it alone sets its length, as `0:8:14`, `0:-10:end` and `@grp+0:6` do.
 pub fn fixed_len(span: &Span) -> Option<usize> {
     match &span.body {
-        SpanBody::File {
-            start: Endpoint::FromStart(start),
-            end: Endpoint::FromStart(end),
-            ..
-        } => Some(end.saturating_sub(*start)),
+        SpanBody::File { start, end, .. } => match (start, end) {
+            (Endpoint::FromStart(start), Endpoint::FromStart(end)) => {
+                Some(end.saturating_sub(*start))
+            }
+            (Endpoint::FromEnd(start), Endpoint::ReadEnd) => Some(*start),
+            (Endpoint::FromEnd(start), Endpoint::FromEnd(end)) => Some(start.saturating_sub(*end)),
+            _ => None,
+        },
         SpanBody::AnchorOffset {
             len: AnchorLen::Bases(len),
             ..
@@ -759,12 +762,13 @@ mod tests {
             ("0:8:14", Some(6)),
             ("1:0:8", Some(8)),
             ("0:8:4", Some(0)),
+            ("0:-10:end", Some(10)),
+            ("0:-8:-2", Some(6)),
+            ("0:-2:-8", Some(0)),
             ("@grp+19:9", Some(9)),
             ("@grp-0:9", Some(9)),
             ("0:8:end", None),
             ("0:5:-2", None),
-            ("0:-10:end", None),
-            ("0:-10:-2", None),
             ("0:-10:20", None),
             ("@grp+0:end", None),
             ("@grp-2:end", None),

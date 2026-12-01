@@ -223,19 +223,73 @@ fn streams_whose_length_the_read_decides_are_unaffected() {
     let outputs = run(
         &[("r", "TTACGTACGTAGGCC")],
         "--group bc={ACGTACGT} --group e={GGCC} --extract a=0:12:end --extract b=0:1:-3 \
-         --extract t=0:-20:end --extract s=@bc --extract r=@bc+0:end --extract l=@bc-0:end \
+         --extract m=0:-10:20 --extract s=@bc --extract r=@bc+0:end --extract l=@bc-0:end \
          --extract g=@bc..@e --extract n=@bc::id --extract ins=0:0:end --template ins \
-         --tag XA=a --tag XB=b --tag XT=t --tag XS=s --tag XR=r --tag XL=l --tag XG=g --tag XN=n",
+         --tag XA=a --tag XB=b --tag XM=m --tag XS=s --tag XR=r --tag XL=l --tag XG=g --tag XN=n",
     );
     assert_eq!(
         outputs.out,
         [
-            "r TTACGTACGTAGGCC XA:Z:GCC XB:Z:TACGTACGTAG XT:Z:TTACGTACGTAGGCC XS:Z:ACGTACGT \
+            "r TTACGTACGTAGGCC XA:Z:GCC XB:Z:TACGTACGTAG XM:Z:TACGTAGGCC XS:Z:ACGTACGT \
              XR:Z:AGGCC XL:Z:TT XG:Z:A XN:Z:ACGTACGT RG:Z:p"
         ]
     );
     assert!(outputs.unassigned.is_empty());
     assert_eq!(outputs.reasons, [HEADER]);
+}
+
+#[test]
+fn a_slice_from_the_read_end_is_short_on_a_read_shorter_than_it() {
+    let outputs = run(
+        &[
+            ("long", "TTACGTACGTAC"),
+            ("ten", "ACGTACGTAC"),
+            ("six", "ACGTAC"),
+        ],
+        "--extract tail=0:-10:end --extract ins=0:0:end --template ins --tag RX=tail",
+    );
+    assert_eq!(
+        outputs.out,
+        [
+            "long TTACGTACGTAC RX:Z:ACGTACGTAC QX:Z:IIIIIIIIII RG:Z:p",
+            "ten ACGTACGTAC RX:Z:ACGTACGTAC QX:Z:IIIIIIIIII RG:Z:p",
+        ]
+    );
+    assert_eq!(
+        outputs.unassigned,
+        [
+            r#"six {"v":1,"outcome":"unassigned","reason":"short_stream","stream":"tail","length":10,"found":6,"groups":[]}"#
+        ]
+    );
+    assert_eq!(
+        outputs.reasons,
+        [HEADER, "p\tshort_stream\t\ttail\t1\t0.333333"]
+    );
+}
+
+#[test]
+fn a_slice_between_two_offsets_from_the_read_end_is_short_on_a_short_read() {
+    let outputs = run(
+        &[
+            ("long", "TTACGTACGTAC"),
+            ("eight", "ACGTACGT"),
+            ("seven", "ACGTACG"),
+        ],
+        "--extract mid=0:-8:-2 --extract ins=0:0:end --template ins --tag RX=mid",
+    );
+    assert_eq!(
+        outputs.out,
+        [
+            "long TTACGTACGTAC RX:Z:GTACGT QX:Z:IIIIII RG:Z:p",
+            "eight ACGTACGT RX:Z:ACGTAC QX:Z:IIIIII RG:Z:p",
+        ]
+    );
+    assert_eq!(
+        outputs.unassigned,
+        [
+            r#"seven {"v":1,"outcome":"unassigned","reason":"short_stream","stream":"mid","length":6,"found":5,"groups":[]}"#
+        ]
+    );
 }
 
 #[test]

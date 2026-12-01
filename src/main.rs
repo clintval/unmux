@@ -325,12 +325,13 @@ struct DemuxCmd {
     /// (full record length); negatives count from the record end. The
     /// anchored `@grp` forms take a `LENGTH` as the trailing number instead.
     ///
-    /// A `file:start:end` of two non-negative numbers and an anchored form
-    /// with a numeric `LENGTH` take a fixed number of bases. A read too short
-    /// for them, at either end and on either strand, is unassigned as
-    /// `short_stream` where a `--template`, `--tag`, or `match=` group takes
-    /// the stream, rather than given fewer bases. Such a stream is not
-    /// absent, so a `--tag` does not fall back from it with '`|`'.
+    /// A `file:start:end` whose bounds both count from the record start, as
+    /// `0:8:14`, or both from its end, as `0:-10:end` and `0:-8:-2`, and an
+    /// anchored form with a numeric `LENGTH` take a fixed number of bases. A
+    /// read too short for them, at either end and on either strand, is
+    /// unassigned as `short_stream` where a `--template`, `--tag`, or
+    /// `match=` group takes the stream, rather than given fewer bases. A short
+    /// stream is not absent, so a `--tag` does not fall back from it with '`|`'.
     ///
     /// The `@grpA..@grpB` form is the bases from the end of `grpA`'s match to
     /// the start of `grpB`'s, in `grpA`'s orientation. It is empty, but still
