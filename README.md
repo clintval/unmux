@@ -686,8 +686,8 @@ Process a SPLiT-seq run, with cDNA on R1 and a UMI and three cell barcodes on R2
 
 <img src=".github/img/splitseq-read-structure.svg" width="100%" alt="A SPLiT-seq read pair drawn base by base against a cycle axis, and the record unmux writes from it, with two miscalled barcode bases corrected in CB and the UMI in RX.">
 
-```console
-❯ unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
+```bash
+unmux "splitseq_R1.fastq.gz" "splitseq_R2.fastq.gz" \
   --group "round1=round1.tags.txt" \
   --group "round1::loc=1:78:86" \
   --group "round1::dist=1" \
@@ -713,6 +713,9 @@ Process a SPLiT-seq run, with cDNA on R1 and a UMI and three cell barcodes on R2
   --tag "RX=umi" \
   --tag "RX::qual=QX" \
   --out "splitseq.unmapped.bam"
+```
+
+```console
 ❯ samtools view splitseq.unmapped.bam | head -n 1 | verticalize -n
 >>> 1
 $1	SRR13948565.1000001
