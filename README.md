@@ -11,6 +11,23 @@
 
 Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
 
+- [Introduction](#introduction)
+- [How It Works](#how-it-works)
+- [Basic Usage](#basic-usage)
+- [Quick Start](#quick-start)
+- [Examples](#examples)
+  - [10x Genomics Chromium Single Cell 3′](#10x-genomics-chromium-single-cell-3)
+  - [CITE-seq](#cite-seq)
+  - [Duplex Sequencing UMIs](#duplex-sequencing-umis)
+  - [Explaining Assignments](#explaining-assignments)
+  - [FASTQ to Unmapped BAM](#fastq-to-unmapped-bam)
+  - [Illumina Dual-Index Demultiplexing](#illumina-dual-index-demultiplexing)
+  - [inDrop Variable-Length Barcodes](#indrop-variable-length-barcodes)
+  - [Oxford Nanopore Native Barcoding](#oxford-nanopore-native-barcoding)
+  - [RAD-seq Inline Barcodes](#rad-seq-inline-barcodes)
+  - [Read Group Splits](#read-group-splits)
+- [Development and Testing](#development-and-testing)
+
 # Introduction
 
 The tool `unmux` finds barcodes, UMIs, and adapters in reads, allowing for sequencing errors.
