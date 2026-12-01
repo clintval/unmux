@@ -639,15 +639,7 @@ MIT License 2026 · Clint Valentine
 
 ## How It Works
 
-<img src=".github/img/overview.svg" width="100%" alt="How unmux works: the reads of a run, the flags that find, extract and route their segments, and the files it writes.">
-
-| Flag | Defines |
-| --- | --- |
-| `--group` | Tags to find, such as barcodes, with a window (`loc`) and an error budget (`dist`) |
-| `--extract` | A stream of bases from a read (`1:0:10`) or from a group's match (`@bc`) |
-| `--template` | The streams that make up each output record's bases |
-| `--tag` | A SAM tag to hold a stream, with its base qualities in a paired tag |
-| `--sample` | The tags that send a read to a sample; `--sample-sheet` sets many at once |
+<img src=".github/img/overview.svg" width="100%" alt="One SPLiT-seq command listed line by line beside what each step does to one read pair: find its barcodes, extract them, build its record, route it to a sample and write it.">
 
 Flags repeat, and one flag can set several attributes: `--group "bc::loc=0:0:8,dist=1"`.
 
@@ -817,7 +809,7 @@ Write each read group of an aligned SAM or BAM to its own file, keeping every al
 
 Add `--qc-tag` to record in a `ZS` tag how each read was routed.
 
-<img src=".github/img/qc-tag.svg" width="100%" alt="A read's two index reads against the tags they matched, each with one substitution, and the ZS fields that describe the match.">
+<img src=".github/img/qc-tag.svg" width="100%" alt="A read's two index reads against the tags they matched, one with a miscalled base, and the ZS fields that describe the match.">
 
 <details>
 <summary>Command and output</summary>
@@ -835,29 +827,29 @@ Add `--qc-tag` to record in a `ZS` tag how each read was routed.
   --remove "phix=removed/PhiX.%source.fastq.gz" \
   --unassigned "fastq/Undetermined.%source.fastq.gz" \
   --qc-tag
-❯ gzip -dc fastq/N701_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:9622:1073 ' | sed 's/.*ZS:Z://' | jq .
+❯ gzip -dc fastq/N702_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:18659:2306 ' | sed 's/.*ZS:Z://' | jq .
 ```
 
 ```json
 {
   "v": 1,
   "outcome": "assigned",
-  "sample": "N701_N504",
+  "sample": "N702_N504",
   "sub_sample": null,
   "groups": [
     {
       "g": "i7",
-      "tag": "ATTCCGCT",
+      "tag": "GCATGATC",
       "loc": "2:0:8",
-      "obs": "NTTCCGCT",
-      "sub": 1,
+      "obs": "GCATGATC",
+      "sub": 0,
       "ind": 0
     },
     {
       "g": "i5",
       "tag": "AGAGTAGA",
       "loc": "3:0:8",
-      "obs": "NGAGTAGA",
+      "obs": "AGAATAGA",
       "sub": 1,
       "ind": 0
     }
@@ -865,7 +857,7 @@ Add `--qc-tag` to record in a `ZS` tag how each read was routed.
 }
 ```
 
-- This read was assigned with an `N` in each index, one substitution apiece.
+- This read was assigned with one substitution in its i5 index and none in its i7.
 - An unassigned read gives its `reason`, and a removed read the rule that took it.
 
 </details>
