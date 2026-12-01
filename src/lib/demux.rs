@@ -3639,8 +3639,7 @@ fn short_stream(spec: &crate::grammar::Extract, extracted: &Extracted) -> Option
     })
 }
 
-/// The first of the `short` streams that a `--template` takes, or that a `--tag`
-/// takes as the first present choice of a part, so a tag does not fall back past it.
+/// The first short stream a `--template` takes, or a `--tag` takes as the first present choice of a part.
 fn taken_short_stream(
     plan: &DemuxPlan,
     streams: &HashMap<&str, Extracted>,

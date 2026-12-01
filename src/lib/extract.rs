@@ -15,9 +15,7 @@
 //! chosen in read coordinates); a `~` at the point of use (`--tag T=~stream` /
 //! `--template ~stream`) reverse-complements a stream again. Anchored spans
 //! that reference a group which did not match resolve to no stream (`None`),
-//! so the caller can route the record. A span of [`fixed_len`] bases still
-//! resolves to fewer where the read is too short for it; the caller decides
-//! what that means.
+//! so the caller can route the record.
 
 use std::collections::HashMap;
 
@@ -25,10 +23,7 @@ use anyhow::Result;
 
 use crate::grammar::{AnchorLen, Endpoint, Span, SpanBody};
 
-/// The number of bases a span asks for when the span alone fixes it: a
-/// `file:start:end` window with two non-negative numbers, or an anchored
-/// `@grp+offset:len` or `@grp-offset:len` with a number of bases. There is
-/// none for a span whose length the read decides.
+/// The bases a span asks for when it alone sets its length, as `0:8:14` and `@grp+0:6` do.
 pub fn fixed_len(span: &Span) -> Option<usize> {
     match &span.body {
         SpanBody::File {

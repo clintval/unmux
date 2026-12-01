@@ -47,8 +47,7 @@ pub enum Unassigned {
     /// A `--template` stream's anchoring group did not match, so the body could
     /// not be assembled.
     MissingStream(String),
-    /// A fixed-length stream that a `--template`, `--tag`, or `match=` group
-    /// takes runs off its read.
+    /// A fixed-length stream that a `--template`, `--tag`, or `match=` group takes runs off its read.
     ShortStream {
         /// The stream.
         stream: String,

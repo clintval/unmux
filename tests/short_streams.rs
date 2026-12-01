@@ -1,7 +1,4 @@
-//! Integration: a read too short for a fixed-length `--extract` stream, a
-//! `file:start:end` of two non-negative numbers or an anchored `@grp+off:len`
-//! or `@grp-off:len`, is unassigned as `short_stream` where a `--template`, a
-//! `--tag`, or a `match=` group takes the stream, not written with fewer bases.
+//! Integration: a read too short for a fixed-length stream that it uses is unassigned as `short_stream`.
 
 use std::fs;
 use std::path::Path;
@@ -39,13 +36,11 @@ fn slug(fields: &[String]) -> &str {
         .expect("a --qc-tag slug")
 }
 
-/// The input and outputs of every run: assigned records to `out.sam`,
-/// unassigned ones to `un.sam`, and both with a `--qc-tag` slug.
+/// The input and outputs of every run, each record with a `--qc-tag` slug.
 const OUTPUTS: &str =
     "r.fq --pool p --out out.sam --unassigned un.sam --qc-tag --metrics-unassigned un.tsv";
 
-/// Run unmux on `reads`, single-end FASTQ records of `(name, bases)` with
-/// quality `I`, as `r.fq`.
+/// Run unmux on `reads`, FASTQ records of `(name, bases)` with quality `I`, written as `r.fq`.
 fn run(reads: &[(&str, &str)], args: &str) -> Outputs {
     let dir = tempfile::tempdir().unwrap();
     let fastq: String = reads
