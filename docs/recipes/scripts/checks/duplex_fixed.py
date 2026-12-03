@@ -151,7 +151,7 @@ def body(ctx, w, runs, templates):
         cb.check((f1[9], f2[9]) == (a[1][8:], b[1][8:]), f"{f1[0]}: each record holds its read after the UMI")
         if pick is None and n1 != a[1][:8]:
             pick = f1[0]
-    view = ctx.sh(w, templates["card"].replace("{{pick}}", pick))
+    view = ctx.draw(w, templates["card"].replace("{{pick}}", pick))
     counted = runs["counted"]
     either = sum(1 for a, b in zip(r1, r2) if a[1][:8] not in umis or b[1][:8] not in umis)
     exact_records = cb.sam_records(ctx, w, "sampleA.exact.bam")

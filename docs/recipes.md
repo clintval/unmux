@@ -2,7 +2,7 @@
 
 Recipes for common unmux jobs, each with the data it ran on, its command, and what it wrote.
 
-Every command ran with unmux 0.12.0, samtools 1.25, and squint 0.1.1.
+Every command ran with unmux 0.12.0, samtools 1.25, and squint 0.4.0.
 
 Every output is copied from that run, and the workflow in [`docs/recipes/`](recipes/) rewrites this page.
 

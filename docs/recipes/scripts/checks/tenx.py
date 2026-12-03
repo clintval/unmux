@@ -63,7 +63,7 @@ def body(ctx, w, runs, templates):
     cb.check(agree == len(records), f"CB agrees with the whole keeplist on every read ({agree} of {len(records)})")
     none = kinds["far"] + kinds["tied"]
     view_cmd = templates["card"].replace("{{fixed}}", str(pick_fixed)).replace("{{none}}", str(pick_none))
-    view = ctx.sh(w, view_cmd)
+    view = ctx.draw(w, view_cmd)
     shown = [line for line in run.err.split("\n") if "WARN" in line]
     pairs = [line for line in shown if "group `cb`: tags `" in line and "mode=nearest leaves ambiguous reads unassigned" in line]
     rest = re.search(r"group `cb`: at least (\d+) more pairs \(counting stopped at (\d+)\)", shown[-1] if shown else "")

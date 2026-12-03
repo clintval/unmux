@@ -18,7 +18,6 @@ import traceback
 import urllib.request
 from pathlib import Path
 
-import ansi2svg
 import yaml
 
 HERE = Path(__file__).resolve().parent
@@ -65,11 +64,12 @@ def check(condition, message):
 
 
 class Run:
-    def __init__(self, command, code, out, err):
+    def __init__(self, command, code, out, err, svg=None):
         self.command = command
         self.code = code
         self.out = out
         self.err = err
+        self.svg = svg
 
 
 class Context:
@@ -90,13 +90,20 @@ class Context:
         self.sources = {(s.key, s.name): s for s in SOURCES}
         self.used = []
 
-    def sh(self, cwd, command, ok=(0,)):
-        proc = subprocess.run(["bash", "-c", command], cwd=cwd, env=self.env, capture_output=True, check=False)
+    def sh(self, cwd, command, ok=(0,), env=None):
+        env = {**self.env, **(env or {})}
+        proc = subprocess.run(["bash", "-c", command], cwd=cwd, env=env, capture_output=True, check=False)
         out = proc.stdout.decode()
         err = re.sub(r"^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ", "[", proc.stderr.decode(), flags=re.MULTILINE)
         if proc.returncode not in ok:
             raise SystemExit(f"command exited {proc.returncode} in {cwd}:\n{command}\n{err}{out[-2000:]}")
         return Run(command, proc.returncode, out, err)
+
+    def draw(self, cwd, command, ok=(0,)):
+        """Run a squint command for the text it prints, then again for its SVG picture."""
+        run = self.sh(cwd, command, ok)
+        run.svg = self.sh(cwd, command, ok, env={"SQUINT_SVG": "1"}).out
+        return run
 
     def fetch(self, key, name):
         check((key, name) in self.sources, f"{key}/{name} is not in config/sources.yaml")
@@ -138,15 +145,16 @@ def record(cache, recipe, commands, templates, used, out):
     for name, spec in commands.items():
         spec = {"command": spec} if isinstance(spec, str) else spec
         cwd = ctx.work(recipe) / spec.get("cwd", "")
-        run = ctx.sh(cwd, spec["command"], ok=tuple(spec.get("ok", (0,))))
-        runs[name] = {"command": run.command, "code": run.code, "out": run.out, "err": run.err}
+        sh = ctx.draw if name.startswith("card") else ctx.sh
+        run = sh(cwd, spec["command"], ok=tuple(spec.get("ok", (0,))))
+        runs[name] = {"command": run.command, "code": run.code, "out": run.out, "err": run.err, "svg": run.svg}
     used = [list(u[:2]) for u in used]
     Path(out).write_text(json.dumps({"runs": runs, "templates": templates, "used": used}, indent=1) + "\n")
 
 
 def load_runs(path):
     data = json.loads(Path(path).read_text())
-    runs = {name: Run(r["command"], r["code"], r["out"], r["err"]) for name, r in data["runs"].items()}
+    runs = {name: Run(r["command"], r["code"], r["out"], r["err"], r.get("svg")) for name, r in data["runs"].items()}
     return runs, data["templates"], [tuple(u) for u in data["used"]]
 
 
@@ -258,9 +266,18 @@ def write_tools(cache, unmux, lima, squint):
     found = shutil.which(squint)
     if found is None:
         raise SystemExit(f"{squint} is not on the PATH; install squint from bioconda or set squint= in the config")
-    colored = directory / "squint"
-    colored.write_text(f"#!/bin/sh\nexec {shlex.quote(found)} --color always \"$@\"\n")
-    colored.chmod(0o755)
+    version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False).stdout.strip()
+    number = re.search(r"(\d+)\.(\d+)\.(\d+)", version)
+    if number is None or tuple(map(int, number.groups())) < (0, 4, 0):
+        raise SystemExit(f"{found} is {version!r}; the pictures need squint 0.4.0 or later for --svg")
+    squint = shlex.quote(found)
+    drawer = directory / "squint"
+    drawer.write_text(
+        "#!/bin/sh\n"
+        f'if [ -n "$SQUINT_SVG" ]; then exec {squint} --svg=markup --width 100 "$@"; fi\n'
+        f'exec {squint} "$@"\n'
+    )
+    drawer.chmod(0o755)
 
 
 def write_versions(cache, out):
@@ -523,7 +540,9 @@ def tsv_table(text, transpose=False):
 def card(ctx, run, name, alt):
     """A squint command, then the picture of what it drew, saved beside the page."""
     ctx.images.mkdir(parents=True, exist_ok=True)
-    (ctx.images / f"{name}.svg").write_text(ansi2svg.render(ansi2svg.parse(run.out), alt))
+    check(run.svg is not None, f"the {name} card has no picture; draw its command with ctx.draw or name its run card")
+    title = f"<title>{html.escape(alt, quote=False)}</title>"
+    (ctx.images / f"{name}.svg").write_text(run.svg.replace("<title>squint</title>", title, 1))
     return fence(run.command, "bash") + f'\n\n<img src="recipes/{IMAGES}/{name}.svg" width="100%" alt="{html.escape(alt, quote=False).replace(chr(34), '&quot;')}">'
 
 

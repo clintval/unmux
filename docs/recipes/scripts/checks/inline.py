@@ -27,7 +27,7 @@ def body(ctx, w, runs, templates):
             if mismatched is None and tags["BC"] != barcodes[sample]:
                 mismatched = (fields[0], sample)
     cb.check(wrong == 0 and correct == len(records), f"every read goes to its run's sample ({correct}, {wrong})")
-    view = ctx.sh(w, templates["card"].replace("{{sample}}", mismatched[1]).replace("{{read}}", mismatched[0]))
+    view = ctx.draw(w, templates["card"].replace("{{sample}}", mismatched[1]).replace("{{read}}", mismatched[0]))
     exact_n = sum(len(cb.sam_records(ctx, w, f"exact/{p.name}")) for p in (w / "exact").glob("*.bam"))
     site = sum(1 for s, _ in reads.values() if s[5:10] == "TGCAG")
     mine = {n: calls.get(n) for n in origin}
