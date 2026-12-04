@@ -688,13 +688,13 @@ unmux reads.fq \
   --unassigned unassigned.sam
 ```
 
-```bash
+```console
 ❯ grep -v '^@' s1.sam s2.sam | cut -f 1,10,12-
 s1.sam:r1	TTTTGGGGCCCC	BC:Z:ACGTACGT	QT:Z:IIIIIIII	RG:Z:s1
 s2.sam:r2	AAAACCCCGGGG	BC:Z:TGCATGCA	QT:Z:IIII#III	RG:Z:s2
 ```
 
-```bash
+```console
 ❯ grep -v '^@' unassigned.sam | cut -f 1,10,12-
 r3	GGGGGGGGTTTTACGTACGT	RG:Z:reads
 ```
@@ -903,7 +903,7 @@ N702	N504	N702_N504
 …
 ```
 
-```bash
+```console
 ❯ gzip -dc fastq/N702_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:18659:2306 ' | sed 's/.*ZS:Z://' | jq .
 ```
 
@@ -949,7 +949,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-```bash
+```console
 ❯ samtools view -H sampleA.unmapped.bam | grep -v '^@PG'
 @HD	VN:1.6	SO:unsorted	GO:query
 @RG	ID:sampleA	SM:sampleA	LB:sampleA	PL:ILLUMINA
@@ -1176,7 +1176,7 @@ unmux sampleA.sam \
   --unassigned by_rg/unknown.bam
 ```
 
-```bash
+```console
 ❯ samtools view -H by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
 @HD	VN:1.4	SO:coordinate
 @SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
