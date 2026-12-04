@@ -820,11 +820,10 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "umi1=umis.tsv" --group "umi1::loc=0:0:8,dist=1" \
   --group "umi2=umis.tsv" --group "umi2::loc=1:0:8,dist=1" \
   --extract "fixed1=@umi1" --extract "fixed2=@umi2" \
-  --extract "seen1=0:0:8" --extract "seen2=1:0:8" \
   --extract "r1=0:8:end" --extract "r2=1:8:end" \
   --template r1 r2 \
   --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
-  --tag "OX=seen1+seen2" \
+  --tag "OX=fixed1+fixed2" --tag "OX::raw=true" \
   --out sampleA.unmapped.bam
 ```
 
@@ -845,7 +844,9 @@ samtools view -h sampleA.unmapped.bam \
 
 <img src=".github/img/squint-duplex-fixed.svg" width="100%" alt="squint's card for read pair SRR6109255.1031: both reads, each with the corrected UMIs in RX and the UMIs as read in OX, with their qualities in BZ.">
 
-The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
+- The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
+- The attribute `OX::raw=true` writes the same UMIs as read, before correction.
+- A pair whose UMIs are not both on the list gets neither `RX` nor `OX`.
 
 ## Explaining Assignments
 
@@ -949,7 +950,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 ```
 
 ```console
-❯ samtools view -H --no-PG sampleA.unmapped.bam | grep -v '^@PG'
+❯ samtools view -H sampleA.unmapped.bam | grep -v '^@PG'
 @HD	VN:1.6	SO:unsorted	GO:query
 @RG	ID:sampleA	SM:sampleA	LB:sampleA	PL:ILLUMINA
 ```
@@ -1176,7 +1177,7 @@ unmux sampleA.sam \
 ```
 
 ```console
-❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
+❯ samtools view -H by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
 @HD	VN:1.4	SO:coordinate
 @SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
 @SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
