@@ -820,11 +820,10 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "umi1=umis.tsv" --group "umi1::loc=0:0:8,dist=1" \
   --group "umi2=umis.tsv" --group "umi2::loc=1:0:8,dist=1" \
   --extract "fixed1=@umi1" --extract "fixed2=@umi2" \
-  --extract "seen1=0:0:8" --extract "seen2=1:0:8" \
   --extract "r1=0:8:end" --extract "r2=1:8:end" \
   --template r1 r2 \
   --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
-  --tag "OX=seen1+seen2" \
+  --tag "OX=fixed1+fixed2" --tag "OX::raw=true" \
   --out sampleA.unmapped.bam
 ```
 
@@ -845,7 +844,9 @@ samtools view -h sampleA.unmapped.bam \
 
 <img src=".github/img/squint-duplex-fixed.svg" width="100%" alt="squint's card for read pair SRR6109255.1031: both reads, each with the corrected UMIs in RX and the UMIs as read in OX, with their qualities in BZ.">
 
-The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
+- The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
+- The attribute `OX::raw=true` writes the same UMIs as read, before correction.
+- A pair whose UMIs are not both on the list gets neither `RX` nor `OX`.
 
 ## Explaining Assignments
 
@@ -949,7 +950,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
 ```
 
 ```console
-❯ samtools view -H --no-PG sampleA.unmapped.bam | grep -v '^@PG'
+❯ samtools view -H sampleA.unmapped.bam | grep -v '^@PG'
 @HD	VN:1.6	SO:unsorted	GO:query
 @RG	ID:sampleA	SM:sampleA	LB:sampleA	PL:ILLUMINA
 ```
@@ -1176,7 +1177,7 @@ unmux sampleA.sam \
 ```
 
 ```console
-❯ samtools view -H --no-PG by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
+❯ samtools view -H by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
 @HD	VN:1.4	SO:coordinate
 @SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
 @SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
@@ -1197,17 +1198,11 @@ Correct SPLiT-seq's three cell barcodes on R2, join them in `CB`, and tag each r
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --group "round1=round1.tags.txt" \
-  --group "round1::loc=1:78:86" \
-  --group "round1::dist=1" \
-  --group "round1::minFindsPerGroup=1" \
+  --group "round1::loc=1:78:86,dist=1,minFindsPerGroup=1" \
   --group "round2=round2_3.tags.txt" \
-  --group "round2::loc=1:48:56" \
-  --group "round2::dist=1" \
-  --group "round2::minFindsPerGroup=1" \
+  --group "round2::loc=1:48:56,dist=1,minFindsPerGroup=1" \
   --group "round3=round2_3.tags.txt" \
-  --group "round3::loc=1:10:18" \
-  --group "round3::dist=1" \
-  --group "round3::minFindsPerGroup=1" \
+  --group "round3::loc=1:10:18,dist=1,minFindsPerGroup=1" \
   --extract "cdna=0:0:end" \
   --extract "umi=1:0:10" \
   --extract "bc1=@round1" \
@@ -1215,11 +1210,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --extract "bc3=@round3" \
   --template "cdna" \
   --tag "CB=bc1+bc2+bc3" \
-  --tag "CB::qual=CY" \
-  --tag "CB::sep=-" \
-  --tag "CB::qual-sep=%20" \
   --tag "RX=umi" \
-  --tag "RX::qual=QX" \
   --out sampleA.unmapped.bam
 ```
 
@@ -1250,7 +1241,7 @@ samtools view -h sampleA.unmapped.bam \
 <img src=".github/img/squint-splitseq.svg" width="100%" alt="squint's card for SPLiT-seq read SRR13948565.1001581, the read the diagram draws: its 74 cDNA bases over a cycle axis with a quality strip, then the corrected cell barcode in CB with its qualities, the read group, and the UMI in RX.">
 
 - A read that misses a round fails `minFindsPerGroup=1` and is dropped.
-- The barcodes in `CB` are joined with `-`, and their qualities in `CY` with a space (`%20`).
+- By default, the barcodes in `CB` are joined with `-`, and their qualities in `CY` with a space.
 
 # Development and Testing
 
