@@ -302,7 +302,6 @@ impl CramDecoder {
         let compression_header = container
             .compression_header()
             .context("failed to read CRAM compression header")?;
-        let regenerate = uses_external_reference(&compression_header)?;
         let began = self.references.begin()?;
         let mut out = Vec::new();
         let landmarks = container.header().landmarks();
@@ -336,11 +335,11 @@ impl CramDecoder {
                         .and_then(|name| served.get(name))
                         .map(|(sequence, start)| (sequence.as_ref(), *start)),
                 };
-                out.push(if regenerate {
-                    owned(header, &record, reference)
-                } else {
+                out.push(if served.is_empty() {
                     quietly(|| owned(header, &record, reference))
                         .unwrap_or_else(|| Err(self.unreferenced(&record)))
+                } else {
+                    owned(header, &record, reference)
                 }?);
             }
         }
@@ -441,19 +440,6 @@ fn embedded_bases<'a>(
         .iter()
         .find(|(id, _)| *id == embedded.content_id)
         .map(|(_, bases)| (embedded, bases.as_ref())))
-}
-
-/// Whether a container's slices decode against the external reference: the compression header's
-/// `RR` flag, which noodles parses but keeps private, so it is read from the header's debug form.
-fn uses_external_reference(
-    compression_header: &cram::container::CompressionHeader,
-) -> Result<bool> {
-    const FLAG: &str = "external_reference_sequence_is_required: ";
-    let debug = format!("{compression_header:?}");
-    let at = debug
-        .find(FLAG)
-        .ok_or_else(|| anyhow!("failed to read the reference flag of a CRAM compression header"))?;
-    Ok(debug[at + FLAG.len()..].starts_with("true"))
 }
 
 /// Whether the header declares the records sorted by coordinate.
@@ -789,28 +775,6 @@ mod tests {
     fn test_records_without_bases_decode_from_htslib_crams() {
         for name in ["empty.htslib-3.0.cram", "empty.htslib-3.1.cram"] {
             assert_decodes_without_bases(&test_data(name));
-        }
-    }
-
-    #[test]
-    fn test_the_reference_flag_is_read_from_the_compression_header() {
-        for (name, external) in [
-            ("contigs.cram", true),
-            ("contigs.multi-ref.cram", true),
-            ("contigs.no-ref.cram", false),
-            ("contigs.embedded-ref.cram", false),
-        ] {
-            let mut reader =
-                cram::io::Reader::new(Recorder::new(File::open(test_data(name)).unwrap()));
-            reader.read_header().unwrap();
-            let mut container = cram::io::reader::Container::default();
-            read_container(&mut reader, &mut container).unwrap();
-            let compression_header = container.compression_header().unwrap();
-            assert_eq!(
-                uses_external_reference(&compression_header).unwrap(),
-                external,
-                "{name}"
-            );
         }
     }
 
