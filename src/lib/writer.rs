@@ -807,14 +807,10 @@ impl<W: Write> AlignmentSink for bam::io::Writer<W> {
     const NEEDS_U_STORED_AS_T: bool = true;
 }
 
-/// Give noodles' CRAM writer only names BAM allows, `*` for a missing one, and a quality per base.
+/// Give noodles' CRAM writer only names BAM allows and a quality per base.
 impl<W: Write> AlignmentSink for cram::io::Writer<W> {
     fn prepare(record: &mut std::borrow::Cow<'_, RecordBuf>) -> io::Result<()> {
         check_name(record)?;
-        // noodles ends a missing name with a second stop byte, which readers take as another name.
-        if record.name().is_none() {
-            *record.to_mut().name_mut() = Some("*".into());
-        }
         fill_missing_qualities(record);
         Ok(())
     }
