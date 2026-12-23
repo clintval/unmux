@@ -40,7 +40,6 @@ impl<R: Read> Read for Recorder<R> {
 
 const RAW: u8 = 0;
 const COMPRESSION_HEADER: u8 = 1;
-const EXTERNAL_DATA: u8 = 4;
 
 const EXTERNAL_ENCODING: i32 = 1;
 const BYTE_ARRAY_LEN_ENCODING: i32 = 4;
@@ -421,49 +420,6 @@ pub(crate) fn slice<'a>(
     let end = landmarks.get(landmark + 1).copied().unwrap_or(body.len());
     body.get(start..end)
         .ok_or_else(|| invalid("a CRAM landmark is out of range"))
-}
-
-/// Container `raw` rebuilt so the slice at `landmark` embeds `bases` as its reference.
-pub(crate) fn with_embedded_bases(
-    raw: &[u8],
-    landmarks: &[usize],
-    landmark: usize,
-    embedded: EmbeddedReference,
-    bases: &[u8],
-) -> io::Result<Vec<u8>> {
-    let (header, body) = split(raw)?;
-    let start = *landmarks
-        .get(landmark)
-        .ok_or_else(|| invalid("a CRAM slice has no landmark"))?;
-    let end = landmarks.get(landmark + 1).copied().unwrap_or(body.len());
-    let mut src = body
-        .get(start..end)
-        .ok_or_else(|| invalid("a CRAM landmark is out of range"))?;
-    let (at, len) = loop {
-        let before = src.len();
-        let block = read_block(&mut src)?;
-        if block.content_type == EXTERNAL_DATA && block.content_id == embedded.content_id {
-            break (end - before, before - src.len());
-        }
-        if src.is_empty() {
-            return Err(invalid("a CRAM slice lacks its embedded reference block"));
-        }
-    };
-
-    let block = block(EXTERNAL_DATA, embedded.content_id, bases)?;
-    let mut new_body = Vec::with_capacity(body.len() + block.len());
-    new_body.extend_from_slice(&body[..at]);
-    new_body.extend_from_slice(&block);
-    new_body.extend_from_slice(&body[at + len..]);
-    let grown = |&offset: &usize| {
-        if offset > start {
-            offset + block.len() - len
-        } else {
-            offset
-        }
-    };
-    let landmarks: Vec<usize> = landmarks.iter().map(grown).collect();
-    rebuilt(header, &landmarks, &new_body)
 }
 
 #[cfg(test)]

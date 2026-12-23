@@ -187,15 +187,6 @@ impl fasta::repository::Adapter for ServingAdapter {
     }
 }
 
-/// Serves padded sequences, and an empty stand-in for any other name.
-struct PaddedAdapter(HashMap<Vec<u8>, Sequence>);
-
-impl fasta::repository::Adapter for PaddedAdapter {
-    fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
-        Ok(Some(self.0.get(name).cloned().unwrap_or_default()))
-    }
-}
-
 /// Raised by [`ProbeAdapter`] with the first sequence a slice asks for.
 #[derive(Debug)]
 struct Requested(Vec<u8>);
@@ -418,59 +409,17 @@ impl CramDecoder {
                     }))
                 }
                 Some(probed) => probed,
-                None => {
-                    let records = decode(fasta::Repository::default())
-                        .context("failed to read CRAM slice records")?;
-                    if let Some((embedded, bases)) = embedded {
-                        let mut end = 0;
-                        for record in &records {
-                            end = end.max(aligned_end(header, &record)?.map_or(0, |(_, end)| end));
-                        }
-                        if end >= embedded.start + bases.len() {
-                            drop(records);
-                            out.extend(self.decode_past_embedded(
-                                (raw, landmarks, &referenced),
-                                (header, &compression_header),
-                                index,
-                                (embedded, bases),
-                                end,
-                            )?);
-                            continue;
-                        }
-                    }
-                    Ok(records)
-                }
+                None => decode(fasta::Repository::default()),
             }
             .context("failed to read CRAM slice records")?;
             let held = served.lock().map_err(|_| poisoned())?.clone();
-            let mut padded: HashMap<&[u8], usize> = HashMap::new();
-            for record in &records {
-                if let Some((name, end)) = aligned_end(header, &record)? {
-                    if held.get(name).is_some_and(|sequence| end > sequence.len()) {
-                        let length = padded.entry(name).or_default();
-                        *length = (*length).max(end);
-                    }
-                }
-            }
-            let repadded = if padded.is_empty() {
-                None
-            } else {
-                let repository = padded_repository(&held, &padded)?;
-                Some(decode(repository).context("failed to read CRAM slice records")?)
-            };
             let mut used = HashSet::new();
             for record in &records {
                 used.extend(sequence_name(header, &record)?);
             }
             self.mark(used.iter().copied(), order)?;
-            let repadded: Vec<_> = repadded.iter().flatten().collect();
-            for (i, record) in records.iter().enumerate() {
-                let name = sequence_name(header, &record)?;
-                let record = match name.filter(|name| padded.contains_key(name)) {
-                    Some(_) => &repadded[i],
-                    None => &record,
-                };
-                let held = name
+            for record in &records {
+                let held = sequence_name(header, &record)?
                     .filter(|_| regenerate && embedded.is_none())
                     .and_then(|name| held.get(name));
                 let reference = match (embedded, held) {
@@ -479,55 +428,16 @@ impl CramDecoder {
                     (None, None) => None,
                 };
                 out.push(if regenerate {
-                    owned(header, record, reference)
+                    owned(header, &record, reference)
                 } else {
-                    quietly(|| owned(header, record, reference))
-                        .unwrap_or_else(|| Err(self.unreferenced(record)))
+                    quietly(|| owned(header, &record, reference))
+                        .unwrap_or_else(|| Err(self.unreferenced(&record)))
                 }?);
             }
             drop(pin);
             self.retain(&used, order)?;
         }
         Ok(out)
-    }
-
-    /// Decode slice `index` of container `raw` with its embedded reference padded with N to `end`.
-    fn decode_past_embedded(
-        &self,
-        (raw, landmarks, referenced): (&[u8], &[usize], &[i32]),
-        (header, compression_header): (&sam::Header, &cram::container::CompressionHeader),
-        index: usize,
-        (embedded, bases): (EmbeddedReference, &[u8]),
-        end: usize,
-    ) -> Result<Vec<RecordBuf>> {
-        let mut padded = bases.to_vec();
-        padded.resize(end + 1 - embedded.start, b'N');
-        let rebuilt = cram_raw::with_embedded_bases(raw, landmarks, index, embedded, &padded)
-            .context("failed to lengthen an embedded CRAM reference")?;
-        let mut container = cram::io::reader::Container::default();
-        cram::io::Reader::new(&rebuilt[..])
-            .read_container(&mut container)
-            .context("failed to lengthen an embedded CRAM reference")?;
-        let slice = container
-            .slices()
-            .nth(index)
-            .ok_or_else(|| anyhow!("failed to lengthen an embedded CRAM reference"))?
-            .context("failed to read CRAM slice")?;
-        let (core, external) = slice
-            .decode_blocks()
-            .context("failed to decode CRAM slice blocks")?;
-        let external = with_absent_blocks(external, referenced);
-        let repository = fasta::Repository::default();
-        let records = slice
-            .records(&repository, header, compression_header, &core, &external)
-            .context("failed to read CRAM slice records")?;
-        records
-            .iter()
-            .map(|record| {
-                quietly(|| owned(header, &record, Some((bases, embedded.start))))
-                    .unwrap_or_else(|| Err(self.unreferenced(&record)))
-            })
-            .collect()
     }
 
     /// The error for a record that needs reference bases its slice does not carry.
@@ -580,21 +490,6 @@ impl CramDecoder {
         self.held()?.retain(|name, _| !dropped.contains(name));
         Ok(())
     }
-}
-
-/// Held sequences extended with N to the given lengths, and an empty stand-in for any other.
-fn padded_repository(held: &Held, padded: &HashMap<&[u8], usize>) -> Result<fasta::Repository> {
-    let mut sequences = HashMap::new();
-    for (&name, &length) in padded {
-        let held = held
-            .get(name)
-            .ok_or_else(|| anyhow!("a padded CRAM reference sequence was not held"))?;
-        let mut bases = Vec::with_capacity(length);
-        bases.extend_from_slice(held.as_ref());
-        bases.resize(length.max(bases.len()), b'N');
-        sequences.insert(name.to_vec(), Sequence::from(bases));
-    }
-    Ok(fasta::Repository::new(PaddedAdapter(sequences)))
 }
 
 fn poisoned() -> anyhow::Error {
@@ -723,18 +618,6 @@ fn sequence_name<'h>(
         .reference_sequences()
         .get_index(id)
         .map(|(name, _)| name.as_ref()))
-}
-
-/// The sequence a mapped record is aligned to and its alignment end.
-fn aligned_end<'h>(
-    header: &'h sam::Header,
-    record: &cram::Record<'_>,
-) -> Result<Option<(&'h [u8], usize)>> {
-    let Some(name) = sequence_name(header, record)? else {
-        return Ok(None);
-    };
-    let end = record.alignment_end().transpose()?;
-    Ok(end.map(|end| (name, usize::from(end))))
 }
 
 /// A record's name, for messages.
@@ -1157,56 +1040,6 @@ mod tests {
             })
             .collect();
         assert_eq!(starts, [11, 51, 91, 121]);
-    }
-
-    #[test]
-    fn test_a_container_rebuilt_with_longer_embedded_bases_keeps_every_slice() {
-        let path = test_data("contigs.embedded-ref.slices.cram");
-        let mut reader = cram::io::Reader::new(Recorder::new(File::open(path).unwrap()));
-        let header = reader.read_header().unwrap();
-        let mut container = cram::io::reader::Container::default();
-        read_container(&mut reader, &mut container).unwrap();
-        let raw = reader.get_ref().bytes().to_vec();
-        let landmarks = container.header().landmarks().to_vec();
-        let decode = |container: &cram::io::reader::Container| {
-            let compression_header = container.compression_header().unwrap();
-            let mut names = Vec::new();
-            let mut embedded = Vec::new();
-            for slice in container.slices() {
-                let slice = slice.unwrap();
-                let (core, external) = slice.decode_blocks().unwrap();
-                let records = slice
-                    .records(
-                        &fasta::Repository::default(),
-                        &header,
-                        &compression_header,
-                        &core,
-                        &external,
-                    )
-                    .unwrap();
-                names.extend(records.iter().map(|record| record_name(&record)));
-                embedded.push(
-                    external
-                        .iter()
-                        .find(|(id, _)| *id == 10)
-                        .unwrap()
-                        .1
-                        .to_vec(),
-                );
-            }
-            (names, embedded)
-        };
-        let (names, mut embedded) = decode(&container);
-        let slice = cram_raw::slice(&raw, &landmarks, 1).unwrap();
-        let reference = cram_raw::embedded_reference(slice).unwrap().unwrap();
-        embedded[1].extend_from_slice(b"NNNNNNN");
-        let rebuilt =
-            cram_raw::with_embedded_bases(&raw, &landmarks, 1, reference, &embedded[1]).unwrap();
-        let mut container = cram::io::reader::Container::default();
-        cram::io::Reader::new(&rebuilt[..])
-            .read_container(&mut container)
-            .unwrap();
-        assert_eq!(decode(&container), (names, embedded));
     }
 
     #[test]
