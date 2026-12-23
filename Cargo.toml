@@ -60,11 +60,11 @@ csv = "1"
 env_logger = "0.11"
 flate2 = { version = "1", features = ["zlib-ng"] }
 log = "0.4"
-md-5 = "0.10"
+md-5 = "0.11"
 memchr = "2"
 mimalloc = "0.1"
-noodles = { version = "0.109", features = ["bam", "bgzf", "core", "cram", "fasta", "fastq", "sam"] }
-noodles-bgzf = { version = "0.46", features = ["libdeflate"] }
+noodles = { version = "0.122", features = ["bam", "bgzf", "core", "cram", "fasta", "fastq", "sam"] }
+noodles-bgzf = { version = "0.55", features = ["libdeflate"] }
 pa-types = "1.5"
 rayon = "1"
 sassy = { version = "0.2", default-features = false }
@@ -79,7 +79,7 @@ thousands = "0.2"
 assert_cmd = "2"
 bolero = "0.13"
 cucumber = "0.21"
-noodles = { version = "0.109", features = ["bam", "bgzf", "sam"] }
+noodles = { version = "0.122", features = ["bam", "bgzf", "sam"] }
 futures = "0.3"
 predicates = "3"
 pretty_assertions = "1"

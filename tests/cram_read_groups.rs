@@ -35,10 +35,10 @@ fn read_groups_and_records(path: &Path) -> (Vec<String>, String) {
             let (core, external) = slice.decode_blocks().unwrap();
             let repository = fasta::Repository::default();
             let records = slice
-                .records(repository, &header, &compression_header, &core, &external)
+                .records(&repository, &header, &compression_header, &core, &external)
                 .unwrap();
             for record in &records {
-                writer.write_alignment_record(&header, record).unwrap();
+                writer.write_alignment_record(&header, &record).unwrap();
             }
         }
     }

@@ -202,9 +202,9 @@ impl HeaderCheck {
         };
         self.seek_to_start(reader, record)?;
         if let Some(last) = record.length().checked_sub(1) {
-            let line_bases = record.line_bases().max(1);
-            let position =
-                record.offset() + last / line_bases * record.line_width() + last % line_bases;
+            let line_bases = record.line_base_count();
+            let line = last / line_bases * record.line_width().get();
+            let position = record.position() + line + last % line_bases;
             reader
                 .seek(SeekFrom::Start(position))
                 .with_context(|| self.read_context())?;
@@ -240,7 +240,7 @@ impl HeaderCheck {
 
     /// Seek to the first base of `record`, failing unless a line starts there.
     fn seek_to_start(&self, reader: &mut Reader, record: &fai::Record) -> Result<()> {
-        let starts_a_line = match record.offset().checked_sub(1) {
+        let starts_a_line = match record.position().checked_sub(1) {
             Some(before) => {
                 reader
                     .seek(SeekFrom::Start(before))
@@ -256,7 +256,7 @@ impl HeaderCheck {
         if !starts_a_line {
             return Err(self.stale(
                 record,
-                format!("does not start at its indexed offset {}", record.offset()),
+                format!("does not start at its indexed offset {}", record.position()),
             ));
         }
         reader.consume(1);

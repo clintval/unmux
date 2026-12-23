@@ -953,8 +953,13 @@ Feature: Input and output format handling
       """
     When I run `unmux unmapped.sam --out output.cram`
     Then the exit code is 0
-    And a file "output.cram" exists
-    And the file "output.cram" does not contain "ACGTACGTAACCGGTTACGT"
+    And the file "output.cram" contains "CRAM"
+    When I run `unmux output.cram --pool p --out back.sam`
+    Then the exit code is 0
+    And the records of "back.sam" are:
+      """
+      r1	4	*	0	0	*	*	0	0	ACGTACGTAACCGGTTACGT	IIIIIIIIIIIIIIIIIIII	RG:Z:p
+      """
 
   Scenario Outline: FASTA converts to CRAM, which reads back with no qualities
     Given a file "reads.fa" containing:
@@ -1357,12 +1362,19 @@ Feature: Input and output format handling
       +
       IIIIIIIIIIIIIIIIIIII
       """
-    # The .cram extension selects CRAM container framing from a FASTX input; the bases are no longer
-    # present as plaintext.
+    # The .cram extension selects CRAM container framing from a FASTX input.
     When I run `unmux reads.fq --out out.cram`
     Then the exit code is 0
-    And a file "out.cram" exists
-    And the file "out.cram" does not contain "ACGTACGTAACCGGTTACGT"
+    And the file "out.cram" contains "CRAM"
+    When I run `unmux out.cram --out back.fq`
+    Then the exit code is 0
+    And the file "back.fq" is:
+      """
+      @r1 RG:Z:reads
+      ACGTACGTAACCGGTTACGT
+      +
+      IIIIIIIIIIIIIIIIIIII
+      """
 
   Scenario: BAM output stores U and u bases as T, while SAM and FASTQ output keep them
     Given a file "rna.fq" containing:

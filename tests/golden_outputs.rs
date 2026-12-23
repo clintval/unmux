@@ -430,7 +430,8 @@ fn digest(args: &str, threads: &str) -> String {
         add(&name, fs::read(dir.path().join(&name)).unwrap());
     }
     add("stdout", output.stdout);
-    format!("{:x}", hasher.finalize())
+    let digest = hasher.finalize();
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 const BC: &str = "--group bc={in}/bc.tsv --group bc::loc=0:0:8 --group bc::dist=1";

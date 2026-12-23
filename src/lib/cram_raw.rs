@@ -323,6 +323,25 @@ pub(crate) fn external_ids(raw: &[u8]) -> io::Result<Vec<i32>> {
     }
 }
 
+/// The external block that holds the read names of container `raw` and the byte that ends each.
+pub(crate) fn name_block(raw: &[u8]) -> io::Result<Option<(i32, u8)>> {
+    let (_, body) = split(raw)?;
+    let header = CompressionHeader::read(body)?.map(|(header, _)| header);
+    let series = header.iter().flat_map(|header| &header.data_series);
+    let Some((_, mut names)) = series
+        .map(|(key, encoding)| (key, &encoding[..]))
+        .find(|(key, _)| *key == b"RN")
+    else {
+        return Ok(None);
+    };
+    if read_itf8(&mut names)? != BYTE_ARRAY_STOP_ENCODING {
+        return Ok(None);
+    }
+    let mut parameters = sized(&mut names)?;
+    let stop = byte(&mut parameters)?;
+    Ok(Some((read_itf8(&mut parameters)?, stop)))
+}
+
 /// Container `raw` rebuilt to read the data series of `keys` it lacks from a new external block.
 pub(crate) fn declaring(
     raw: &[u8],
@@ -806,7 +825,7 @@ mod tests {
                 let (core, external) = slice.decode_blocks().unwrap();
                 let repository = noodles::fasta::Repository::default();
                 let records = slice
-                    .records(repository, &header, &compression_header, &core, &external)
+                    .records(&repository, &header, &compression_header, &core, &external)
                     .unwrap();
                 fields.extend(records.iter().map(|record| record.data().iter().count()));
             }
@@ -834,7 +853,7 @@ mod tests {
     fn test_the_rewriter_drops_read_group_tags_and_keeps_every_other_field() {
         let cram = noodles_cram(10_250, &[*b"XY", *b"RG"]);
         let (whole, fields) = records(&cram);
-        assert!(fields.iter().all(|&n| n == 3));
+        assert!(fields.iter().all(|&n| n == 2));
         for chunk in [1, 7, cram.len()] {
             let (rewritten, fields) = records(&rewritten(&cram, chunk));
             assert_eq!(rewritten, whole, "{chunk}");

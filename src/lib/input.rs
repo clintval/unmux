@@ -356,16 +356,13 @@ fn decode_raw_bam(raw: &[u8], record: &mut RecordBuf) -> Result<()> {
 /// A multithreaded BGZF reader that reports, at end of input, a read error its
 /// reader thread hit (a truncated or unreadable frame).
 struct CheckedBgzf {
-    inner: bgzf::io::MultithreadedReader<Box<dyn BufRead + Send>>,
-    finished: bool,
+    inner: Option<bgzf::io::MultithreadedReader<Box<dyn BufRead + Send>>>,
 }
 
 impl CheckedBgzf {
     fn new(workers: NonZero<usize>, reader: Box<dyn BufRead + Send>) -> Self {
-        Self {
-            inner: bgzf::io::MultithreadedReader::with_worker_count(workers, reader),
-            finished: false,
-        }
+        let inner = bgzf::io::MultithreadedReader::with_worker_count(workers, reader);
+        Self { inner: Some(inner) }
     }
 }
 
@@ -381,20 +378,22 @@ impl Read for CheckedBgzf {
 
 impl BufRead for CheckedBgzf {
     fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        if self.finished {
+        let Some(inner) = &mut self.inner else {
             return Ok(&[]);
+        };
+        if inner.fill_buf()?.is_empty() {
+            if let Some(inner) = self.inner.take() {
+                inner.finish()?;
+            }
         }
-        if self.inner.fill_buf()?.is_empty() {
-            self.finished = true;
-            self.inner.finish()?;
-            return Ok(&[]);
-        }
-        self.inner.fill_buf()
+        self.inner
+            .as_mut()
+            .map_or(Ok(&[]), std::io::BufRead::fill_buf)
     }
 
     fn consume(&mut self, amt: usize) {
-        if !self.finished {
-            self.inner.consume(amt);
+        if let Some(inner) = &mut self.inner {
+            inner.consume(amt);
         }
     }
 }
@@ -633,13 +632,11 @@ enum FormatReader {
         record: fastq::Record,
     },
     /// FASTA (gzip-decoded if needed). The `definition` line buffer is reused
-    /// across reads (noodles `read_definition` appends, so it is cleared each
-    /// call); the sequence is owned per record.
+    /// across reads; the sequence is owned per record.
     Fasta {
         /// The record reader.
         reader: fasta::io::Reader<Box<dyn BufRead + Send>>,
-        /// The reused definition-line buffer (cleared before each
-        /// `read_definition`).
+        /// The reused definition-line buffer (cleared before each line).
         definition: String,
     },
     /// Text SAM (gzip-decoded if needed).
@@ -827,16 +824,17 @@ impl FormatReader {
                 Ok(read.map(|input| (input, Flags::empty())))
             }
             FormatReader::Fasta { reader, definition } => {
-                // noodles `read_definition` appends to the buffer, so clear the
-                // reused line first.
+                // noodles `read_definition` refuses a line without a name.
                 definition.clear();
                 if reader
-                    .read_definition(definition)
+                    .get_mut()
+                    .read_line(definition)
                     .context("failed to read FASTA definition")?
                     == 0
                 {
                     return Ok(None);
                 }
+                let definition = definition.lines().next().unwrap_or_default();
                 let mut bases = Vec::new();
                 reader
                     .read_sequence(&mut bases)
