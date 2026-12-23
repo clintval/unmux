@@ -40,6 +40,12 @@ Install with mamba, conda, or run directly with pixi:
 pixi exec -c conda-forge -c bioconda unmux --help
 ```
 
+Or install with cargo, where x86-64 needs the flag to turn on AVX2:
+
+```bash
+RUSTFLAGS="-C target-cpu=native" cargo install --locked unmux
+```
+
 <details>
 <summary>The full <code>unmux --help</code></summary>
 
