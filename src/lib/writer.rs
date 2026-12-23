@@ -30,7 +30,6 @@ use noodles::sam::alignment::record_buf::{Data, QualityScores, Sequence};
 use noodles::sam::alignment::RecordBuf;
 use noodles::{bam, bgzf, cram, fasta, sam};
 
-use crate::cram_raw;
 use crate::input::{Alignment, SniffedFormat, PHRED_OFFSET};
 
 /// One output record to emit: its name, bases, raw-Phred qualities,
@@ -239,8 +238,8 @@ enum Sink {
     /// Reference-free unmapped CRAM, plus the header (also needed to finalize
     /// the EOF container).
     Cram {
-        /// The record writer, whose containers a rewriter passes through.
-        writer: cram::io::Writer<cram_raw::Rewriter<SinkWriter>>,
+        /// The record writer.
+        writer: Box<cram::io::Writer<SinkWriter>>,
         /// The header.
         header: sam::Header,
     },
@@ -303,8 +302,7 @@ impl OutputWriter {
             OutputFormat::Cram => {
                 // Default (empty) reference repository: the output is
                 // reference-free unmapped CRAM.
-                let sink = cram_raw::Rewriter::new(SinkWriter::Plain(buffered));
-                let mut writer = cram::io::Writer::new(sink);
+                let mut writer = Box::new(cram::io::Writer::new(SinkWriter::Plain(buffered)));
                 writer
                     .write_header(&header)
                     .context("failed to write CRAM header")?;
@@ -335,7 +333,7 @@ impl OutputWriter {
             }
             Sink::Sam { writer, header } => write_alignments(writer, header, reads)?,
             Sink::BamInline { writer, header } => write_alignments(writer, header, reads)?,
-            Sink::Cram { writer, header } => write_alignments(writer, header, reads)?,
+            Sink::Cram { writer, header } => write_alignments(writer.as_mut(), header, reads)?,
         }
         Ok(())
     }
@@ -383,8 +381,7 @@ impl OutputWriter {
                 writer
                     .try_finish(&header)
                     .context("failed to finalize the CRAM EOF container")?;
-                let sink = writer.into_inner().into_inner();
-                sink.context("failed to finalize the CRAM output")?.finish()
+                writer.into_inner().finish()
             }
         }
     }
@@ -810,14 +807,10 @@ impl<W: Write> AlignmentSink for bam::io::Writer<W> {
     const NEEDS_U_STORED_AS_T: bool = true;
 }
 
-/// Give noodles' CRAM writer only names BAM allows, `*` for a missing one, and a quality per base.
+/// Give noodles' CRAM writer only names BAM allows and a quality per base.
 impl<W: Write> AlignmentSink for cram::io::Writer<W> {
     fn prepare(record: &mut std::borrow::Cow<'_, RecordBuf>) -> io::Result<()> {
         check_name(record)?;
-        // noodles ends a missing name with a second stop byte, which readers take as another name.
-        if record.name().is_none() {
-            *record.to_mut().name_mut() = Some("*".into());
-        }
         fill_missing_qualities(record);
         Ok(())
     }
@@ -1720,7 +1713,7 @@ mod tests {
     }
 
     /// Write `fragments` as BAM or CRAM and read back each record's name (`*` when it has none)
-    /// and bases with noodles.
+    /// and bases, BAM with noodles and CRAM with unmux, as noodles hides a missing name in CRAM.
     fn names_and_bases(
         format: OutputFormat,
         fragments: &[Vec<OutputRead>],
@@ -1733,19 +1726,26 @@ mod tests {
         }
         writer.finish().unwrap();
 
-        let file = File::open(&out).unwrap();
-        let records: Vec<RecordBuf> = if format == OutputFormat::Cram {
-            let mut reader = cram::io::Reader::new(file);
-            let header = reader.read_header().unwrap();
-            reader.records(&header).collect::<io::Result<_>>().unwrap()
-        } else {
-            let mut reader = bam::io::Reader::new(file);
-            let header = reader.read_header().unwrap();
-            reader
-                .record_bufs(&header)
-                .collect::<io::Result<_>>()
-                .unwrap()
-        };
+        if format == OutputFormat::Cram {
+            let mut reader = crate::input::FragmentReader::open(&[out], true).unwrap();
+            let fragments = std::iter::from_fn(|| reader.next_fragment().unwrap());
+            return fragments
+                .flat_map(|fragment| fragment.records)
+                .map(|record| {
+                    let name = match record.name.is_empty() {
+                        true => "*".to_string(),
+                        false => String::from_utf8(record.name).unwrap(),
+                    };
+                    (name, String::from_utf8(record.bases).unwrap())
+                })
+                .collect();
+        }
+        let mut reader = bam::io::Reader::new(File::open(&out).unwrap());
+        let header = reader.read_header().unwrap();
+        let records: Vec<RecordBuf> = reader
+            .record_bufs(&header)
+            .collect::<io::Result<_>>()
+            .unwrap();
         records
             .iter()
             .map(|record| {

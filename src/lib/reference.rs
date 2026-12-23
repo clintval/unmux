@@ -1,16 +1,16 @@
 //! CRAM decoding against a `--reference` FASTA, holding only the reference sequences slices need.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, Seek, SeekFrom};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{anyhow, bail, Context, Result};
-use noodles::core::Region;
+use noodles::core::region::Interval;
 use noodles::fasta::fai;
+use noodles::fasta::repository::{adapters, Adapter, Sequence};
 use noodles::sam::alignment::record::cigar::op::Kind;
 use noodles::sam::alignment::record::data::field::Tag;
 use noodles::sam::alignment::record::MappingQuality;
@@ -24,7 +24,8 @@ use crate::reference_check::HeaderCheck;
 /// An indexed FASTA (with a `.fai`) that CRAM inputs decode against; clones share one reader.
 #[derive(Clone)]
 pub struct Reference {
-    reader: Arc<Mutex<fasta::io::IndexedReader<fasta::io::BufReader<File>>>>,
+    reader: Arc<adapters::IndexedReader<fasta::io::BufReader<File>>>,
+    lengths: Arc<HashMap<Vec<u8>, usize>>,
     check: Option<Arc<HeaderCheck>>,
 }
 
@@ -41,7 +42,7 @@ impl Reference {
                 path.display()
             )
         })?;
-        reject_duplicate_names(&index, &index_path)?;
+        let lengths = sequence_lengths(&index, &index_path)?;
         if let Some(gzi_path) = gzi_path {
             bgzf::gzi::fs::read(&gzi_path).with_context(|| {
                 format!(
@@ -56,7 +57,8 @@ impl Reference {
             .build_from_path(path)
             .with_context(context)?;
         Ok(Self {
-            reader: Arc::new(Mutex::new(reader)),
+            reader: Arc::new(adapters::IndexedReader::new(reader)),
+            lengths: Arc::new(lengths),
             check: check.then(|| Arc::new(HeaderCheck::new(path, index, threads))),
         })
     }
@@ -69,23 +71,13 @@ impl Reference {
         }
     }
 
-    /// Read one whole sequence by name into a buffer sized from the index.
-    fn sequence(&self, name: &[u8]) -> io::Result<fasta::record::Sequence> {
-        let mut reader = self
-            .reader
-            .lock()
-            .map_err(|_| io::Error::other("the --reference reader was poisoned"))?;
-        let length = reader
-            .index()
-            .as_ref()
-            .iter()
-            .find(|record| AsRef::<[u8]>::as_ref(record.name()) == name)
-            .map_or(0, |record| record.length());
-        let position = reader.index().query(&Region::new(name, ..))?;
-        reader.get_mut().seek(SeekFrom::Start(position))?;
-        let mut sequence = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
-        reader.read_sequence(&mut sequence)?;
-        Ok(fasta::record::Sequence::from(sequence))
+    /// Read the bases one sequence has in `interval`.
+    fn bases(&self, name: &[u8], interval: Interval) -> io::Result<Sequence> {
+        self.reader.get_interval(name, interval)?.ok_or_else(|| {
+            let name = String::from_utf8_lossy(name);
+            let message = format!("invalid reference sequence name: {name}");
+            io::Error::new(io::ErrorKind::InvalidInput, message)
+        })
     }
 }
 
@@ -103,12 +95,14 @@ pub(crate) fn index_paths(path: &Path) -> (PathBuf, Option<PathBuf>) {
     (beside(".fai"), bgzipped.then(|| beside(".gzi")))
 }
 
-/// Fail when the `.fai` lists a name twice, since a lookup by name could pick either record.
-fn reject_duplicate_names(index: &fai::Index, path: &Path) -> Result<()> {
-    let mut seen = HashSet::new();
+/// The length of each sequence in the `.fai`, which fails when it lists a name twice, since a lookup
+/// by name could pick either record.
+fn sequence_lengths(index: &fai::Index, path: &Path) -> Result<HashMap<Vec<u8>, usize>> {
+    let mut lengths = HashMap::new();
     for record in index.as_ref() {
         let name: &[u8] = record.name().as_ref();
-        if !seen.insert(name) {
+        let length = usize::try_from(record.length()).context("a .fai length is too large")?;
+        if lengths.insert(name.to_vec(), length).is_some() {
             bail!(
                 "contig `{}` is listed more than once in the .fai index {}; give each sequence of the --reference FASTA a unique name",
                 String::from_utf8_lossy(name),
@@ -116,290 +110,186 @@ fn reject_duplicate_names(index: &fai::Index, path: &Path) -> Result<()> {
             );
         }
     }
-    Ok(())
+    Ok(lengths)
 }
 
-/// The reference sequences a [`CramDecoder`] holds, by name, with their lengths.
-type Held = Arc<Mutex<HashMap<Vec<u8>, usize>>>;
-
-/// Loads sequences from the `--reference` FASTA, or takes back ones carried over a rebuild.
-struct LoadingAdapter {
+/// The reference sequences the slices of one CRAM input decode against.
+struct References {
     reference: Option<Reference>,
     path: PathBuf,
-    lengths: Arc<HashMap<Vec<u8>, usize>>,
-    carried: HashMap<Vec<u8>, Arc<fasta::record::Sequence>>,
-    held: Held,
+    lengths: HashMap<Vec<u8>, usize>,
+    sorted: bool,
+    held: Mutex<Held>,
 }
 
-impl fasta::repository::Adapter for LoadingAdapter {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<fasta::Record>> {
-        let sequence = match (self.carried.remove(name), &self.reference) {
-            (Some(sequence), _) => Arc::unwrap_or_clone(sequence),
-            (None, Some(reference)) => match reference.sequence(name) {
-                Ok(sequence) => match self.lengths.get(name) {
-                    Some(&length) if sequence.len() < length => {
-                        return Some(Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            format!(
-                                "reference sequence `{}` is {} bases in the --reference FASTA but \
-                                 {} in the @SQ header of CRAM input {}; pass the FASTA it was \
-                                 written against",
-                                String::from_utf8_lossy(name),
-                                sequence.len(),
-                                length,
-                                self.path.display()
-                            ),
-                        )))
-                    }
-                    _ => sequence,
-                },
-                Err(error) => return Some(Err(error)),
-            },
-            (None, None) => {
-                return Some(Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!(
-                        "CRAM input {} needs reference sequence `{}` to decode; pass the FASTA it \
-                         was written against with --reference",
-                        self.path.display(),
-                        String::from_utf8_lossy(name)
-                    ),
-                )))
-            }
+/// Whole sequences kept for later slices, each with the last container that began before its use.
+#[derive(Default)]
+struct Held {
+    sequences: HashMap<Vec<u8>, (Sequence, usize)>,
+    containers: usize,
+}
+
+impl References {
+    fn held(&self) -> io::Result<MutexGuard<'_, Held>> {
+        self.held
+            .lock()
+            .map_err(|_| io::Error::other("a CRAM decode thread panicked"))
+    }
+
+    /// Read the bases of `interval` from the FASTA, whose sequence must reach the header length.
+    fn read(&self, name: &[u8], interval: Interval) -> io::Result<Sequence> {
+        let Some(reference) = &self.reference else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "CRAM input {} needs reference sequence `{}` to decode; pass the FASTA it was \
+                     written against with --reference",
+                    self.path.display(),
+                    String::from_utf8_lossy(name)
+                ),
+            ));
         };
-        if let Ok(mut held) = self.held.lock() {
-            held.insert(name.to_vec(), sequence.len());
+        if let (Some(actual), Some(length)) = (reference.lengths.get(name), self.lengths.get(name))
+        {
+            if actual < length {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "reference sequence `{}` is {actual} bases in the --reference FASTA but \
+                         {length} in the @SQ header of CRAM input {}; pass the FASTA it was \
+                         written against",
+                        String::from_utf8_lossy(name),
+                        self.path.display()
+                    ),
+                ));
+            }
         }
-        Some(Ok(fasta::Record::new(
-            fasta::record::Definition::new(name, None),
-            sequence,
-        )))
+        reference.bases(name, interval)
+    }
+
+    /// A whole sequence, kept for other slices.
+    fn whole(&self, name: &[u8]) -> io::Result<Sequence> {
+        let mut held = self.held()?;
+        let now = held.containers;
+        if let Some((sequence, used)) = held.sequences.get_mut(name) {
+            *used = now;
+            return Ok(sequence.clone());
+        }
+        let sequence = self.read(name, Interval::from(..))?;
+        held.sequences
+            .insert(name.to_vec(), (sequence.clone(), now));
+        Ok(sequence)
+    }
+
+    /// Count a container about to decode, returning its number for [`Self::drop_unused`].
+    fn begin(&self) -> io::Result<usize> {
+        let mut held = self.held()?;
+        held.containers += 1;
+        Ok(held.containers)
+    }
+
+    /// Drop the sequences no slice used since container `began`, unless keeping them costs less
+    /// than the rest.
+    fn drop_unused(&self, began: usize) -> io::Result<()> {
+        let mut held = self.held()?;
+        let bases = |unused: bool| -> usize {
+            let sequences = held.sequences.values();
+            sequences
+                .filter(|&&(_, used)| (used < began) == unused)
+                .map(|(sequence, _)| sequence.len())
+                .sum()
+        };
+        if bases(true) >= bases(false) {
+            held.sequences.retain(|_, &mut (_, used)| used >= began);
+        }
+        Ok(())
     }
 }
 
-/// Serves padded sequences, and an empty stand-in for any other name.
-struct PaddedAdapter(HashMap<Vec<u8>, fasta::record::Sequence>);
+/// The bases a slice decoded against, by sequence name, each with the position of the first.
+type Served = HashMap<Vec<u8>, (Sequence, usize)>;
 
-impl fasta::repository::Adapter for PaddedAdapter {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<fasta::Record>> {
-        Some(Ok(fasta::Record::new(
-            fasta::record::Definition::new(name, None),
-            self.0.remove(name).unwrap_or_default(),
-        )))
+/// Serves the reference sequences of one slice, keeping what it served.
+struct SliceAdapter {
+    references: Arc<References>,
+    served: Arc<Mutex<Served>>,
+}
+
+impl SliceAdapter {
+    fn serve(&self, name: &[u8], sequence: Sequence, start: usize) -> io::Result<Option<Sequence>> {
+        self.served
+            .lock()
+            .map_err(|_| io::Error::other("a CRAM decode thread panicked"))?
+            .insert(name.to_vec(), (sequence.clone(), start));
+        Ok(Some(sequence))
     }
 }
 
-/// Serves zeroed stand-ins that noodles indexes by position in a slice that needs no reference.
-struct BlankAdapter(HashMap<Vec<u8>, usize>);
-
-impl fasta::repository::Adapter for BlankAdapter {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<fasta::Record>> {
-        let length = self.0.get(name).copied().unwrap_or(0);
-        Some(Ok(fasta::Record::new(
-            fasta::record::Definition::new(name, None),
-            fasta::record::Sequence::from(vec![0; length]),
-        )))
+impl Adapter for SliceAdapter {
+    fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
+        self.serve(name, self.references.whole(name)?, 1)
     }
-}
 
-/// Raised by [`ProbeAdapter`] with the first sequence a slice asks for.
-#[derive(Debug)]
-struct Requested(Vec<u8>);
-
-impl std::fmt::Display for Requested {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a CRAM slice asked for a reference sequence")
+    /// Slices of sorted input rarely overlap, so each reads only its own bases.
+    fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
+        let sequence = if self.references.sorted {
+            self.references.read(name, interval)?
+        } else {
+            let whole = self.references.whole(name)?;
+            whole.slice(interval).unwrap_or_default()
+        };
+        let start = interval.start().map_or(1, usize::from);
+        self.serve(name, sequence, start)
     }
-}
-
-impl std::error::Error for Requested {}
-
-/// Refuses every sequence, so a slice decodes only if it needs no reference.
-struct ProbeAdapter;
-
-impl fasta::repository::Adapter for ProbeAdapter {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<fasta::Record>> {
-        Some(Err(io::Error::other(Requested(name.to_vec()))))
-    }
-}
-
-/// The sequence a [`ProbeAdapter`] refused, if that is what failed a decode.
-fn requested(error: &io::Error) -> Option<&[u8]> {
-    error
-        .get_ref()
-        .and_then(|inner| inner.downcast_ref::<Requested>())
-        .map(|requested| requested.0.as_slice())
 }
 
 /// Decodes one CRAM input's containers into owned records. Clones share one set of held sequences,
 /// so decode workers never copy a sequence another worker already holds.
 #[derive(Clone)]
 pub(crate) struct CramDecoder {
-    shared: Arc<Shared>,
-}
-
-/// The state [`CramDecoder`] clones share. Slices decode under a read lock on the repository, and
-/// dropping held sequences takes the write lock, so it waits for the slices in flight.
-struct Shared {
-    reference: Option<Reference>,
-    path: PathBuf,
-    lengths: Arc<HashMap<Vec<u8>, usize>>,
-    repository: RwLock<fasta::Repository>,
-    held: Held,
-    pinned: Mutex<HashMap<Vec<u8>, usize>>,
-    newest: Mutex<HashMap<Vec<u8>, usize>>,
-    tickets: AtomicUsize,
-    blank: Mutex<Blank>,
-}
-
-/// The zeroed stand-ins slices written without the reference decode against, and their lengths.
-struct Blank {
-    repository: Option<fasta::Repository>,
-    lengths: HashMap<Vec<u8>, usize>,
-}
-
-/// Marks a sequence as wanted by a slice in flight until dropped, so other workers keep it.
-struct Pin<'a> {
-    pinned: &'a Mutex<HashMap<Vec<u8>, usize>>,
-    name: Vec<u8>,
-}
-
-impl Drop for Pin<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut pinned) = self.pinned.lock() {
-            if let Some(count) = pinned.get_mut(&self.name) {
-                *count -= 1;
-                if *count == 0 {
-                    pinned.remove(&self.name);
-                }
-            }
-        }
-    }
+    references: Arc<References>,
 }
 
 impl CramDecoder {
     /// A decoder for the CRAM at `path` with `header`, reading `reference` sequences when given.
     pub(crate) fn new(reference: Option<Reference>, path: &Path, header: &sam::Header) -> Self {
-        let lengths: HashMap<Vec<u8>, usize> = header
+        let lengths = header
             .reference_sequences()
             .iter()
             .map(|(name, sequence)| (name.to_vec(), sequence.length().get()))
             .collect();
-        let lengths = Arc::new(lengths);
-        let held = Held::default();
-        let repository = loading_repository(&reference, path, &lengths, &held, HashMap::new());
         Self {
-            shared: Arc::new(Shared {
+            references: Arc::new(References {
                 reference,
                 path: path.to_path_buf(),
-                lengths: Arc::clone(&lengths),
-                repository: RwLock::new(repository),
-                held,
-                pinned: Mutex::default(),
-                newest: Mutex::default(),
-                tickets: AtomicUsize::new(0),
-                blank: Mutex::new(Blank {
-                    repository: None,
-                    lengths: (*lengths).clone(),
-                }),
+                lengths,
+                sorted: is_coordinate_sorted(header),
+                held: Mutex::default(),
             }),
         }
     }
 
-    fn held(&self) -> Result<std::sync::MutexGuard<'_, HashMap<Vec<u8>, usize>>> {
-        self.shared
-            .held
-            .lock()
-            .map_err(|_| anyhow!("the CRAM reference bookkeeping was poisoned"))
-    }
-
-    fn pinned(&self) -> Result<std::sync::MutexGuard<'_, HashMap<Vec<u8>, usize>>> {
-        self.shared
-            .pinned
-            .lock()
-            .map_err(|_| anyhow!("the CRAM reference bookkeeping was poisoned"))
-    }
-
-    fn blank(&self) -> Result<std::sync::MutexGuard<'_, Blank>> {
-        self.shared.blank.lock().map_err(|_| poisoned())
-    }
-
-    /// Record that container `order` uses `names`, so no earlier container drops them.
-    fn mark<'a>(&self, names: impl IntoIterator<Item = &'a [u8]>, order: usize) -> Result<()> {
-        let mut newest = self.shared.newest.lock().map_err(|_| poisoned())?;
-        for name in names {
-            let last = newest.entry(name.to_vec()).or_default();
-            *last = (*last).max(order);
-        }
-        Ok(())
-    }
-
-    fn pin(&self, name: &[u8]) -> Result<Pin<'_>> {
-        *self.pinned()?.entry(name.to_vec()).or_default() += 1;
-        Ok(Pin {
-            pinned: &self.shared.pinned,
-            name: name.to_vec(),
-        })
-    }
-
-    fn read(&self) -> Result<RwLockReadGuard<'_, fasta::Repository>> {
-        self.shared.repository.read().map_err(|_| poisoned())
-    }
-
-    /// A held sequence, never loading one.
-    fn held_sequence(
-        &self,
-        repository: &fasta::Repository,
-        name: &[u8],
-    ) -> Option<Arc<fasta::record::Sequence>> {
-        if !self.held().ok()?.contains_key(name) {
-            return None;
-        }
-        repository.get(name).and_then(Result::ok)
-    }
-
     /// Decode every slice of `container` into owned records, in file order.
     ///
-    /// Each slice decodes once against every sequence it references. A probe with no sequences
-    /// first finds the first one it needs, so a single-reference container, or sorted input, drops
-    /// what the slice cannot use before loading more; afterwards the unused sequences are dropped.
-    /// A sequence another clone's slice still needs, or a later container already used, is kept. A
-    /// container written without the reference never loads one, and a slice that embeds its
-    /// reference regenerates MD and NM from it, as htslib does.
+    /// A slice that embeds its reference regenerates MD and NM from it, as htslib does, and one
+    /// written without the reference regenerates neither.
     pub(crate) fn decode(
         &self,
         container: &cram::io::reader::Container,
         header: &sam::Header,
         raw: &[u8],
     ) -> Result<Vec<RecordBuf>> {
-        self.decode_in_order(self.ticket(), container, header, raw)
-    }
-
-    /// The place in file order of the next container read, for [`Self::decode_in_order`].
-    pub(crate) fn ticket(&self) -> usize {
-        self.shared.tickets.fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// Decode `container`, the one at place `order` in file order, as [`Self::decode`] does.
-    pub(crate) fn decode_in_order(
-        &self,
-        order: usize,
-        container: &cram::io::reader::Container,
-        header: &sam::Header,
-        raw: &[u8],
-    ) -> Result<Vec<RecordBuf>> {
-        quietly(|| self.decode_container(order, container, header, raw)).unwrap_or_else(|| {
+        quietly(|| self.decode_container(container, header, raw)).unwrap_or_else(|| {
             Err(anyhow!(
                 "failed to decode a CRAM container of {}: it is malformed or uses a CRAM feature \
                  unmux cannot decode",
-                self.shared.path.display()
+                self.references.path.display()
             ))
         })
     }
 
     fn decode_container(
         &self,
-        order: usize,
         container: &cram::io::reader::Container,
         header: &sam::Header,
         raw: &[u8],
@@ -412,171 +302,49 @@ impl CramDecoder {
         let compression_header = container
             .compression_header()
             .context("failed to read CRAM compression header")?;
-        let regenerate = uses_external_reference(&compression_header)?;
-        let single_reference = !container.header().reference_sequence_context().is_many();
-        let sorted = is_coordinate_sorted(header);
+        let began = self.references.begin()?;
         let mut out = Vec::new();
         let landmarks = container.header().landmarks();
         let referenced =
             cram_raw::external_ids(raw).context("failed to read CRAM compression header")?;
+        let name_block =
+            cram_raw::name_block(raw).context("failed to read CRAM compression header")?;
         for (index, slice) in container.slices().enumerate() {
             let slice = slice.context("failed to read CRAM slice")?;
             let (core, external) = slice
                 .decode_blocks()
                 .context("failed to decode CRAM slice blocks")?;
-            let external = with_absent_blocks(external, &referenced);
+            let mut external = with_absent_blocks(external, &referenced);
+            mark_missing_names(&mut external, name_block);
             let embedded = embedded_bases(raw, landmarks, index, &external)?;
-            let decode = |repository: fasta::Repository| {
-                slice.records(repository, header, &compression_header, &core, &external)
-            };
-            let mut pin = None;
-            let mut probed = None;
-            if regenerate {
-                let result = decode(fasta::Repository::new(ProbeAdapter));
-                if let Some(name) = result.as_ref().err().and_then(requested) {
-                    self.mark([name], order)?;
-                    pin = Some(self.pin(name)?);
-                    if single_reference {
-                        self.retain(&HashSet::from([name]), order)?;
-                    } else if sorted {
-                        self.retain_from(header, name, order)?;
-                    }
-                }
-                probed = Some(result);
-            }
-            let repository = self.read()?;
-            let records = match probed {
-                Some(Err(error)) if requested(&error).is_some() => decode(repository.clone()),
-                Some(probed) => probed,
-                None => {
-                    let records = decode(self.blank_repository(&[])?)
-                        .context("failed to read CRAM slice records")?;
-                    let ends: Vec<(&[u8], usize)> = records
-                        .iter()
-                        .map(|record| aligned_end(header, record))
-                        .filter_map(Result::transpose)
-                        .collect::<Result<_>>()?;
-                    if sorted {
-                        self.blank()?.repository = None;
-                    }
-                    if let Some((embedded, bases)) = embedded {
-                        let end = ends.iter().map(|&(_, end)| end).max().unwrap_or(0);
-                        if end >= embedded.start + bases.len() {
-                            drop(records);
-                            out.extend(self.decode_past_embedded(
-                                (raw, landmarks, &referenced),
-                                (header, &compression_header),
-                                index,
-                                (embedded, bases),
-                                end,
-                            )?);
-                            continue;
-                        }
-                    }
-                    let covered = {
-                        let blank = self.blank()?;
-                        ends.iter()
-                            .all(|(name, end)| blank.lengths.get(*name) >= Some(end))
-                    };
-                    if covered {
-                        Ok(records)
-                    } else {
-                        drop(records);
-                        decode(self.blank_repository(&ends)?)
-                    }
-                }
-            }
-            .context("failed to read CRAM slice records")?;
-            let lengths = self.held()?.clone();
-            let mut padded: HashMap<&[u8], usize> = HashMap::new();
+            let served = Arc::<Mutex<Served>>::default();
+            let repository = fasta::Repository::new(SliceAdapter {
+                references: Arc::clone(&self.references),
+                served: Arc::clone(&served),
+            });
+            let records = slice
+                .records(&repository, header, &compression_header, &core, &external)
+                .context("failed to read CRAM slice records")?;
+            let served = served
+                .lock()
+                .map_err(|_| anyhow!("a CRAM decode thread panicked"))?;
             for record in &records {
-                if let Some((name, end)) = aligned_end(header, record)? {
-                    if lengths.get(name).is_some_and(|&length| end > length) {
-                        let length = padded.entry(name).or_default();
-                        *length = (*length).max(end);
-                    }
-                }
-            }
-            let repadded = if padded.is_empty() {
-                Vec::new()
-            } else {
-                decode(self.padded_repository(&repository, &padded)?)
-                    .context("failed to read CRAM slice records")?
-            };
-            let used = records
-                .iter()
-                .filter_map(|record| sequence_name(header, record).transpose())
-                .collect::<Result<HashSet<_>>>()?;
-            self.mark(used.iter().copied(), order)?;
-            for (i, record) in records.iter().enumerate() {
-                let name = sequence_name(header, record)?;
-                let record = match name.filter(|name| padded.contains_key(name)) {
-                    Some(_) => &repadded[i],
-                    None => record,
+                let reference = match embedded {
+                    Some((embedded, bases)) => Some((bases, embedded.start)),
+                    None => sequence_name(header, &record)?
+                        .and_then(|name| served.get(name))
+                        .map(|(sequence, start)| (sequence.as_ref(), *start)),
                 };
-                let held = name
-                    .filter(|_| regenerate && embedded.is_none())
-                    .and_then(|name| self.held_sequence(&repository, name));
-                let reference = match (embedded, &held) {
-                    (Some((embedded, bases)), _) => Some((bases, embedded.start)),
-                    (None, Some(sequence)) => Some(((**sequence).as_ref(), 1)),
-                    (None, None) => None,
-                };
-                let converted = if regenerate {
-                    owned(header, record, reference)
+                out.push(if served.is_empty() {
+                    quietly(|| owned(header, &record, reference))
+                        .unwrap_or_else(|| Err(self.unreferenced(&record)))
                 } else {
-                    quietly(|| owned(header, record, reference))
-                        .unwrap_or_else(|| Err(self.unreferenced(record)))
-                }?;
-                // A zeroed stand-in base means the record needed reference bases its slice lacks.
-                if !regenerate && converted.sequence().as_ref().contains(&0) {
-                    return Err(self.unreferenced(record));
-                }
-                out.push(converted);
+                    owned(header, &record, reference)
+                }?);
             }
-            drop((records, repadded, repository, pin));
-            self.retain(&used, order)?;
         }
+        self.references.drop_unused(began)?;
         Ok(out)
-    }
-
-    /// Decode slice `index` of container `raw` with its embedded reference padded with N to `end`.
-    fn decode_past_embedded(
-        &self,
-        (raw, landmarks, referenced): (&[u8], &[usize], &[i32]),
-        (header, compression_header): (&sam::Header, &cram::container::CompressionHeader),
-        index: usize,
-        (embedded, bases): (EmbeddedReference, &[u8]),
-        end: usize,
-    ) -> Result<Vec<RecordBuf>> {
-        let mut padded = bases.to_vec();
-        padded.resize(end + 1 - embedded.start, b'N');
-        let rebuilt = cram_raw::with_embedded_bases(raw, landmarks, index, embedded, &padded)
-            .context("failed to lengthen an embedded CRAM reference")?;
-        let mut container = cram::io::reader::Container::default();
-        cram::io::Reader::new(&rebuilt[..])
-            .read_container(&mut container)
-            .context("failed to lengthen an embedded CRAM reference")?;
-        let slice = container
-            .slices()
-            .nth(index)
-            .ok_or_else(|| anyhow!("failed to lengthen an embedded CRAM reference"))?
-            .context("failed to read CRAM slice")?;
-        let (core, external) = slice
-            .decode_blocks()
-            .context("failed to decode CRAM slice blocks")?;
-        let external = with_absent_blocks(external, referenced);
-        let repository = fasta::Repository::default();
-        let records = slice
-            .records(repository, header, compression_header, &core, &external)
-            .context("failed to read CRAM slice records")?;
-        records
-            .iter()
-            .map(|record| {
-                quietly(|| owned(header, record, Some((bases, embedded.start))))
-                    .unwrap_or_else(|| Err(self.unreferenced(record)))
-            })
-            .collect()
     }
 
     /// The error for a record that needs reference bases its slice does not carry.
@@ -584,137 +352,9 @@ impl CramDecoder {
         anyhow!(
             "CRAM record `{}` in {} needs reference bases its slice does not carry",
             record_name(record),
-            self.shared.path.display()
+            self.references.path.display()
         )
     }
-
-    /// Zeroed stand-ins as long as each header length, lengthened to reach every one of `ends`.
-    fn blank_repository(&self, ends: &[(&[u8], usize)]) -> Result<fasta::Repository> {
-        let mut blank = self.blank()?;
-        for &(name, end) in ends {
-            let length = blank.lengths.entry(name.to_vec()).or_default();
-            if end > *length {
-                *length = end;
-                blank.repository = None;
-            }
-        }
-        let lengths = blank.lengths.clone();
-        Ok(blank
-            .repository
-            .get_or_insert_with(|| fasta::Repository::new(BlankAdapter(lengths)))
-            .clone())
-    }
-
-    /// Held sequences extended with N to the given lengths, and an empty stand-in for any other.
-    fn padded_repository(
-        &self,
-        repository: &fasta::Repository,
-        padded: &HashMap<&[u8], usize>,
-    ) -> Result<fasta::Repository> {
-        let mut sequences = HashMap::new();
-        for (&name, &length) in padded {
-            let held = self
-                .held_sequence(repository, name)
-                .ok_or_else(|| anyhow!("a padded CRAM reference sequence was not held"))?;
-            let mut bases = Vec::with_capacity(length);
-            bases.extend_from_slice((*held).as_ref());
-            bases.resize(length.max(bases.len()), b'N');
-            sequences.insert(name.to_vec(), fasta::record::Sequence::from(bases));
-        }
-        Ok(fasta::Repository::new(PaddedAdapter(sequences)))
-    }
-
-    /// Drop the held sequences ahead of `first` in header order, which sorted input never revisits.
-    fn retain_from(&self, header: &sam::Header, first: &[u8], order: usize) -> Result<()> {
-        let sequences = header.reference_sequences();
-        let first = sequences.get_index_of(first);
-        let needed: Vec<Vec<u8>> = self
-            .held()?
-            .keys()
-            .filter(|name| sequences.get_index_of(name.as_slice()) >= first)
-            .cloned()
-            .collect();
-        self.retain(&needed.iter().map(Vec::as_slice).collect(), order)
-    }
-
-    /// The held sequences container `order` drops to keep only `needed`, what slices in flight
-    /// pinned and what later containers used, or none when they free less than keeping the rest
-    /// copies.
-    fn droppable(&self, needed: &HashSet<&[u8]>, order: usize) -> Result<Vec<Vec<u8>>> {
-        let held = self.held()?.clone();
-        let pinned = self.pinned()?;
-        let newest = self.shared.newest.lock().map_err(|_| poisoned())?;
-        let keep = |name: &Vec<u8>| {
-            needed.contains(name.as_slice())
-                || pinned.contains_key(name)
-                || newest.get(name).is_some_and(|&last| last > order)
-        };
-        let (kept, dropped): (Vec<_>, Vec<_>) = held.iter().partition(|(name, _)| keep(name));
-        let bases = |part: &[(&Vec<u8>, &usize)]| part.iter().map(|(_, len)| **len).sum::<usize>();
-        if dropped.is_empty() || bases(&dropped) < bases(&kept) {
-            return Ok(Vec::new());
-        }
-        Ok(dropped.into_iter().map(|(name, _)| name.clone()).collect())
-    }
-
-    /// Drop the held sequences container `order` does not need, as [`Self::droppable`] picks them.
-    fn retain(&self, needed: &HashSet<&[u8]>, order: usize) -> Result<()> {
-        if self.droppable(needed, order)?.is_empty() {
-            return Ok(());
-        }
-        let mut repository = self.shared.repository.write().map_err(|_| poisoned())?;
-        let dropped = self.droppable(needed, order)?;
-        if dropped.is_empty() {
-            return Ok(());
-        }
-        let kept: Vec<Vec<u8>> = self
-            .held()?
-            .keys()
-            .filter(|name| !dropped.contains(name))
-            .cloned()
-            .collect();
-        let carried: HashMap<Vec<u8>, Arc<fasta::record::Sequence>> = kept
-            .into_iter()
-            .filter_map(|name| Some((name.clone(), repository.get(&name)?.ok()?)))
-            .collect();
-        let names: Vec<Vec<u8>> = carried.keys().cloned().collect();
-        self.held()?.clear();
-        *repository = fasta::Repository::default();
-        *repository = loading_repository(
-            &self.shared.reference,
-            &self.shared.path,
-            &self.shared.lengths,
-            &self.shared.held,
-            carried,
-        );
-        for name in names {
-            repository
-                .get(&name)
-                .transpose()
-                .context("failed to keep a CRAM reference sequence")?;
-        }
-        Ok(())
-    }
-}
-
-fn loading_repository(
-    reference: &Option<Reference>,
-    path: &Path,
-    lengths: &Arc<HashMap<Vec<u8>, usize>>,
-    held: &Held,
-    carried: HashMap<Vec<u8>, Arc<fasta::record::Sequence>>,
-) -> fasta::Repository {
-    fasta::Repository::new(LoadingAdapter {
-        reference: reference.clone(),
-        path: path.to_path_buf(),
-        lengths: Arc::clone(lengths),
-        carried,
-        held: Arc::clone(held),
-    })
-}
-
-fn poisoned() -> anyhow::Error {
-    anyhow!("a CRAM decode thread panicked")
 }
 
 /// Read the next container of `reader` into `container`, keeping its raw bytes in the reader's
@@ -763,6 +403,26 @@ fn with_absent_blocks<'c>(
     external
 }
 
+/// Stands for a missing read name between noodles and [`owned`].
+const MISSING_NAME: u8 = 1;
+
+/// Mark each missing read name, stored as `*`, in the block and before the stop byte of `names`.
+fn mark_missing_names(
+    external: &mut [(i32, std::borrow::Cow<'_, [u8]>)],
+    names: Option<(i32, u8)>,
+) {
+    let Some((id, stop)) = names else { return };
+    // noodles gives a record without a name its number in the file, which passes for a name.
+    for (_, block) in external.iter_mut().filter(|(held, _)| *held == id) {
+        let missing: Vec<usize> = memchr::memmem::find_iter(block, &[b'*', stop])
+            .filter(|&at| at == 0 || block[at - 1] == stop)
+            .collect();
+        for at in missing {
+            block.to_mut()[at] = MISSING_NAME;
+        }
+    }
+}
+
 /// The reference the slice at `index` of container `raw` embeds, with its bases from `external`.
 fn embedded_bases<'a>(
     raw: &[u8],
@@ -780,19 +440,6 @@ fn embedded_bases<'a>(
         .iter()
         .find(|(id, _)| *id == embedded.content_id)
         .map(|(_, bases)| (embedded, bases.as_ref())))
-}
-
-/// Whether a container's slices decode against the external reference: the compression header's
-/// `RR` flag, which noodles parses but keeps private, so it is read from the header's debug form.
-fn uses_external_reference(
-    compression_header: &cram::container::CompressionHeader,
-) -> Result<bool> {
-    const FLAG: &str = "external_reference_sequence_is_required: ";
-    let debug = format!("{compression_header:?}");
-    let at = debug
-        .find(FLAG)
-        .ok_or_else(|| anyhow!("failed to read the reference flag of a CRAM compression header"))?;
-    Ok(debug[at + FLAG.len()..].starts_with("true"))
 }
 
 /// Whether the header declares the records sorted by coordinate.
@@ -819,18 +466,6 @@ fn sequence_name<'h>(
         .reference_sequences()
         .get_index(id)
         .map(|(name, _)| name.as_ref()))
-}
-
-/// The sequence a mapped record is aligned to and its alignment end.
-fn aligned_end<'h>(
-    header: &'h sam::Header,
-    record: &cram::Record<'_>,
-) -> Result<Option<(&'h [u8], usize)>> {
-    let Some(name) = sequence_name(header, record)? else {
-        return Ok(None);
-    };
-    let end = record.alignment_end().transpose()?;
-    Ok(end.map(|end| (name, usize::from(end))))
 }
 
 /// A record's name, for messages.
@@ -874,8 +509,7 @@ fn owned(
     if record.flags().is_unmapped() && record.mapping_quality().is_none() {
         *record.mapping_quality_mut() = MappingQuality::new(0);
     }
-    // htslib writes a missing name to CRAM as `*`, which noodles decodes as a name.
-    if record.name().is_some_and(|name| name == "*") {
+    if record.name().is_some_and(|name| **name == [MISSING_NAME]) {
         *record.name_mut() = None;
     }
     record.sequence_mut().as_mut().make_ascii_uppercase();
@@ -1065,7 +699,7 @@ mod tests {
                     .decode(&container, &header, reader.get_ref().bytes())
                     .unwrap(),
             );
-            most = most.max(decoder.read().unwrap().len());
+            most = most.max(decoder.references.held().unwrap().sequences.len());
         }
         (records, most)
     }
@@ -1145,28 +779,6 @@ mod tests {
     }
 
     #[test]
-    fn test_the_reference_flag_is_read_from_the_compression_header() {
-        for (name, external) in [
-            ("contigs.cram", true),
-            ("contigs.multi-ref.cram", true),
-            ("contigs.no-ref.cram", false),
-            ("contigs.embedded-ref.cram", false),
-        ] {
-            let mut reader =
-                cram::io::Reader::new(Recorder::new(File::open(test_data(name)).unwrap()));
-            reader.read_header().unwrap();
-            let mut container = cram::io::reader::Container::default();
-            read_container(&mut reader, &mut container).unwrap();
-            let compression_header = container.compression_header().unwrap();
-            assert_eq!(
-                uses_external_reference(&compression_header).unwrap(),
-                external,
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
     fn test_slices_without_the_external_reference_get_no_md_or_nm() {
         let (records, _) = decode_all("contigs.mixed-ref.cram");
         let with_md = |records: &[RecordBuf]| {
@@ -1200,7 +812,7 @@ mod tests {
                 );
             }
             assert_eq!(records.len(), 29);
-            assert!(decoder.read().unwrap().is_empty());
+            assert!(decoder.references.held().unwrap().sequences.is_empty());
             assert!(records
                 .iter()
                 .all(|record| !record.sequence().as_ref().contains(&0)));
@@ -1257,60 +869,26 @@ mod tests {
     }
 
     #[test]
-    fn test_a_container_rebuilt_with_longer_embedded_bases_keeps_every_slice() {
-        let path = test_data("contigs.embedded-ref.slices.cram");
-        let mut reader = cram::io::Reader::new(Recorder::new(File::open(path).unwrap()));
-        let header = reader.read_header().unwrap();
+    fn test_single_reference_slices_hold_a_sequence_only_when_unsorted() {
+        let path = test_data("contigs.cram");
+        let mut reader = cram::io::Reader::new(Recorder::new(File::open(&path).unwrap()));
+        let mut header = reader.read_header().unwrap();
         let mut container = cram::io::reader::Container::default();
         read_container(&mut reader, &mut container).unwrap();
-        let raw = reader.get_ref().bytes().to_vec();
-        let landmarks = container.header().landmarks().to_vec();
-        let decode = |container: &cram::io::reader::Container| {
-            let compression_header = container.compression_header().unwrap();
-            let mut names = Vec::new();
-            let mut embedded = Vec::new();
-            for slice in container.slices() {
-                let slice = slice.unwrap();
-                let (core, external) = slice.decode_blocks().unwrap();
-                let records = slice
-                    .records(
-                        fasta::Repository::default(),
-                        &header,
-                        &compression_header,
-                        &core,
-                        &external,
-                    )
-                    .unwrap();
-                names.extend(records.iter().map(record_name));
-                embedded.push(
-                    external
-                        .iter()
-                        .find(|(id, _)| *id == 10)
-                        .unwrap()
-                        .1
-                        .to_vec(),
-                );
-            }
-            (names, embedded)
+        let raw = reader.get_ref().bytes();
+        let decode = |header: &sam::Header| {
+            let reference = Reference::open(&test_data("contigs.fa"), false, 1).unwrap();
+            let decoder = CramDecoder::new(Some(reference), &path, header);
+            let records = decoder.decode(&container, header, raw).unwrap();
+            (records, held(&decoder))
         };
-        let (names, mut embedded) = decode(&container);
-        let slice = cram_raw::slice(&raw, &landmarks, 1).unwrap();
-        let reference = cram_raw::embedded_reference(slice).unwrap().unwrap();
-        embedded[1].extend_from_slice(b"NNNNNNN");
-        let rebuilt =
-            cram_raw::with_embedded_bases(&raw, &landmarks, 1, reference, &embedded[1]).unwrap();
-        let mut container = cram::io::reader::Container::default();
-        cram::io::Reader::new(&rebuilt[..])
-            .read_container(&mut container)
-            .unwrap();
-        assert_eq!(decode(&container), (names, embedded));
-    }
-
-    #[test]
-    fn test_single_reference_slices_keep_one_sequence() {
-        let (records, most) = decode_all("contigs.cram");
-        assert_eq!(records.len(), 29);
-        assert_eq!(most, 1);
+        let (sorted, none) = decode(&header);
+        assert_eq!(sorted.len(), 24);
+        assert!(none.is_empty());
+        *header.header_mut() = None;
+        let (unsorted, one) = decode(&header);
+        assert_eq!(unsorted, sorted);
+        assert_eq!(one, ["ctgA"]);
     }
 
     #[test]
@@ -1319,42 +897,6 @@ mod tests {
         let (multi, most) = decode_all("contigs.multi-ref.cram");
         assert_eq!(multi, single);
         assert_eq!(most, 3);
-    }
-
-    #[test]
-    fn test_retain_drops_unneeded_sequences_unless_keeping_the_rest_costs_more() {
-        let reference = Reference::open(&test_data("contigs.fa"), false, 1).unwrap();
-        let path = test_data("contigs.cram");
-        let header = cram::io::Reader::new(Recorder::new(File::open(&path).unwrap()))
-            .read_header()
-            .unwrap();
-        let decoder = CramDecoder::new(Some(reference), &path, &header);
-        let load = |decoder: &CramDecoder, name: &[u8]| {
-            decoder.read().unwrap().get(name).unwrap().unwrap();
-        };
-        let held = |decoder: &CramDecoder| {
-            let mut names: Vec<Vec<u8>> = decoder.held().unwrap().keys().cloned().collect();
-            names.sort();
-            names
-        };
-        load(&decoder, b"ctgA");
-        load(&decoder, b"ctgB");
-        decoder.retain(&HashSet::from([&b"ctgA"[..]]), 0).unwrap();
-        assert_eq!(held(&decoder), [b"ctgA".to_vec(), b"ctgB".to_vec()]);
-        decoder.retain(&HashSet::from([&b"ctgB"[..]]), 0).unwrap();
-        assert_eq!(held(&decoder), [b"ctgB".to_vec()]);
-        let repository = decoder.read().unwrap().clone();
-        assert_eq!(repository.len(), 1);
-        assert_eq!(
-            decoder.held_sequence(&repository, b"ctgB").unwrap().len(),
-            200
-        );
-        decoder.retain(&HashSet::new(), 0).unwrap();
-        let repository = decoder.read().unwrap().clone();
-        assert!(held(&decoder).is_empty());
-        assert!(repository.is_empty());
-        assert!(decoder.held_sequence(&repository, b"ctgA").is_none());
-        assert!(repository.is_empty());
     }
 
     /// A decoder for the test CRAM `name` against the test FASTA.
@@ -1367,32 +909,49 @@ mod tests {
         CramDecoder::new(Some(reference), &path, &header)
     }
 
-    #[test]
-    fn test_retain_keeps_sequences_pinned_by_slices_in_flight() {
-        let decoder = test_decoder("contigs.cram");
-        for name in [&b"ctgA"[..], b"ctgB"] {
-            decoder.read().unwrap().get(name).unwrap().unwrap();
-        }
-        let pin = decoder.pin(b"ctgA").unwrap();
-        decoder.retain(&HashSet::new(), 0).unwrap();
-        assert_eq!(decoder.held().unwrap().len(), 2);
-        drop(pin);
-        decoder.retain(&HashSet::new(), 0).unwrap();
-        assert!(decoder.held().unwrap().is_empty());
+    /// The names of the sequences `decoder` holds, sorted.
+    fn held(decoder: &CramDecoder) -> Vec<String> {
+        let held = decoder.references.held().unwrap();
+        let names = held.sequences.keys();
+        let mut names: Vec<String> = names
+            .map(|name| String::from_utf8(name.clone()).unwrap())
+            .collect();
+        names.sort();
+        names
     }
 
     #[test]
-    fn test_retain_keeps_sequences_a_later_container_used() {
-        let decoder = test_decoder("contigs.cram");
-        for name in [&b"ctgA"[..], b"ctgB"] {
-            decoder.read().unwrap().get(name).unwrap().unwrap();
-        }
-        decoder.mark([&b"ctgB"[..]], 5).unwrap();
-        decoder.retain(&HashSet::new(), 3).unwrap();
-        let held: Vec<Vec<u8>> = decoder.held().unwrap().keys().cloned().collect();
-        assert_eq!(held, [b"ctgB".to_vec()]);
-        decoder.retain(&HashSet::new(), 5).unwrap();
-        assert!(decoder.held().unwrap().is_empty());
+    fn test_unused_sequences_are_dropped_unless_keeping_the_rest_costs_more() {
+        let decoder = test_decoder("contigs.multi-ref.cram");
+        let references = &decoder.references;
+        let began = references.begin().unwrap();
+        references.whole(b"ctgA").unwrap();
+        assert_eq!(references.whole(b"ctgB").unwrap().len(), 200);
+        references.drop_unused(began).unwrap();
+        assert_eq!(held(&decoder), ["ctgA", "ctgB"]);
+        let began = references.begin().unwrap();
+        references.whole(b"ctgA").unwrap();
+        references.drop_unused(began).unwrap();
+        assert_eq!(held(&decoder), ["ctgA", "ctgB"]);
+        let began = references.begin().unwrap();
+        references.whole(b"ctgB").unwrap();
+        references.drop_unused(began).unwrap();
+        assert_eq!(held(&decoder), ["ctgB"]);
+    }
+
+    #[test]
+    fn test_a_container_keeps_the_sequences_used_since_it_began() {
+        let decoder = test_decoder("contigs.multi-ref.cram");
+        let references = &decoder.references;
+        let first = references.begin().unwrap();
+        references.whole(b"ctgA").unwrap();
+        let second = references.begin().unwrap();
+        references.whole(b"ctgB").unwrap();
+        references.drop_unused(first).unwrap();
+        assert_eq!(held(&decoder), ["ctgA", "ctgB"]);
+        references.whole(b"ctgA").unwrap();
+        references.drop_unused(second).unwrap();
+        assert_eq!(held(&decoder), ["ctgA", "ctgB"]);
     }
 
     #[test]
@@ -1428,8 +987,10 @@ mod tests {
                 handles.into_iter().map(|h| h.join().unwrap()).collect()
             });
             assert_eq!(decoded.concat(), single, "{name}");
-            assert!(decoder.held().unwrap().len() <= 3, "{name}");
-            assert!(decoder.pinned().unwrap().is_empty(), "{name}");
+            assert!(
+                decoder.references.held().unwrap().sequences.len() <= 3,
+                "{name}"
+            );
         }
     }
 
@@ -1599,9 +1160,9 @@ mod tests {
     fn test_a_panic_inside_noodles_becomes_an_error() {
         let path = test_data("contigs.cram");
         let mut reader = cram::io::Reader::new(Recorder::new(File::open(&path).unwrap()));
-        let header = reader.read_header().unwrap();
-        let reference = Reference::open(&test_data("contigs.short.fa"), false, 1).unwrap();
-        let decoder = CramDecoder::new(Some(reference), &path, &sam::Header::default());
+        reader.read_header().unwrap();
+        let header = sam::Header::default();
+        let decoder = CramDecoder::new(None, &path, &header);
         let mut container = cram::io::reader::Container::default();
         read_container(&mut reader, &mut container).unwrap();
         let error = decoder
@@ -1667,7 +1228,10 @@ mod tests {
         )
         .unwrap();
         let reference = Reference::open(&path, true, 1).unwrap();
-        assert_eq!(&reference.sequence(b"a").unwrap()[..], b"ACGT");
+        assert_eq!(
+            reference.bases(b"a", Interval::from(..)).unwrap().as_ref(),
+            b"ACGT"
+        );
     }
 
     #[test]
@@ -1693,7 +1257,10 @@ mod tests {
     #[test]
     fn test_reference_reads_a_whole_sequence() {
         let reference = Reference::open(&test_data("contigs.fa"), false, 1).unwrap();
-        assert_eq!(reference.sequence(b"ctgB").unwrap().len(), 200);
-        assert!(reference.sequence(b"missing").is_err());
+        assert_eq!(
+            reference.bases(b"ctgB", Interval::from(..)).unwrap().len(),
+            200
+        );
+        assert!(reference.bases(b"missing", Interval::from(..)).is_err());
     }
 }

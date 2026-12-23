@@ -1,7 +1,7 @@
-//! The raw bytes of CRAM 3 containers, for header fields noodles keeps private or writes amiss.
+//! The raw bytes of CRAM 3 containers, for header fields noodles keeps private.
 
 use std::borrow::Cow;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 
 /// A reader that keeps a copy of every byte read since the last [`Recorder::clear`].
 pub(crate) struct Recorder<R> {
@@ -40,20 +40,10 @@ impl<R: Read> Read for Recorder<R> {
 
 const RAW: u8 = 0;
 const COMPRESSION_HEADER: u8 = 1;
-const EXTERNAL_DATA: u8 = 4;
 
 const EXTERNAL_ENCODING: i32 = 1;
 const BYTE_ARRAY_LEN_ENCODING: i32 = 4;
 const BYTE_ARRAY_STOP_ENCODING: i32 = 5;
-
-/// The length of the file definition that opens a CRAM file, ahead of its containers.
-const FILE_DEFINITION_LEN: usize = 26;
-
-/// The tag dictionary key of a string RG tag.
-const READ_GROUP_TAG: [u8; 3] = *b"RGZ";
-
-/// The content id of the external block that holds the values of string RG tags.
-const READ_GROUP_BLOCK: i32 = i32::from_be_bytes([0, b'R', b'G', b'Z']);
 
 /// The reference bases a slice embeds: the external block that holds them and the first position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -246,7 +236,7 @@ fn rebuilt(header: &[u8], landmarks: &[usize], body: &[u8]) -> io::Result<Vec<u8
 /// An uncompressed compression header, its data series and tag encodings by key.
 struct CompressionHeader<'a> {
     content_id: i32,
-    preservation_map: Cow<'a, [u8]>,
+    preservation_map: &'a [u8],
     data_series: Vec<([u8; 2], Cow<'a, [u8]>)>,
     tags: Vec<(i32, &'a [u8])>,
 }
@@ -260,7 +250,7 @@ impl<'a> CompressionHeader<'a> {
             return Ok(None);
         }
         let mut data = block.data;
-        let preservation_map = Cow::Borrowed(sized(&mut data)?);
+        let preservation_map = sized(&mut data)?;
         let mut map = sized(&mut data)?;
         let mut data_series = Vec::new();
         for _ in 0..read_itf8(&mut map)? {
@@ -295,7 +285,7 @@ impl<'a> CompressionHeader<'a> {
     /// This compression header as an uncompressed block.
     fn to_block(&self) -> io::Result<Vec<u8>> {
         let mut data = Vec::new();
-        write_sized(&mut data, &self.preservation_map)?;
+        write_sized(&mut data, self.preservation_map)?;
         let mut map = Vec::new();
         write_itf8(&mut map, count(self.data_series.len())?);
         for (key, encoding) in &self.data_series {
@@ -321,6 +311,25 @@ pub(crate) fn external_ids(raw: &[u8]) -> io::Result<Vec<i32>> {
         Some((header, _)) => header.external_ids(),
         None => Ok(Vec::new()),
     }
+}
+
+/// The external block that holds the read names of container `raw` and the byte that ends each.
+pub(crate) fn name_block(raw: &[u8]) -> io::Result<Option<(i32, u8)>> {
+    let (_, body) = split(raw)?;
+    let header = CompressionHeader::read(body)?.map(|(header, _)| header);
+    let series = header.iter().flat_map(|header| &header.data_series);
+    let Some((_, mut names)) = series
+        .map(|(key, encoding)| (key, &encoding[..]))
+        .find(|(key, _)| *key == b"RN")
+    else {
+        return Ok(None);
+    };
+    if read_itf8(&mut names)? != BYTE_ARRAY_STOP_ENCODING {
+        return Ok(None);
+    }
+    let mut parameters = sized(&mut names)?;
+    let stop = byte(&mut parameters)?;
+    Ok(Some((read_itf8(&mut parameters)?, stop)))
 }
 
 /// Container `raw` rebuilt to read the data series of `keys` it lacks from a new external block.
@@ -358,194 +367,6 @@ pub(crate) fn declaring(
         .collect::<Option<Vec<usize>>>()
         .ok_or_else(|| invalid("a CRAM slice starts inside the compression header"))?;
     rebuilt(header, &landmarks, &[&block[..], &body[len..]].concat()).map(Some)
-}
-
-/// A writer that passes the CRAM noodles writes through without RG tags, in content id order.
-pub(crate) struct Rewriter<W> {
-    inner: W,
-    pending: Vec<u8>,
-    written: usize,
-}
-
-impl<W> Rewriter<W> {
-    pub(crate) fn new(inner: W) -> Self {
-        Self {
-            inner,
-            pending: Vec::new(),
-            written: 0,
-        }
-    }
-
-    /// The inner writer, once every container written to this one has passed through.
-    pub(crate) fn into_inner(self) -> io::Result<W> {
-        match self.pending.is_empty() {
-            true => Ok(self.inner),
-            false => Err(invalid("a CRAM container was left unfinished")),
-        }
-    }
-
-    /// The length of the file definition or container that opens the pending bytes, once whole.
-    fn whole(&self) -> Option<usize> {
-        let len = match self.written {
-            0 => FILE_DEFINITION_LEN,
-            _ => {
-                let (header, body, _) = container_header(&self.pending).ok()?;
-                header + body
-            }
-        };
-        (self.pending.len() >= len).then_some(len)
-    }
-}
-
-impl<W: Write> Write for Rewriter<W> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.pending.extend_from_slice(buf);
-        while let Some(len) = self.whole() {
-            let unit = &self.pending[..len];
-            // The file definition and the container of the SAM header pass through as they are.
-            match self.written {
-                0 | 1 => self.inner.write_all(unit)?,
-                _ => self.inner.write_all(&canonical(unit)?)?,
-            }
-            self.pending.drain(..len);
-            self.written += 1;
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
-}
-
-/// The header length, body length and landmarks of the container header that opens `src`.
-fn container_header(src: &[u8]) -> io::Result<(usize, usize, Vec<usize>)> {
-    let body = src
-        .first_chunk::<4>()
-        .and_then(|length| usize::try_from(i32::from_le_bytes(*length)).ok())
-        .ok_or_else(|| invalid("a CRAM container header ends early"))?;
-    let mut fields = &src[4..];
-    for _ in 0..4 {
-        read_itf8(&mut fields)?;
-    }
-    skip_ltf8(&mut fields)?;
-    skip_ltf8(&mut fields)?;
-    read_itf8(&mut fields)?;
-    let landmarks = (0..read_itf8(&mut fields)?)
-        .map(|_| {
-            usize::try_from(read_itf8(&mut fields)?).map_err(|_| invalid("a negative landmark"))
-        })
-        .collect::<io::Result<Vec<usize>>>()?;
-    bytes(&mut fields, 4)?;
-    Ok((src.len() - fields.len(), body, landmarks))
-}
-
-/// Data container `raw` without RG tags, which its RG data series repeats, in content id order.
-fn canonical(raw: &[u8]) -> io::Result<Cow<'_, [u8]>> {
-    let (header, body) = split(raw)?;
-    let (_, _, landmarks) = container_header(header)?;
-    if landmarks.is_empty() {
-        return Ok(Cow::Borrowed(raw));
-    }
-    let mut compression_header = CompressionHeader::read(body)?
-        .map(|(header, _)| header)
-        .ok_or_else(|| invalid("a CRAM compression header is compressed"))?;
-    if compression_header
-        .tags
-        .iter()
-        .any(|&(key, _)| key == READ_GROUP_BLOCK)
-    {
-        compression_header
-            .tags
-            .retain(|&(key, _)| key != READ_GROUP_BLOCK);
-        let map = without_tag(&compression_header.preservation_map, READ_GROUP_TAG)?;
-        compression_header.preservation_map = Cow::Owned(map);
-    }
-    // noodles orders the tag encodings, like the blocks of a slice, by a randomly seeded hash.
-    compression_header.tags.sort_by_key(|&(key, _)| key);
-    let mut new_body = compression_header.to_block()?;
-    let mut new_landmarks = Vec::with_capacity(landmarks.len());
-    for (i, &start) in landmarks.iter().enumerate() {
-        let end = landmarks.get(i + 1).copied().unwrap_or(body.len());
-        let slice = body
-            .get(start..end)
-            .ok_or_else(|| invalid("a CRAM landmark is out of range"))?;
-        new_landmarks.push(new_body.len());
-        new_body.extend(canonical_slice(slice)?);
-    }
-    rebuilt(header, &new_landmarks, &new_body).map(Cow::Owned)
-}
-
-/// Preservation map `map` with tag `key` dropped from every line of its tag dictionary.
-fn without_tag(mut map: &[u8], key: [u8; 3]) -> io::Result<Vec<u8>> {
-    let entries = read_itf8(&mut map)?;
-    let mut out = Vec::with_capacity(map.len());
-    write_itf8(&mut out, entries);
-    for _ in 0..entries {
-        let name = bytes(&mut map, 2)?;
-        out.extend_from_slice(name);
-        match name {
-            b"RN" | b"AP" | b"RR" => out.push(byte(&mut map)?),
-            b"SM" => out.extend_from_slice(bytes(&mut map, 5)?),
-            b"TD" => {
-                let mut dictionary = Vec::new();
-                for line in sized(&mut map)?.split_inclusive(|&b| b == 0) {
-                    let malformed = || invalid("a CRAM tag line is malformed");
-                    let tags = line.strip_suffix(&[0]).ok_or_else(malformed)?;
-                    let (tags, []) = tags.as_chunks::<3>() else {
-                        return Err(malformed());
-                    };
-                    dictionary.extend(tags.iter().filter(|&&tag| tag != key).flatten());
-                    dictionary.push(0);
-                }
-                write_sized(&mut out, &dictionary)?;
-            }
-            _ => return Err(invalid("a CRAM preservation map holds an unknown key")),
-        }
-    }
-    Ok(out)
-}
-
-/// Slice `raw` without a block of RG tag values, its core block first and the rest by content id.
-fn canonical_slice(raw: &[u8]) -> io::Result<Vec<u8>> {
-    let mut src = raw;
-    let header = read_block(&mut src)?;
-    if header.method != RAW {
-        return Err(invalid("a CRAM slice header is compressed"));
-    }
-    let mut fields = header.data;
-    for _ in 0..4 {
-        read_itf8(&mut fields)?;
-    }
-    skip_ltf8(&mut fields)?;
-    let kept = &header.data[..header.data.len() - fields.len()];
-    read_itf8(&mut fields)?;
-    for _ in 0..read_itf8(&mut fields)? {
-        read_itf8(&mut fields)?;
-    }
-    let mut blocks = Vec::new();
-    while !src.is_empty() {
-        let start = src;
-        let block = read_block(&mut src)?;
-        let external = block.content_type == EXTERNAL_DATA;
-        if !external || block.content_id != READ_GROUP_BLOCK {
-            let bytes = &start[..start.len() - src.len()];
-            blocks.push((external, block.content_id, bytes));
-        }
-    }
-    blocks.sort_by_key(|&(external, id, _)| (external, id));
-    let mut data = kept.to_vec();
-    write_itf8(&mut data, count(blocks.len())?);
-    write_itf8(&mut data, count(blocks.len())?);
-    for &(_, id, _) in &blocks {
-        write_itf8(&mut data, id);
-    }
-    data.extend_from_slice(fields);
-    let mut out = block(header.content_type, header.content_id, &data)?;
-    for (_, _, bytes) in blocks {
-        out.extend_from_slice(bytes);
-    }
-    Ok(out)
 }
 
 /// The reference a slice embeds, read from its raw bytes, if it embeds one in a raw slice header.
@@ -599,49 +420,6 @@ pub(crate) fn slice<'a>(
     let end = landmarks.get(landmark + 1).copied().unwrap_or(body.len());
     body.get(start..end)
         .ok_or_else(|| invalid("a CRAM landmark is out of range"))
-}
-
-/// Container `raw` rebuilt so the slice at `landmark` embeds `bases` as its reference.
-pub(crate) fn with_embedded_bases(
-    raw: &[u8],
-    landmarks: &[usize],
-    landmark: usize,
-    embedded: EmbeddedReference,
-    bases: &[u8],
-) -> io::Result<Vec<u8>> {
-    let (header, body) = split(raw)?;
-    let start = *landmarks
-        .get(landmark)
-        .ok_or_else(|| invalid("a CRAM slice has no landmark"))?;
-    let end = landmarks.get(landmark + 1).copied().unwrap_or(body.len());
-    let mut src = body
-        .get(start..end)
-        .ok_or_else(|| invalid("a CRAM landmark is out of range"))?;
-    let (at, len) = loop {
-        let before = src.len();
-        let block = read_block(&mut src)?;
-        if block.content_type == EXTERNAL_DATA && block.content_id == embedded.content_id {
-            break (end - before, before - src.len());
-        }
-        if src.is_empty() {
-            return Err(invalid("a CRAM slice lacks its embedded reference block"));
-        }
-    };
-
-    let block = block(EXTERNAL_DATA, embedded.content_id, bases)?;
-    let mut new_body = Vec::with_capacity(body.len() + block.len());
-    new_body.extend_from_slice(&body[..at]);
-    new_body.extend_from_slice(&block);
-    new_body.extend_from_slice(&body[at + len..]);
-    let grown = |&offset: &usize| {
-        if offset > start {
-            offset + block.len() - len
-        } else {
-            offset
-        }
-    };
-    let landmarks: Vec<usize> = landmarks.iter().map(grown).collect();
-    rebuilt(header, &landmarks, &new_body)
 }
 
 #[cfg(test)]
@@ -749,134 +527,5 @@ mod tests {
             .read_container(&mut reread)
             .unwrap();
         assert_eq!(slice_blocks(&reread), slice_blocks(&container));
-    }
-
-    /// A CRAM that noodles writes of `n` unmapped records with string `tags`, RG of read group rg1.
-    fn noodles_cram(n: usize, tags: &[[u8; 2]]) -> Vec<u8> {
-        use noodles::sam::alignment::io::Write as _;
-        use noodles::sam::alignment::record::data::field::Tag;
-        use noodles::sam::alignment::record::Flags;
-        use noodles::sam::alignment::record_buf::{QualityScores, Sequence};
-        use noodles::sam::alignment::RecordBuf;
-        use noodles::sam::header::record::value::Map;
-
-        let header = noodles::sam::Header::builder()
-            .add_read_group("rg1", Map::default())
-            .build();
-        let mut writer = noodles::cram::io::Writer::new(Vec::new());
-        writer.write_header(&header).unwrap();
-        for i in 0..n {
-            let data = tags.iter().map(|&[a, b]| match Tag::new(a, b) {
-                Tag::READ_GROUP => (Tag::READ_GROUP, "rg1".into()),
-                tag => (tag, format!("x{i}").into()),
-            });
-            let record = RecordBuf::builder()
-                .set_name(format!("r{i}"))
-                .set_flags(Flags::UNMAPPED)
-                .set_sequence(Sequence::from(b"ACGT".to_vec()))
-                .set_quality_scores(QualityScores::from(vec![30; 4]))
-                .set_data(data.collect())
-                .build();
-            writer.write_alignment_record(&header, &record).unwrap();
-        }
-        writer.try_finish(&header).unwrap();
-        writer.into_inner()
-    }
-
-    /// The bytes a [`Rewriter`] writes for `cram`, taken in writes of `chunk` bytes.
-    fn rewritten(cram: &[u8], chunk: usize) -> Vec<u8> {
-        let mut rewriter = Rewriter::new(Vec::new());
-        for part in cram.chunks(chunk) {
-            rewriter.write_all(part).unwrap();
-        }
-        rewriter.into_inner().unwrap()
-    }
-
-    /// The records of `cram` as noodles reads them whole, and how many fields it decodes for each.
-    fn records(cram: &[u8]) -> (Vec<noodles::sam::alignment::RecordBuf>, Vec<usize>) {
-        use noodles::sam::alignment::Record as _;
-        let mut reader = noodles::cram::io::Reader::new(cram);
-        let header = reader.read_header().unwrap();
-        let mut fields = Vec::new();
-        let mut container = noodles::cram::io::reader::Container::default();
-        while reader.read_container(&mut container).unwrap() != 0 {
-            let compression_header = container.compression_header().unwrap();
-            for slice in container.slices() {
-                let slice = slice.unwrap();
-                let (core, external) = slice.decode_blocks().unwrap();
-                let repository = noodles::fasta::Repository::default();
-                let records = slice
-                    .records(repository, &header, &compression_header, &core, &external)
-                    .unwrap();
-                fields.extend(records.iter().map(|record| record.data().iter().count()));
-            }
-        }
-        let mut reader = noodles::cram::io::Reader::new(cram);
-        let header = reader.read_header().unwrap();
-        let whole = reader.records(&header).map(Result::unwrap).collect();
-        (whole, fields)
-    }
-
-    /// The containers of `cram` after its file definition, the SAM header container first.
-    fn containers(cram: &[u8]) -> Vec<&[u8]> {
-        let mut src = &cram[FILE_DEFINITION_LEN..];
-        let mut containers = Vec::new();
-        while !src.is_empty() {
-            let (header, body, _) = container_header(src).unwrap();
-            let (container, rest) = src.split_at(header + body);
-            containers.push(container);
-            src = rest;
-        }
-        containers
-    }
-
-    #[test]
-    fn test_the_rewriter_drops_read_group_tags_and_keeps_every_other_field() {
-        let cram = noodles_cram(10_250, &[*b"XY", *b"RG"]);
-        let (whole, fields) = records(&cram);
-        assert!(fields.iter().all(|&n| n == 3));
-        for chunk in [1, 7, cram.len()] {
-            let (rewritten, fields) = records(&rewritten(&cram, chunk));
-            assert_eq!(rewritten, whole, "{chunk}");
-            assert!(fields.iter().all(|&n| n == 2), "{chunk}");
-        }
-    }
-
-    #[test]
-    fn test_the_rewriter_keeps_a_cram_without_read_group_tags_and_its_own_output() {
-        let cram = noodles_cram(3, &[*b"XY"]);
-        let once = rewritten(&cram, 5);
-        assert_eq!(records(&once), records(&cram));
-        assert_eq!(rewritten(&once, 5), once);
-    }
-
-    #[test]
-    fn test_the_rewriter_orders_tag_encodings_and_slice_blocks_by_content_id() {
-        let once = rewritten(&noodles_cram(3, &[*b"XC", *b"XA", *b"RG", *b"XB"]), 5);
-        let (_, body) = split(containers(&once)[1]).unwrap();
-        let (compression_header, len) = CompressionHeader::read(body).unwrap().unwrap();
-        let keys: Vec<i32> = compression_header
-            .tags
-            .iter()
-            .map(|&(key, _)| key)
-            .collect();
-        let tag = |name: &[u8; 2]| i32::from_be_bytes([0, name[0], name[1], b'Z']);
-        assert_eq!(keys, [tag(b"XA"), tag(b"XB"), tag(b"XC")]);
-        let mut src = &body[len..];
-        read_block(&mut src).unwrap();
-        let mut ids = Vec::new();
-        while !src.is_empty() {
-            ids.push(read_block(&mut src).unwrap().content_id);
-        }
-        assert_eq!(ids[0], 0);
-        assert!(ids.is_sorted(), "{ids:?}");
-    }
-
-    #[test]
-    fn test_the_rewriter_refuses_to_finish_inside_a_container() {
-        let cram = noodles_cram(3, &[*b"XY", *b"RG"]);
-        let mut rewriter = Rewriter::new(Vec::new());
-        rewriter.write_all(&cram[..cram.len() - 1]).unwrap();
-        assert!(rewriter.into_inner().is_err());
     }
 }

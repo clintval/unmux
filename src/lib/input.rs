@@ -353,52 +353,6 @@ fn decode_raw_bam(raw: &[u8], record: &mut RecordBuf) -> Result<()> {
     Ok(())
 }
 
-/// A multithreaded BGZF reader that reports, at end of input, a read error its
-/// reader thread hit (a truncated or unreadable frame).
-struct CheckedBgzf {
-    inner: bgzf::io::MultithreadedReader<Box<dyn BufRead + Send>>,
-    finished: bool,
-}
-
-impl CheckedBgzf {
-    fn new(workers: NonZero<usize>, reader: Box<dyn BufRead + Send>) -> Self {
-        Self {
-            inner: bgzf::io::MultithreadedReader::with_worker_count(workers, reader),
-            finished: false,
-        }
-    }
-}
-
-impl Read for CheckedBgzf {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let available = self.fill_buf()?;
-        let n = available.len().min(buf.len());
-        buf[..n].copy_from_slice(&available[..n]);
-        self.consume(n);
-        Ok(n)
-    }
-}
-
-impl BufRead for CheckedBgzf {
-    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        if self.finished {
-            return Ok(&[]);
-        }
-        if self.inner.fill_buf()?.is_empty() {
-            self.finished = true;
-            self.inner.finish()?;
-            return Ok(&[]);
-        }
-        self.inner.fill_buf()
-    }
-
-    fn consume(&mut self, amt: usize) {
-        if !self.finished {
-            self.inner.consume(amt);
-        }
-    }
-}
-
 /// The empty block that ends a well-formed BGZF stream.
 const BGZF_EOF: [u8; 28] = [
     0x1f, 0x8b, 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x06, 0x00, 0x42, 0x43, 0x02, 0x00,
@@ -633,13 +587,11 @@ enum FormatReader {
         record: fastq::Record,
     },
     /// FASTA (gzip-decoded if needed). The `definition` line buffer is reused
-    /// across reads (noodles `read_definition` appends, so it is cleared each
-    /// call); the sequence is owned per record.
+    /// across reads; the sequence is owned per record.
     Fasta {
         /// The record reader.
         reader: fasta::io::Reader<Box<dyn BufRead + Send>>,
-        /// The reused definition-line buffer (cleared before each
-        /// `read_definition`).
+        /// The reused definition-line buffer (cleared before each line).
         definition: String,
     },
     /// Text SAM (gzip-decoded if needed).
@@ -729,7 +681,6 @@ impl CramContainers {
         workers: NonZero<usize>,
     ) -> Result<Self> {
         type Job = (
-            usize,
             cram::io::reader::Container,
             Vec<u8>,
             crossbeam_channel::Sender<Result<Option<Vec<RecordBuf>>>>,
@@ -744,14 +695,13 @@ impl CramContainers {
             std::thread::Builder::new()
                 .stack_size(CRAM_DECODE_STACK)
                 .spawn(move || {
-                    for (order, container, raw, result_tx) in job_rx {
-                        let decoded = decoder.decode_in_order(order, &container, &header, &raw);
+                    for (container, raw, result_tx) in job_rx {
+                        let decoded = decoder.decode(&container, &header, &raw);
                         let _ = result_tx.send(decoded.map(Some));
                     }
                 })
                 .context("failed to start a CRAM decode thread")?;
         }
-        let decoder = decoder.clone();
         std::thread::spawn(move || loop {
             let (result_tx, result_rx) = crossbeam_channel::bounded(1);
             if order_tx.send(result_rx).is_err() {
@@ -764,12 +714,7 @@ impl CramContainers {
                     return;
                 }
                 Ok(true) => {
-                    let job = (
-                        decoder.ticket(),
-                        container,
-                        reader.get_mut().take(),
-                        result_tx,
-                    );
+                    let job = (container, reader.get_mut().take(), result_tx);
                     if job_tx.send(job).is_err() {
                         return;
                     }
@@ -827,16 +772,17 @@ impl FormatReader {
                 Ok(read.map(|input| (input, Flags::empty())))
             }
             FormatReader::Fasta { reader, definition } => {
-                // noodles `read_definition` appends to the buffer, so clear the
-                // reused line first.
+                // noodles `read_definition` refuses a line without a name.
                 definition.clear();
                 if reader
-                    .read_definition(definition)
+                    .get_mut()
+                    .read_line(definition)
                     .context("failed to read FASTA definition")?
                     == 0
                 {
                     return Ok(None);
                 }
+                let definition = definition.lines().next().unwrap_or_default();
                 let mut bases = Vec::new();
                 reader
                     .read_sequence(&mut bases)
@@ -1343,7 +1289,9 @@ fn open_format_reader(
         }
         SniffedFormat::Bam => {
             let inflated: Box<dyn BufRead + Send> = match decode_threads {
-                Some(workers) => Box::new(CheckedBgzf::new(workers, reader)),
+                Some(workers) => Box::new(bgzf::io::MultithreadedReader::with_worker_count(
+                    workers, reader,
+                )),
                 None => Box::new(bgzf::io::Reader::new(reader)),
             };
             let mut reader = bam::io::Reader::from(inflated);
