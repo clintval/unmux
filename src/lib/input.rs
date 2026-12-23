@@ -353,51 +353,6 @@ fn decode_raw_bam(raw: &[u8], record: &mut RecordBuf) -> Result<()> {
     Ok(())
 }
 
-/// A multithreaded BGZF reader that reports, at end of input, a read error its
-/// reader thread hit (a truncated or unreadable frame).
-struct CheckedBgzf {
-    inner: Option<bgzf::io::MultithreadedReader<Box<dyn BufRead + Send>>>,
-}
-
-impl CheckedBgzf {
-    fn new(workers: NonZero<usize>, reader: Box<dyn BufRead + Send>) -> Self {
-        let inner = bgzf::io::MultithreadedReader::with_worker_count(workers, reader);
-        Self { inner: Some(inner) }
-    }
-}
-
-impl Read for CheckedBgzf {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let available = self.fill_buf()?;
-        let n = available.len().min(buf.len());
-        buf[..n].copy_from_slice(&available[..n]);
-        self.consume(n);
-        Ok(n)
-    }
-}
-
-impl BufRead for CheckedBgzf {
-    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        let Some(inner) = &mut self.inner else {
-            return Ok(&[]);
-        };
-        if inner.fill_buf()?.is_empty() {
-            if let Some(inner) = self.inner.take() {
-                inner.finish()?;
-            }
-        }
-        self.inner
-            .as_mut()
-            .map_or(Ok(&[]), std::io::BufRead::fill_buf)
-    }
-
-    fn consume(&mut self, amt: usize) {
-        if let Some(inner) = &mut self.inner {
-            inner.consume(amt);
-        }
-    }
-}
-
 /// The empty block that ends a well-formed BGZF stream.
 const BGZF_EOF: [u8; 28] = [
     0x1f, 0x8b, 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x06, 0x00, 0x42, 0x43, 0x02, 0x00,
@@ -1334,7 +1289,9 @@ fn open_format_reader(
         }
         SniffedFormat::Bam => {
             let inflated: Box<dyn BufRead + Send> = match decode_threads {
-                Some(workers) => Box::new(CheckedBgzf::new(workers, reader)),
+                Some(workers) => Box::new(bgzf::io::MultithreadedReader::with_worker_count(
+                    workers, reader,
+                )),
                 None => Box::new(bgzf::io::Reader::new(reader)),
             };
             let mut reader = bam::io::Reader::from(inflated);
