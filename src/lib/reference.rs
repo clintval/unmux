@@ -127,7 +127,7 @@ type Held = HashMap<Vec<u8>, Sequence>;
 struct LoadingAdapter {
     reference: Option<Reference>,
     path: PathBuf,
-    lengths: Arc<HashMap<Vec<u8>, usize>>,
+    lengths: HashMap<Vec<u8>, usize>,
     held: Arc<Mutex<Held>>,
 }
 
@@ -196,16 +196,6 @@ impl fasta::repository::Adapter for PaddedAdapter {
     }
 }
 
-/// Serves zeroed stand-ins that noodles indexes by position in a slice that needs no reference.
-struct BlankAdapter(HashMap<Vec<u8>, usize>);
-
-impl fasta::repository::Adapter for BlankAdapter {
-    fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
-        let length = self.0.get(name).copied().unwrap_or(0);
-        Ok(Some(Sequence::from(vec![0; length])))
-    }
-}
-
 /// Raised by [`ProbeAdapter`] with the first sequence a slice asks for.
 #[derive(Debug)]
 struct Requested(Vec<u8>);
@@ -250,13 +240,6 @@ struct Shared {
     pinned: Mutex<HashMap<Vec<u8>, usize>>,
     newest: Mutex<HashMap<Vec<u8>, usize>>,
     tickets: AtomicUsize,
-    blank: Mutex<Blank>,
-}
-
-/// The zeroed stand-ins slices written without the reference decode against, and their lengths.
-struct Blank {
-    repository: Option<fasta::Repository>,
-    lengths: HashMap<Vec<u8>, usize>,
 }
 
 /// Marks a sequence as wanted by a slice in flight until dropped, so other workers keep it.
@@ -286,12 +269,11 @@ impl CramDecoder {
             .iter()
             .map(|(name, sequence)| (name.to_vec(), sequence.length().get()))
             .collect();
-        let lengths = Arc::new(lengths);
         let held = Arc::<Mutex<Held>>::default();
         let repository = fasta::Repository::new(LoadingAdapter {
             reference,
             path: path.to_path_buf(),
-            lengths: Arc::clone(&lengths),
+            lengths,
             held: Arc::clone(&held),
         });
         Self {
@@ -302,10 +284,6 @@ impl CramDecoder {
                 pinned: Mutex::default(),
                 newest: Mutex::default(),
                 tickets: AtomicUsize::new(0),
-                blank: Mutex::new(Blank {
-                    repository: None,
-                    lengths: (*lengths).clone(),
-                }),
             }),
         }
     }
@@ -322,10 +300,6 @@ impl CramDecoder {
             .pinned
             .lock()
             .map_err(|_| anyhow!("the CRAM reference bookkeeping was poisoned"))
-    }
-
-    fn blank(&self) -> Result<MutexGuard<'_, Blank>> {
-        self.shared.blank.lock().map_err(|_| poisoned())
     }
 
     /// Record that container `order` uses `names`, so no earlier container drops them.
@@ -445,18 +419,13 @@ impl CramDecoder {
                 }
                 Some(probed) => probed,
                 None => {
-                    let records = decode(self.blank_repository(&[])?)
+                    let records = decode(fasta::Repository::default())
                         .context("failed to read CRAM slice records")?;
-                    let ends: Vec<(&[u8], usize)> = records
-                        .iter()
-                        .map(|record| aligned_end(header, &record))
-                        .filter_map(Result::transpose)
-                        .collect::<Result<_>>()?;
-                    if sorted {
-                        self.blank()?.repository = None;
-                    }
                     if let Some((embedded, bases)) = embedded {
-                        let end = ends.iter().map(|&(_, end)| end).max().unwrap_or(0);
+                        let mut end = 0;
+                        for record in &records {
+                            end = end.max(aligned_end(header, &record)?.map_or(0, |(_, end)| end));
+                        }
                         if end >= embedded.start + bases.len() {
                             drop(records);
                             out.extend(self.decode_past_embedded(
@@ -469,17 +438,7 @@ impl CramDecoder {
                             continue;
                         }
                     }
-                    let covered = {
-                        let blank = self.blank()?;
-                        ends.iter()
-                            .all(|(name, end)| blank.lengths.get(*name) >= Some(end))
-                    };
-                    if covered {
-                        Ok(records)
-                    } else {
-                        drop(records);
-                        decode(self.blank_repository(&ends)?)
-                    }
+                    Ok(records)
                 }
             }
             .context("failed to read CRAM slice records")?;
@@ -519,17 +478,12 @@ impl CramDecoder {
                     (None, Some(sequence)) => Some((sequence.as_ref(), 1)),
                     (None, None) => None,
                 };
-                let converted = if regenerate {
+                out.push(if regenerate {
                     owned(header, record, reference)
                 } else {
                     quietly(|| owned(header, record, reference))
                         .unwrap_or_else(|| Err(self.unreferenced(record)))
-                }?;
-                // A zeroed stand-in base means the record needed reference bases its slice lacks.
-                if !regenerate && converted.sequence().as_ref().contains(&0) {
-                    return Err(self.unreferenced(record));
-                }
-                out.push(converted);
+                }?);
             }
             drop(pin);
             self.retain(&used, order)?;
@@ -583,23 +537,6 @@ impl CramDecoder {
             record_name(record),
             self.shared.path.display()
         )
-    }
-
-    /// Zeroed stand-ins as long as each header length, lengthened to reach every one of `ends`.
-    fn blank_repository(&self, ends: &[(&[u8], usize)]) -> Result<fasta::Repository> {
-        let mut blank = self.blank()?;
-        for &(name, end) in ends {
-            let length = blank.lengths.entry(name.to_vec()).or_default();
-            if end > *length {
-                *length = end;
-                blank.repository = None;
-            }
-        }
-        let lengths = blank.lengths.clone();
-        Ok(blank
-            .repository
-            .get_or_insert_with(|| fasta::Repository::new(BlankAdapter(lengths)))
-            .clone())
     }
 
     /// Drop the held sequences ahead of `first` in header order, which sorted input never revisits.
