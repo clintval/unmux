@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.ref_type == 'tag' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       # x86-64-v3 (AVX2/FMA/BMI2) is guaranteed on every GitHub ubuntu runner and stops short of the
