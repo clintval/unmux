@@ -41,6 +41,14 @@ impl Chunk {
         &self.prior
     }
 
+    /// Whether the input ended without a line feed in the last of `records` records.
+    fn ends_unterminated_at(&self, records: usize) -> bool {
+        let whole = self.last_record.map_or(0, |(_, end)| end);
+        matches!(self.ending, Some(Ending::Eof))
+            && self.records + 1 == records
+            && self.data.len() > whole
+    }
+
     /// A reader of the chunk's bytes that ends as its input did: with the
     /// input's error, if one ended it.
     pub(crate) fn into_reader(self) -> ChunkReader {
@@ -271,7 +279,8 @@ impl FastqSource {
         let mut state = self.lock();
         let ended = chunk.ending.is_some();
         state.next[input] = index + 1;
-        state.stopped[input] |= ended;
+        // The leading input may cut an empty chunk after one that an unterminated record fills.
+        state.stopped[input] |= ended && !chunk.ends_unterminated_at(records);
         state.sizes[input] = chunk.data.len();
         state.priors[input] = match chunk.last_record {
             Some((start, end)) => chunk.data[start..end].to_vec(),
