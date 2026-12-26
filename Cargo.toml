@@ -89,7 +89,7 @@ path = "src/main.rs"
 ahash = "0.8"
 anyhow = "1"
 bgzf = "0.3"
-chelae = { git = "https://github.com/fulcrumgenomics/chelae", branch = "cv_library_overlap" }
+chelae = { git = "https://github.com/fulcrumgenomics/chelae", branch = "cv_library_overlap", default-features = false }
 clap = { version = "4", features = ["derive", "wrap_help"] }
 crossbeam-channel = "0.5"
 csv = "1"
