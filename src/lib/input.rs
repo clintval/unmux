@@ -926,6 +926,18 @@ fn read_fastq<R: BufRead>(
             String::from_utf8_lossy(&first_token(record.name()))
         );
     }
+    let quality = record.quality_scores();
+    let invalid = |q: &u8| !q.is_ascii_graphic();
+    // A fold with no early exit vectorizes.
+    if quality.iter().fold(false, |found, q| found | invalid(q)) {
+        let at = quality.iter().position(invalid).unwrap_or_default();
+        bail!(
+            "malformed FASTQ record `{}`: quality character {} is `{}`, not one from `!` to `~`",
+            String::from_utf8_lossy(&first_token(record.name())),
+            at + 1,
+            quality[at].escape_ascii()
+        );
+    }
     let name = first_token(record.name());
     let tags = parse_comment_tags(record.description()).with_context(|| {
         format!(
@@ -940,7 +952,7 @@ fn read_fastq<R: BufRead>(
             record
                 .quality_scores()
                 .iter()
-                .map(|&q| q.saturating_sub(PHRED_OFFSET))
+                .map(|&q| q - PHRED_OFFSET)
                 .collect(),
         ),
         tags,
