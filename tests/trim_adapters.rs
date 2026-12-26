@@ -1,4 +1,4 @@
-//! Integration: `--trim-adapters` ends each template where the sequenced molecule ends.
+//! Integration tests for `--trim-adapters`.
 
 use std::fs;
 use std::path::Path;
@@ -6,11 +6,11 @@ use std::path::Path;
 use assert_cmd::Command;
 use tempfile::TempDir;
 
-/// What R1 and R2 read past the end of a TruSeq molecule.
+/// The TruSeq adapters after the insert in R1 and R2.
 const TRUSEQ_R1: &str = "AGATCGGAAGAGCACACGTCTGAACTCCAGTCAATCACGATCTCGTATGCCGTCTTCTGCTTG";
 const TRUSEQ_R2: &str = "AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGTAGATCTCGGTGGTCGCCGTATCATTAAAAA";
 
-/// The first and last bases of each read of a pair: an 8 bp UMI, then the template.
+/// Both reads start with an 8 bp UMI. The rest is template.
 const UMIS: &str =
     "--extract u1=0:0:8 --extract t1=0:8:end --extract u2=1:0:8 --extract t2=1:8:end \
                     --template t1 t2 --tag RX=u1+u2 --tag RX::qual=none";
@@ -25,7 +25,7 @@ fn revcomp(bases: &str) -> String {
     bases.chars().rev().map(complement).collect()
 }
 
-/// `len` bases that differ with `seed` and repeat nowhere.
+/// `len` pseudorandom bases.
 fn bases(seed: u64, len: usize) -> String {
     let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     (0..len)
@@ -38,8 +38,7 @@ fn bases(seed: u64, len: usize) -> String {
         .collect()
 }
 
-/// The two 100-base reads of the molecule `r1_prefix` + `insert` + reverse complement of
-/// `r2_prefix`.
+/// 100 bp reads of `insert`, with a prefix on each read.
 fn pair(r1_prefix: &str, insert: &str, r2_prefix: &str) -> (String, String) {
     let molecule = format!("{r1_prefix}{insert}{}", revcomp(r2_prefix));
     let read = |molecule: &str, adapter: &str| format!("{molecule}{adapter}{}", "G".repeat(100));
@@ -57,7 +56,7 @@ fn fastq<'a>(reads: impl IntoIterator<Item = (String, &'a String)>) -> String {
         .collect()
 }
 
-/// A directory with `pairs` as `r1.fq` and `r2.fq`, called `p0`, `p1` and so on.
+/// Write `pairs` to `r1.fq` and `r2.fq`, with names `p0`, `p1`, and so on.
 fn directory(pairs: &[(String, String)]) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     let name = |index: usize| format!("p{index}");
@@ -76,7 +75,7 @@ fn unmux(dir: &Path, args: &str) -> assert_cmd::assert::Assert {
         .assert()
 }
 
-/// The records of the SAM file `name` in `dir`, as their fields.
+/// The fields of each record in a SAM file.
 fn records(dir: &Path, name: &str) -> Vec<Vec<String>> {
     fs::read_to_string(dir.join(name))
         .unwrap()
@@ -86,7 +85,7 @@ fn records(dir: &Path, name: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// The bases of each record of the SAM file `name`.
+/// The bases of each record in a SAM file.
 fn sequences(dir: &Path, name: &str) -> Vec<String> {
     let bases = |fields: Vec<String>| fields[9].clone();
     records(dir, name).into_iter().map(bases).collect()
@@ -183,7 +182,7 @@ fn a_lone_read_is_trimmed_by_sequence() {
     let r1 = &TRUSEQ_R1[..20];
     for adapter in [
         "kit=truseq".to_string(),
-        format!("r1={r1}"),
+        format!("0={r1}"),
         "fasta=a.fa".to_string(),
     ] {
         unmux(
@@ -199,6 +198,36 @@ fn a_lone_read_is_trimmed_by_sequence() {
     }
     let error = failure(dir.path(), "r1.fq --trim-adapters kit=auto --out out.sam");
     assert!(error.contains("needs two templates"), "{error}");
+    let error = failure(dir.path(), "r1.fq --trim-adapters 1=ACGTACGT --out out.sam");
+    assert!(error.contains("only read 0"), "{error}");
+}
+
+#[test]
+fn adapters_are_matched_to_templates_by_name() {
+    let (first, second) = ("CATTGCATGACCGTAAGCTT", "GGTACCTTAGACGATTCAGC");
+    let insert = bases(9, 22);
+    let r1 = format!("{insert}{first}{}", bases(10, 50));
+    let r2 = format!("{}{second}{}", revcomp(&insert), bases(11, 50));
+    let dir = directory(&[(r1.clone(), r2.clone())]);
+    for (templates, adapters, expected) in [
+        ("a b", format!("a={first},b={second}"), [22, 22]),
+        ("b a", format!("a={first},b={second}"), [22, 22]),
+        ("b a", format!("a={first}"), [92, 22]),
+    ] {
+        unmux(
+            dir.path(),
+            &format!(
+                "r1.fq r2.fq --extract a=0:0:end --extract b=1:0:end --template {templates} \
+                 --trim-adapters {adapters} --out out.sam"
+            ),
+        )
+        .success();
+        let lengths: Vec<_> = sequences(dir.path(), "out.sam")
+            .iter()
+            .map(String::len)
+            .collect();
+        assert_eq!(lengths, expected, "{templates}: {adapters}");
+    }
 }
 
 #[test]
@@ -218,19 +247,17 @@ fn a_record_left_too_short_is_unassigned_untrimmed() {
     assert_eq!(kept, [("p1".to_string(), 15), ("p1".to_string(), 15)]);
     let whole = [&pairs[0].0, &pairs[0].1, &pairs[2].0, &pairs[2].1];
     assert_eq!(sequences(dir.path(), "un.sam"), whole.map(String::clone));
-    let slug = r#"ZS:Z:{"v":1,"outcome":"unassigned","reason":"short_template","stream":"t1","length":15,"found":14,"groups":[]}"#;
+    let slug = r#"ZS:Z:{"v":1,"outcome":"unassigned","reason":"short_template","stream":"t1","length":15,"found":14,"trim":{"by":"overlap","adapter":["0:30","1:30"],"cut":["0:22","1:22"]},"groups":[]}"#;
     assert!(records(dir.path(), "un.sam")[0].contains(&slug.to_string()));
     assert_eq!(
         fs::read_to_string(dir.path().join("un.tsv")).unwrap(),
         "pool\treason\tgroup\tstream\treads\tfrac_of_pool\np\tshort_template\t\tt1\t2\t0.666667\n"
     );
     let summary = fs::read_to_string(dir.path().join("sum.tsv")).unwrap();
-    assert!(summary
-        .lines()
-        .next()
-        .unwrap()
-        .ends_with("\treads_trimmed\tbases_trimmed"));
-    assert!(summary.trim_end().ends_with("\t1\t154"), "{summary}");
+    assert!(summary.lines().next().unwrap().ends_with(
+        "\treads_trimmed\treads_trimmed_by_overlap\treads_trimmed_by_sequence\tbases_trimmed"
+    ));
+    assert!(summary.trim_end().ends_with("\t1\t1\t0\t154"), "{summary}");
 
     unmux(
         dir.path(),
@@ -267,8 +294,57 @@ fn trimmed_bases_are_counted_by_sample() {
         .collect();
     assert_eq!(
         trimmed,
-        [["reads_trimmed", "bases_trimmed"], ["1", "84"], ["0", "0"]]
+        [
+            [
+                "reads_trimmed",
+                "reads_trimmed_by_overlap",
+                "reads_trimmed_by_sequence",
+                "bases_trimmed"
+            ],
+            ["1", "1", "0", "84"],
+            ["0", "0", "0", "0"]
+        ]
     );
+}
+
+#[test]
+fn qc_positions_point_into_the_raw_reads() {
+    let (u1, u2) = (bases(1, 8), bases(2, 8));
+    let pairs = [50, 4, 80, 200].map(|len| pair(&u1, &bases(3, len), &u2));
+    let dir = directory(&pairs);
+    unmux(
+        dir.path(),
+        &format!(
+            "r1.fq r2.fq {UMIS} --qc-tag --out out.sam --trim-adapters kit=truseq,minLength=0"
+        ),
+    )
+    .success();
+    let trims: Vec<_> = records(dir.path(), "out.sam")
+        .iter()
+        .step_by(2)
+        .map(|fields| {
+            let slug = fields.iter().find(|field| field.starts_with("ZS:Z:"));
+            let trim = slug.unwrap().split_once("\"trim\":");
+            trim.map(|(_, trim)| trim.split_once(",\"groups\"").unwrap().0.to_string())
+        })
+        .collect();
+    let trim = |by, adapter, cut| {
+        Some(format!(
+            r#"{{"by":"{by}","adapter":["0:{adapter}","1:{adapter}"],"cut":["0:{cut}","1:{cut}"]}}"#
+        ))
+    };
+    assert_eq!(
+        trims,
+        [
+            trim("overlap", 66, 58),
+            trim("sequence", 20, 12),
+            trim("overlap", 96, 88),
+            None
+        ]
+    );
+    for (read, adapter) in [(&pairs[0].0, TRUSEQ_R1), (&pairs[0].1, TRUSEQ_R2)] {
+        assert_eq!(read[66..], adapter[..34]);
+    }
 }
 
 #[test]

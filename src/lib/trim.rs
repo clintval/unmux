@@ -1,27 +1,26 @@
-//! Adapter trimming for `--trim-adapters`: chelae finds where the sequenced molecule ends in
-//! each read, and a template ends there less the bases its mate has ahead of its own template,
-//! such as a UMI, whose reverse complement the read runs into first.
+//! 3' adapter trimming for `--trim-adapters`. chelae finds where the insert ends in each read.
 
 use std::cell::RefCell;
 
 use anyhow::Result;
 use chelae_lib::adapter_db::ALL_KITS;
 use chelae_lib::overlap::{
-    build_adapter_set, Adapter, AdapterSet, InsertSearch, LearningTally, OverlapEvidence,
-    OverlapScratch, OverlapSettings,
+    build_adapter_set, Adapter, AdapterSet, InsertEnds, InsertSearch, LearningTally,
+    OverlapEvidence, OverlapScratch, OverlapSettings,
 };
+use smallvec::SmallVec;
 use thousands::Separable;
 
 use crate::extract::Segment;
 use crate::grammar::{TrimAdapters, TrimKits};
 
-/// The most fragments read ahead to learn the insert size and the kits in use from.
+/// How many records to buffer to learn the insert size and adapter kits.
 pub(crate) const LEARNING_FRAGMENTS: usize = 65_536;
 
-/// The most overlapping bases compared to find where a pair's mates overlap.
+/// Most bases to compare when testing an overlap.
 const OVERLAP_DIAGNOSTIC_LENGTH: usize = 64;
 
-/// The fewest bases, and the largest mismatch rate, of an adapter found by sequence alone.
+/// Shortest match and highest mismatch rate when searching for an adapter by sequence.
 const ADAPTER_MIN_LENGTH: usize = 6;
 const ADAPTER_MISMATCH_RATE: f64 = 0.125;
 
@@ -29,26 +28,50 @@ thread_local! {
     static SCRATCH: RefCell<OverlapScratch> = RefCell::default();
 }
 
-/// The read a template is cut from.
+/// How one record was trimmed.
+#[derive(Debug, Clone, Default)]
+pub struct Trim {
+    /// Whether the adapters were found from the overlap between the reads.
+    pub by_overlap: bool,
+    /// How the read of each template was trimmed.
+    pub reads: SmallVec<[ReadTrim; 2]>,
+    /// Bases removed from the templates.
+    pub bases: u64,
+}
+
+/// Where one read was trimmed, in positions of the raw read.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ReadTrim {
+    /// The read's index in the record.
+    pub file: usize,
+    /// Where the adapter starts, if it was found. This can be past the end of the read.
+    pub adapter: Option<usize>,
+    /// Where the template is cut, if at all.
+    pub cut: Option<usize>,
+}
+
+/// The read a template comes from.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TemplateRead<'a> {
-    /// The whole read.
+    /// The read's index in the record.
+    pub file: usize,
+    /// The full read.
     pub segment: Segment<'a>,
-    /// Where the template starts in it.
+    /// Where the template starts in the read.
     pub start: usize,
 }
 
-/// Finds where the templates of a record end.
+/// Finds where to cut each template.
 pub(crate) struct Trimmer<'a> {
     spec: &'a TrimAdapters,
     search: InsertSearch,
     settings: OverlapSettings,
-    /// The fewest bases a template may keep.
+    /// Shortest template to output.
     pub min_length: usize,
 }
 
 impl<'a> Trimmer<'a> {
-    /// A trimmer that has learned nothing yet, for records with one template or, when `paired`, two.
+    /// `paired` means each record has two templates, whose reads may overlap.
     pub fn new(spec: &'a TrimAdapters, paired: bool) -> Result<Self> {
         let kits = match &spec.kits {
             TrimKits::Auto => &[],
@@ -74,17 +97,17 @@ impl<'a> Trimmer<'a> {
         })
     }
 
-    /// Whether the trimmer is still to [`Self::learn`] from the run's first records.
+    /// Whether to call [`Self::learn`] before trimming.
     pub fn learns(&self) -> bool {
         self.settings.learning
     }
 
-    /// Count the templates' reads of one record towards what the trimmer learns.
+    /// Add one record to `tally`.
     pub fn observe(&self, reads: &[TemplateRead], tally: &mut LearningTally) {
-        self.insert_ends(reads, Some(tally));
+        self.find_adapters(reads, Some(tally));
     }
 
-    /// Adopt what `tally` holds of the run's first `observed` records.
+    /// Set the insert size and adapter kits from `tally`, which covers `observed` records.
     pub fn learn(&mut self, tally: &LearningTally, observed: u64) -> Result<()> {
         if self.spec.kits == TrimKits::Auto {
             let kept = tally.kit_votes.kept_kits();
@@ -97,12 +120,12 @@ impl<'a> Trimmer<'a> {
             let records = observed.separate_with_commas();
             match kept {
                 Some(_) => log::info!(
-                    "--trim-adapters kit=auto: the first {records} records read into {}",
+                    "--trim-adapters kit=auto: found {} adapters in the first {records} records",
                     kits.join(", ")
                 ),
                 None => log::info!(
-                    "--trim-adapters kit=auto: too few of the first {records} records read into \
-                     adapter to tell the kit; trimming adapters of every kit"
+                    "--trim-adapters kit=auto: too few adapters in the first {records} records to \
+                     tell the kit; looking for every kit"
                 ),
             }
             self.search.adapters = adapters(self.spec, &kits, true)?;
@@ -111,23 +134,31 @@ impl<'a> Trimmer<'a> {
         Ok(())
     }
 
-    /// Where each template must end in its read, or `None` where its read does not run past the
-    /// molecule. The end may be before the template's start or past the read's end.
-    pub fn template_ends(&self, reads: &[TemplateRead]) -> [Option<usize>; 2] {
-        let [first, second] = self.insert_ends(reads, None);
-        let start = |index: usize| reads.get(index).map_or(0, |read| read.start);
-        [
-            first.map(|end| end.saturating_sub(start(1))),
-            second.map(|end| end.saturating_sub(start(0))),
-        ]
+    /// Where to cut each read, if anywhere. A UMI or spacer ahead of the mate's template is cut too.
+    pub fn find(&self, reads: &[TemplateRead]) -> Trim {
+        let found = self.find_adapters(reads, None);
+        let cuts = reads.iter().enumerate().map(|(index, read)| {
+            let mate_start = reads.get(1 - index).map_or(0, |mate| mate.start);
+            let adapter = found.ends[index];
+            ReadTrim {
+                file: read.file,
+                adapter,
+                cut: adapter.map(|adapter| adapter.saturating_sub(mate_start)),
+            }
+        });
+        Trim {
+            by_overlap: found.overlap.inferred_insert.is_some(),
+            reads: cuts.collect(),
+            bases: 0,
+        }
     }
 
-    /// Where the molecule ends in each read.
-    fn insert_ends(
+    /// Where the adapter starts in each read.
+    fn find_adapters(
         &self,
         reads: &[TemplateRead],
         tally: Option<&mut LearningTally>,
-    ) -> [Option<usize>; 2] {
+    ) -> InsertEnds {
         let mut mates: [&[u8]; 2] = [&[]; 2];
         let mut q20_of_total = [(0, 0); 2];
         let mut starts = [0; 2];
@@ -143,13 +174,11 @@ impl<'a> Trimmer<'a> {
             let mates = &mates[..reads.len()];
             self.search
                 .find(mates, q20_of_total, starts, &self.settings, tally, scratch)
-                .ends
         })
     }
 }
 
-/// The adapters of `spec` and of `kits`, by the mate that reads into them. A read with no mate
-/// may be either one, so it is searched for the adapters of both.
+/// The adapters to look for in each mate. A read without a mate is searched for both.
 fn adapters(spec: &TrimAdapters, kits: &[String], paired: bool) -> Result<AdapterSet> {
     let mut adapters = build_adapter_set(&[], &spec.fasta, kits, 2)?;
     let given = |seq: &Option<String>| {
@@ -157,8 +186,8 @@ fn adapters(spec: &TrimAdapters, kits: &[String], paired: bool) -> Result<Adapte
             .map(|seq| Adapter::new(seq.to_ascii_uppercase().into_bytes()))
             .collect::<Vec<_>>()
     };
-    adapters.r1.extend(given(&spec.r1));
-    adapters.r2.extend(given(&spec.r2));
+    adapters.r1.extend(given(&spec.adapters[0]));
+    adapters.r2.extend(given(&spec.adapters[1]));
     if !paired {
         adapters.r1.append(&mut adapters.r2);
     }

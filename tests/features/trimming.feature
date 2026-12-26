@@ -1,6 +1,6 @@
 Feature: Trimming by omission and the unextracted-base metric
-  Apart from the adapters that --trim-adapters finds, you "trim" by not extracting the bases you do
-  not want, since anything not routed into --template or a --tag is dropped. The per-sample metrics report
+  Use --trim-adapters for 3' adapters. To drop any other bases, leave them out of every --template
+  and --tag. The per-sample metrics report
   frac_bases_unextracted so that accidentally leaving bases behind is visible.
 
   Scenario: dropping the 5 prime end by not extracting it

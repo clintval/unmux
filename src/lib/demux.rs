@@ -65,7 +65,7 @@ use crate::pool::{self, End, Readout};
 use crate::qc::{removed_slug, routed_slug, unassigned_slug, Unassigned};
 use crate::sink::{Block, BlockFile, Sinks};
 use crate::tags::{is_column_value, load_tag_file_columns, TagColumns, TagSet};
-use crate::trim::{TemplateRead, Trimmer, LEARNING_FRAGMENTS};
+use crate::trim::{TemplateRead, Trim, Trimmer, LEARNING_FRAGMENTS};
 use crate::writer::{encode_fragment, output_format, OutputFormat, OutputRead, StagedOutputs};
 
 /// Resolved arguments for the `unmux` demux command.
@@ -84,7 +84,7 @@ pub struct DemuxArgs {
     pub extracts: Vec<String>,
     /// `--template`: stream lists assembled into record `SEQ`/`QUAL`.
     pub templates: Vec<String>,
-    /// `--trim-adapters`: how to trim adapters from the templates (`KEY=VALUE[,KEY=VALUE]`).
+    /// `--trim-adapters`: adapter trimming settings (`KEY=VALUE[,KEY=VALUE]`).
     pub trim_adapters: Vec<String>,
     /// `--tag`: SAM tag bindings / attributes (`TAG=STREAMS` or `TAG::ATTRS`).
     pub tags: Vec<String>,
@@ -2192,7 +2192,7 @@ struct Engine<'a> {
     /// `@RG` line is carried verbatim by the header, see [`build_constituent_rgs`])
     /// rather than being rewritten to a synthesized per-target read group.
     is_read_group_split: bool,
-    /// Trims adapters from the templates, under `--trim-adapters`.
+    /// The `--trim-adapters` trimmer, if given.
     trimmer: Option<&'a Trimmer<'a>>,
 }
 
@@ -2544,8 +2544,7 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     staged.commit()
 }
 
-/// The trimmer of a `--trim-adapters` run, whose records hold `width` reads each. Refuses reads
-/// it cannot trim: other than one or a pair, or written to `--out` with their alignment.
+/// Build the `--trim-adapters` trimmer, or fail if these records can't be trimmed.
 fn trimmer(plan: &DemuxPlan, width: usize, keeps_alignments: bool) -> Result<Option<Trimmer<'_>>> {
     let Some(spec) = &plan.trim_adapters else {
         return Ok(None);
@@ -2566,20 +2565,23 @@ fn trimmer(plan: &DemuxPlan, width: usize, keeps_alignments: bool) -> Result<Opt
              choose which with --template"
         );
     }
+    if templates == 1 && spec.adapters[1].is_some() {
+        bail!("--trim-adapters has an adapter for read 1, but each record has only read 0");
+    }
     if templates == 1 && spec.kits == TrimKits::Auto {
         bail!("{SINGLE_AUTO_KIT}");
     }
     Trimmer::new(spec, templates == 2).map(Some)
 }
 
-/// Teach `trimmer` from the run's first records, which `reader` still yields.
+/// Learn the insert size and adapter kits from the first records, which `reader` buffers.
 fn learn_adapters(
     engine: &Engine,
     trimmer: &mut Trimmer,
     reader: &mut FragmentReader,
     workers: usize,
 ) -> Result<()> {
-    let fragments = reader.read_ahead(LEARNING_FRAGMENTS);
+    let fragments = reader.buffer(LEARNING_FRAGMENTS);
     let share = fragments.len().div_ceil(workers.max(1)).max(1);
     let observed = &*trimmer;
     let tallies = std::thread::scope(|scope| {
@@ -2603,7 +2605,7 @@ fn learn_adapters(
     trimmer.learn(&tally, fragments.len() as u64)
 }
 
-/// What the records of `fragments` that match every group add to what `trimmer` learns.
+/// Count the inserts and adapter kits found in `fragments`.
 fn observe_adapters(
     engine: &Engine,
     trimmer: &Trimmer,
@@ -2627,8 +2629,7 @@ fn observe_adapters(
     Ok(tally)
 }
 
-/// The read of each template and where the template starts in it, each whole read without
-/// `--template`, or `None` when a template is cut from no region of a read.
+/// The read each template comes from, or every read without `--template`.
 fn template_reads<'a>(
     engine: &Engine,
     segments: &[Segment<'a>],
@@ -2636,8 +2637,12 @@ fn template_reads<'a>(
 ) -> Result<Option<SmallVec<[TemplateRead<'a>; 2]>>> {
     let plan = engine.plan;
     if plan.templates.is_empty() {
-        let whole = |&segment| TemplateRead { segment, start: 0 };
-        return Ok(Some(segments.iter().map(whole).collect()));
+        let whole = |(file, &segment)| TemplateRead {
+            file,
+            segment,
+            start: 0,
+        };
+        return Ok(Some(segments.iter().enumerate().map(whole).collect()));
     }
     let mut reads = SmallVec::new();
     for stream in plan.templates.iter().flat_map(|template| &template.streams) {
@@ -2650,6 +2655,7 @@ fn template_reads<'a>(
             return Ok(None);
         };
         reads.push(TemplateRead {
+            file,
             segment: segments[file],
             start,
         });
@@ -2657,7 +2663,6 @@ fn template_reads<'a>(
     Ok(Some(reads))
 }
 
-/// The bases and qualities of each record of `fragment`.
 fn segments_of(fragment: &Fragment) -> SmallVec<[Segment<'_>; 4]> {
     fragment
         .records
@@ -2777,8 +2782,7 @@ struct Prepared {
     writes: Vec<PreparedWrite>,
     /// The per-base tags its `--template` bodies left out.
     dropped: PerBaseTags,
-    /// The bases that `--trim-adapters` cut from its templates.
-    trimmed: u64,
+    trim: Trim,
 }
 
 /// The result of assembling a routed record's body: the writes to issue with the
@@ -2789,7 +2793,7 @@ enum BodyOutcome {
     Assembled {
         writes: Vec<PreparedWrite>,
         dropped: PerBaseTags,
-        trimmed: u64,
+        trim: Trim,
     },
     Unassigned(Unassigned),
 }
@@ -2979,7 +2983,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                 tally: Tally::Unassigned(reason),
                 writes,
                 dropped: PerBaseTags::default(),
-                trimmed: 0,
+                trim: Trim::default(),
             });
         }
         FragmentMatch::Routed { hits, unsettled } => (hits, unsettled),
@@ -2987,7 +2991,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
     let segments = segments_of(fragment);
 
     let mut dropped = PerBaseTags::default();
-    let mut trimmed = 0;
+    let mut trim = Trim::default();
     let (tally, writes) = match engine.routing.route(&hits, &unsettled) {
         Disposition::Removed(remove) => (
             Tally::Removed,
@@ -3000,10 +3004,10 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                 BodyOutcome::Assembled {
                     writes,
                     dropped: left_out,
-                    trimmed: cut,
+                    trim: cut,
                 } => {
                     dropped = left_out;
-                    trimmed = cut;
+                    trim = cut;
                     (Tally::PassThrough { denom, unext }, writes)
                 }
                 BodyOutcome::Unassigned(reason) => unassigned(engine, fragment, reason, &hits)?,
@@ -3015,10 +3019,10 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                 BodyOutcome::Assembled {
                     writes,
                     dropped: left_out,
-                    trimmed: cut,
+                    trim: cut,
                 } => {
                     dropped = left_out;
-                    trimmed = cut;
+                    trim = cut;
                     (
                         Tally::Assigned {
                             target: route.target_index(),
@@ -3037,7 +3041,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
         tally,
         writes,
         dropped,
-        trimmed,
+        trim,
     })
 }
 
@@ -3063,7 +3067,7 @@ fn tally(metrics: &mut Metrics, prepared: &Prepared) {
         Tally::Removed => metrics.record_removed(),
         Tally::PassThrough { denom, unext } => {
             metrics.record_pass_through(*denom, *unext);
-            metrics.record_trimmed(None, prepared.trimmed);
+            metrics.record_trimmed(None, &prepared.trim);
         }
         Tally::Assigned {
             target,
@@ -3071,7 +3075,7 @@ fn tally(metrics: &mut Metrics, prepared: &Prepared) {
             unext,
         } => {
             metrics.record_assigned(*target, *denom, *unext);
-            metrics.record_trimmed(Some(*target), prepared.trimmed);
+            metrics.record_trimmed(Some(*target), &prepared.trim);
         }
         Tally::NonPrimary => metrics.record_non_primary(),
     }
@@ -3121,7 +3125,7 @@ impl Drop for Progress {
     }
 }
 
-/// `fragments` in batches of the size [`next_batch`] reads.
+/// Split buffered fragments into batches of the size [`next_batch`] reads.
 fn batches(fragments: Vec<PendingFragment>) -> Vec<Vec<PendingFragment>> {
     let mut batches: Vec<Vec<PendingFragment>> = Vec::new();
     let mut bytes = 0;
@@ -3231,8 +3235,7 @@ struct DemuxWorker {
     slots: Vec<usize>,
 }
 
-/// The batches of fragments read before the FASTQ chunks, and the error that ended them, if one
-/// did.
+/// Batches of buffered fragments, and the error that ended buffering, if any.
 type Head = (Vec<Vec<PendingFragment>>, Option<anyhow::Error>);
 
 /// Where the batches of a run come from.
@@ -3243,11 +3246,11 @@ enum Source {
         exhausted: AtomicBool,
     },
     /// FASTQ inputs read in chunks of records, each input by one worker at a
-    /// time, after the fragments read before the chunks, which are the first batches.
+    /// time, after the batches of buffered fragments.
     Fastq {
         source: FastqSource,
         head: Mutex<Option<Head>>,
-        /// The number of batches in `head` at first.
+        /// How many batches were buffered.
         head_batches: u64,
         interleaved: bool,
         /// The input paths, when several inputs may not hold both mates of a pair.
@@ -3928,18 +3931,18 @@ fn prepare_body(
     };
     let is_alignment = layout.is_alignment;
 
-    let ends = match engine.trimmer {
+    let mut trim = match engine.trimmer {
         Some(trimmer) => template_reads(engine, segments, hits)?
-            .map_or([None; 2], |reads| trimmer.template_ends(&reads)),
-        None => [None; 2],
+            .map_or_else(Trim::default, |reads| trimmer.find(&reads)),
+        None => Trim::default(),
     };
-    let (bodies, dropped, trimmed) = match assemble_bodies(
+    let (bodies, dropped) = match assemble_bodies(
         plan,
         fragment,
         &mut streams,
         engine.movable_streams,
         is_alignment,
-        ends,
+        &mut trim,
     ) {
         Ok(assembled) => assembled,
         // A templated stream is absent (its anchoring group did not match): the
@@ -3947,7 +3950,7 @@ fn prepare_body(
         // slug.
         Err(missing) => return Ok(BodyOutcome::Unassigned(Unassigned::MissingStream(missing))),
     };
-    let short = short.or_else(|| short_template(engine, &bodies));
+    let short = short.or_else(|| short_template(engine, &bodies, &trim));
     if let Some(short) = short {
         return Ok(BodyOutcome::Unassigned(short));
     }
@@ -3987,7 +3990,14 @@ fn prepare_body(
         let base_segments: Vec<&[u8]> = segments.iter().map(|segment| segment.bases).collect();
         (
             tag.as_str(),
-            routed_slug(engine.groups, hits, &base_segments, sample, sub_sample),
+            routed_slug(
+                engine.groups,
+                hits,
+                &base_segments,
+                sample,
+                sub_sample,
+                &trim,
+            ),
         )
     });
     if let Some((tag, slug)) = &slug {
@@ -4055,12 +4065,12 @@ fn prepare_body(
     Ok(BodyOutcome::Assembled {
         writes,
         dropped,
-        trimmed,
+        trim,
     })
 }
 
-/// The `short_template` reason of a record with a body below the `minLength` of `--trim-adapters`.
-fn short_template(engine: &Engine, bodies: &[Body]) -> Option<Unassigned> {
+/// The first template shorter than `minLength`, if any.
+fn short_template(engine: &Engine, bodies: &[Body], trim: &Trim) -> Option<Unassigned> {
     let length = engine.trimmer?.min_length;
     let short = bodies.iter().position(|body| body.bases.len() < length)?;
     let template = engine.plan.templates.get(short);
@@ -4070,6 +4080,7 @@ fn short_template(engine: &Engine, bodies: &[Body]) -> Option<Unassigned> {
             .map(|stream| stream.name.clone()),
         length,
         found: bodies[short].bases.len(),
+        trim: trim.clone(),
     })
 }
 
@@ -4291,23 +4302,25 @@ impl BodyOrigin {
         !self.joined && self.copied == Some(read.bases.len())
     }
 
-    /// Cut a body that one forward stream makes up so that it ends at `end` of its read, and
-    /// return how many bases that took.
-    fn trim(&mut self, end: usize, bases: &mut Vec<u8>, quals: &mut Option<Vec<u8>>) -> u64 {
-        let Some(slice) = self.slices.first_mut() else {
-            return 0;
-        };
-        let kept = end.saturating_sub(slice.start).min(bases.len());
-        let trimmed = bases.len() - kept;
-        if trimmed > 0 {
-            slice.end = slice.start + kept;
-            self.copied = self.copied.map(|_| slice.end);
-            bases.truncate(kept);
-            if let Some(quals) = quals {
-                quals.truncate(kept);
-            }
+    /// Cut the body at `cut` in its read. Returns the actual cut, if any bases were removed.
+    fn trim(
+        &mut self,
+        cut: usize,
+        bases: &mut Vec<u8>,
+        quals: &mut Option<Vec<u8>>,
+    ) -> Option<usize> {
+        let slice = self.slices.first_mut()?;
+        let kept = cut.saturating_sub(slice.start);
+        if kept >= bases.len() {
+            return None;
         }
-        trimmed as u64
+        slice.end = slice.start + kept;
+        self.copied = self.copied.map(|_| slice.end);
+        bases.truncate(kept);
+        if let Some(quals) = quals {
+            quals.truncate(kept);
+        }
+        Some(slice.end)
     }
 
     /// The segments per-base tags can follow, or `None` when the bases are not all one read's own.
@@ -4322,8 +4335,7 @@ impl BodyOrigin {
 /// tags of the read that supplies its first segment; unless the body copies all
 /// of that read, forward and in order, its per-base tags follow its segments or
 /// are left out (see [`followed_tags`]), and those left out are returned with
-/// the bodies. Each body ends at its place of `ends` in its read, if set, and the bases
-/// that took are counted. Returns
+/// the bodies. `trim` has where to cut each read, and is updated with what was removed. Returns
 /// `Err(missing_stream_name)` when a template references a stream that was not
 /// extracted (its anchoring group did not match), naming the absent stream for
 /// the `--qc-tag` slug.
@@ -4333,10 +4345,9 @@ fn assemble_bodies(
     streams: &mut HashMap<&str, Extracted>,
     movable: &HashSet<&str>,
     keep_alignment: bool,
-    ends: [Option<usize>; 2],
-) -> std::result::Result<(Vec<Body>, PerBaseTags, u64), String> {
+    trim: &mut Trim,
+) -> std::result::Result<(Vec<Body>, PerBaseTags), String> {
     let mut dropped = PerBaseTags::default();
-    let mut trimmed = 0;
     if plan.templates.is_empty() {
         let mut bodies: Vec<Body> = fragment
             .records
@@ -4362,12 +4373,13 @@ fn assemble_bodies(
                 },
             )
             .collect();
-        for (body, end) in bodies.iter_mut().zip(ends) {
-            let Some(end) = end.filter(|&end| end < body.bases.len()) else {
+        for (body, read) in bodies.iter_mut().zip(&mut trim.reads) {
+            let len = body.bases.len();
+            read.cut = read.cut.filter(|&cut| cut < len);
+            let Some(end) = read.cut else {
                 continue;
             };
-            let len = body.bases.len();
-            trimmed += (len - end) as u64;
+            trim.bases += (len - end) as u64;
             body.bases.truncate(end);
             if let Some(quals) = body.quals.as_mut() {
                 quals.truncate(end);
@@ -4383,7 +4395,7 @@ fn assemble_bodies(
                 body.carried = Some(kept);
             }
         }
-        return Ok((bodies, dropped, trimmed));
+        return Ok((bodies, dropped));
     }
     let name = fragment
         .records
@@ -4421,8 +4433,12 @@ fn assemble_bodies(
             }
             _ => assemble_template(template, streams)?,
         };
-        if let Some(end) = ends.get(index).copied().flatten() {
-            trimmed += origin.trim(end, &mut bases, &mut quals);
+        if let Some(read) = trim.reads.get_mut(index) {
+            let len = bases.len();
+            read.cut = read
+                .cut
+                .and_then(|cut| origin.trim(cut, &mut bases, &mut quals));
+            trim.bases += (len - bases.len()) as u64;
         }
         let source = match origin.file {
             Some(file) => fragment.records.get(file),
@@ -4447,7 +4463,7 @@ fn assemble_bodies(
             alignment: None,
         });
     }
-    Ok((bodies, dropped, trimmed))
+    Ok((bodies, dropped))
 }
 
 /// The `--tag` bindings that `tag_data` leaves out because a stream is absent,

@@ -23,6 +23,7 @@ use thousands::Separable;
 use crate::fanout::Target;
 use crate::matcher::{CompiledGroup, FindFailure, FindKind};
 use crate::qc::Unassigned;
+use crate::trim::Trim;
 
 /// One `--metrics-unassigned` row's reason; the derived order is the row order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,17 +85,23 @@ struct TargetTally {
     trimmed: Trimmed,
 }
 
-/// Retained records that `--trim-adapters` shortened, and the bases it cut from their templates.
+/// Records and bases trimmed by `--trim-adapters`.
 #[derive(Default, Clone, Copy)]
 struct Trimmed {
-    reads: u64,
+    reads_by_overlap: u64,
+    reads_by_sequence: u64,
     bases: u64,
 }
 
 impl Trimmed {
     fn add(&mut self, more: Self) {
-        self.reads += more.reads;
+        self.reads_by_overlap += more.reads_by_overlap;
+        self.reads_by_sequence += more.reads_by_sequence;
         self.bases += more.bases;
+    }
+
+    fn reads(&self) -> u64 {
+        self.reads_by_overlap + self.reads_by_sequence
     }
 }
 
@@ -111,7 +118,7 @@ pub struct Metrics {
     non_primary: u64,
     retained_denominator_bases: u64,
     retained_unextracted_bases: u64,
-    /// Whether the run trims adapters, so its TSVs have the columns of what it trimmed.
+    /// Whether to write the trimming columns.
     trims: bool,
     trimmed: Trimmed,
     /// Per-input-file (segment-index) record-length sum and count, for the mean
@@ -234,17 +241,18 @@ impl Metrics {
         self.retain_bases(denominator, unextracted);
     }
 
-    /// Give the TSVs the columns of what `--trim-adapters` trimmed.
+    /// Add the trimming columns to the TSVs.
     pub fn report_trimmed(&mut self) {
         self.trims = true;
     }
 
-    /// Count the `bases` that `--trim-adapters` cut from a record's templates, for a record
-    /// routed to the `target`th fan-out target or passed through.
-    pub fn record_trimmed(&mut self, target: Option<usize>, bases: u64) {
+    /// Count the bases trimmed from one record, for its `target` if it has one.
+    pub fn record_trimmed(&mut self, target: Option<usize>, trim: &Trim) {
+        let cut = trim.bases > 0;
         let trimmed = Trimmed {
-            reads: u64::from(bases > 0),
-            bases,
+            reads_by_overlap: u64::from(cut && trim.by_overlap),
+            reads_by_sequence: u64::from(cut && !trim.by_overlap),
+            bases: trim.bases,
         };
         if let Some(target) = target {
             self.per_target[target].trimmed.add(trimmed);
@@ -252,14 +260,14 @@ impl Metrics {
         self.trimmed.add(trimmed);
     }
 
-    /// Log what `--trim-adapters` cut from the retained records, if the run trims.
+    /// Log the trimming totals, if the run trims.
     pub fn log_trimmed(&self) {
         if !self.trims {
             return;
         }
         log::info!(
-            "trimmed adapters from {} of {} retained reads ({} bases)",
-            self.trimmed.reads.separate_with_commas(),
+            "trimmed adapters from {} of {} reads ({} bases)",
+            self.trimmed.reads().separate_with_commas(),
             (self.assigned() + self.pass_through).separate_with_commas(),
             self.trimmed.bases.separate_with_commas()
         );
@@ -319,7 +327,11 @@ impl Metrics {
                     reads: tally.reads,
                     frac_of_pool: frac(tally.reads, self.total),
                     frac_bases_unextracted: frac(tally.unextracted_bases, tally.denominator_bases),
-                    reads_trimmed: self.trims.then_some(tally.trimmed.reads),
+                    reads_trimmed: self.trims.then_some(tally.trimmed.reads()),
+                    reads_trimmed_by_overlap: self.trims.then_some(tally.trimmed.reads_by_overlap),
+                    reads_trimmed_by_sequence: self
+                        .trims
+                        .then_some(tally.trimmed.reads_by_sequence),
                     bases_trimmed: self.trims.then_some(tally.trimmed.bases),
                 })
                 .context("failed to write a per-sample metrics row")?;
@@ -346,7 +358,9 @@ impl Metrics {
                     self.retained_denominator_bases,
                 ),
                 mean_read_len_by_input: self.mean_read_len_by_input(),
-                reads_trimmed: self.trims.then_some(self.trimmed.reads),
+                reads_trimmed: self.trims.then_some(self.trimmed.reads()),
+                reads_trimmed_by_overlap: self.trims.then_some(self.trimmed.reads_by_overlap),
+                reads_trimmed_by_sequence: self.trims.then_some(self.trimmed.reads_by_sequence),
                 bases_trimmed: self.trims.then_some(self.trimmed.bases),
             })
             .context("failed to write the summary metrics row")?;
@@ -482,6 +496,10 @@ struct PerSampleRow<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     reads_trimmed: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_overlap: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_sequence: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     bases_trimmed: Option<u64>,
 }
 
@@ -502,6 +520,10 @@ struct SummaryRow<'a> {
     mean_read_len_by_input: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     reads_trimmed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_overlap: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_sequence: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bases_trimmed: Option<u64>,
 }

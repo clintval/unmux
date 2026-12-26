@@ -405,38 +405,48 @@ struct DemuxCmd {
     #[arg(long = "template", value_name = "SPEC", num_args = 1.., verbatim_doc_comment)]
     templates: Vec<String>,
 
-    /// Trim adapters from the templates' 3' ends (repeatable; accumulates).
+    /// Trim 3' adapters from the templates (repeatable; accumulates).
     ///
-    /// Where two templates' reads overlap, or a read holds adapter, the
-    /// molecule ends and adapter follows. A template ends there, less the
-    /// bases its mate has ahead of its own template, such as a UMI and
-    /// spacer, whose reverse complement the read runs into first. Their
-    /// length may vary by read. Groups, `--tag`, and `--extract` always use
-    /// the whole reads.
+    /// When an insert is shorter than the read, the read runs through it
+    /// into the adapter. unmux finds the end of the insert from the overlap
+    /// between the two reads, and cuts each template there. If the other
+    /// read has a UMI, spacer, or barcode ahead of its template, its reverse
+    /// complement comes before the adapter and is cut too, whatever its
+    /// length.
     ///
-    /// One or two templates can be trimmed, each a stream cut from its own
-    /// read, or with no `--template` the whole reads. The first 65,536 pairs
-    /// are held to learn the insert size and the kits in use. The `r1` and
-    /// `r2` adapters are those the first and second template's reads run
-    /// into; a lone template is searched for both.
+    /// An overlap counts only if the bases after it match an adapter, from a
+    /// built-in kit or your own. An insert shorter than `minOverlap`, or a
+    /// read without a mate, is cut where the adapter sequence is found.
     ///
-    /// A record with a template shorter than `minLength` is unassigned as
-    /// `short_template`, so `--unassigned` keeps it, untrimmed. The
-    /// per-sample and summary metrics gain `reads_trimmed` and
-    /// `bases_trimmed` columns.
+    /// Only templates are trimmed. `--group`, `--extract`, and `--tag` see the
+    /// full reads. There can be one template or two, each from its own read.
+    /// Without `--template`, the full reads are trimmed.
     ///
-    /// The search is that of https://github.com/fulcrumgenomics/chelae.
+    /// For pairs, unmux buffers the first 65,536 to learn the insert size
+    /// and, with `kit=auto`, the adapter kits.
     ///
-    ///   kit=auto             the kits that the first pairs read into
+    /// If a template is shorter than `minLength` after trimming, the record
+    /// is unassigned (`short_template`) and `--unassigned` gets the untrimmed
+    /// reads.
+    ///
+    /// The per-sample and summary metrics count trimmed reads and bases.
+    /// With `--qc-tag`, a trimmed record lists where the adapter starts and
+    /// where the template was cut, as positions in the raw reads.
+    ///
+    /// Trimming uses https://github.com/fulcrumgenomics/chelae.
+    ///
+    ///   kit=auto             detect the kits from the first pairs
     ///   kit=truseq           or nextera, small-rna, aviti, mgi, all
-    ///   kit=truseq+nextera   adapters of either kit
-    ///   r1=ACGT,r2=TTGC      adapter sequences; IUPAC codes allowed
-    ///   fasta=adapters.fa    adapters that either read may run into
-    ///   minLength=15         fewest bases to keep; 0 keeps all (default: 15)
-    ///   minOverlap=30        fewest bases mates overlap by (default: 30)
-    ///   maxMismatch=0.1      mismatch rate of an overlap (default: 0.1)
-    ///   fpr=0.0001           chance to mistake other bases past an overlap
-    ///                        for adapter (default: 0.0001)
+    ///   kit=truseq+nextera   look for more than one kit
+    ///   r1=ACGT,r2=TTGC      adapters for templates `r1` and `r2` (IUPAC ok)
+    ///   0=ACGT,1=TTGC        adapters by read number, without `--template`
+    ///   fasta=adapters.fa    adapters to look for in both reads
+    ///   minLength=15         shortest template to output (default: 15)
+    ///   minOverlap=30        shortest overlap to accept (default: 30)
+    ///   maxMismatch=0.1      highest mismatch rate in the overlap
+    ///                        (default: 0.1)
+    ///   fpr=0.0001           false positive rate for calling the bases after
+    ///                        the overlap adapter (default: 0.0001)
     #[arg(long = "trim-adapters", value_name = "ATTRS", verbatim_doc_comment)]
     trim_adapters: Vec<String>,
 
@@ -664,10 +674,10 @@ struct DemuxCmd {
     /// `nearest_tie`, or, for a `match=` group, on a short stream it joins
     /// (`short_stream`); then `no_sample`; then an absent `--template` stream
     /// (`missing_stream`); then a `--template` or `--tag` stream the record
-    /// is too short for (`short_stream`); then a template that
-    /// `--trim-adapters` leaves too short (`short_template`). The `group` or
-    /// `stream` column tells which. A `--remove` rule that fires removes the
-    /// record instead.
+    /// is too short for (`short_stream`); then a template shorter
+    /// than `minLength` after `--trim-adapters` (`short_template`). The `group`
+    /// or `stream` column tells which. A `--remove` rule that fires removes
+    /// the record instead.
     ///
     /// Only `%pool` is a valid path placeholder.
     ///
@@ -1109,13 +1119,20 @@ mod tests {
                 context.extend([flag.to_string(), format!("{name}={source}")]);
             }
         }
-        let source = |value: &str| {
-            ["kit=", "r1=", "r2=", "fasta="]
-                .iter()
-                .any(|key| value.contains(key))
-        };
-        if has("--trim-adapters") && !values("--trim-adapters").any(source) {
+        let settings = ["minLength", "minOverlap", "maxMismatch", "fpr"];
+        let trims: Vec<&str> = values("--trim-adapters")
+            .flat_map(|value| value.split(','))
+            .map(|field| field.split_once('=').map_or(field, |(key, _)| key))
+            .collect();
+        if !trims.is_empty() && trims.iter().all(|key| settings.contains(key)) {
             context.extend(["--trim-adapters".to_string(), "kit=truseq".to_string()]);
+        }
+        let templates = trims
+            .iter()
+            .filter(|key| !settings.contains(key) && !["kit", "fasta", "0", "1"].contains(key));
+        for (read, name) in templates.enumerate() {
+            context.extend(["--template".to_string(), name.to_string()]);
+            context.extend(["--extract".to_string(), format!("{name}={read}:0:end")]);
         }
         let anchored: BTreeSet<&str> = values("--group")
             .filter(|value| value.contains("anchor="))

@@ -1413,7 +1413,7 @@ pub struct FragmentReader {
     buffered: Vec<InputRecord>,
     /// A read error from pair detection, held so the checks before streaming report first.
     probe_error: Option<anyhow::Error>,
-    /// Fragments read ahead, served before any other, and the error that ended them, if one did.
+    /// Buffered fragments, returned first, and the error that ended buffering, if any.
     ahead: (VecDeque<PendingFragment>, Option<anyhow::Error>),
     /// What each SAM/BAM/CRAM record keeps of its alignment.
     alignments: Alignments,
@@ -1823,8 +1823,8 @@ impl FragmentReader {
         self.read_fragment()
     }
 
-    /// Read up to `count` fragments ahead, which [`Self::next_pending_fragment`] still yields.
-    pub(crate) fn read_ahead(&mut self, count: usize) -> &[PendingFragment] {
+    /// Buffer up to `count` fragments. [`Self::next_pending_fragment`] still returns them.
+    pub(crate) fn buffer(&mut self, count: usize) -> &[PendingFragment] {
         while self.ahead.0.len() < count && self.ahead.1.is_none() {
             match self.read_fragment() {
                 Ok(Some(fragment)) => self.ahead.0.push_back(fragment),
@@ -1835,7 +1835,7 @@ impl FragmentReader {
         self.ahead.0.make_contiguous()
     }
 
-    /// The next fragment from the inputs.
+    /// Read the next fragment from the inputs.
     fn read_fragment(&mut self) -> Result<Option<PendingFragment>> {
         if let Some(error) = self.probe_error.take() {
             return Err(error);
@@ -3209,14 +3209,14 @@ mod tests {
     }
 
     #[test]
-    fn test_read_ahead_leaves_every_fragment_and_error_to_the_reader() {
+    fn test_buffered_fragments_and_errors_are_still_returned() {
         let good = b"@x/1\nAA\n+\nII\n@x/2\nCC\n+\nII\n@y/1\nGG\n+\nII\n@y/2\nTT\n+\nII\n";
         let bad = [good, &b"@z/1\nAA\n+\nI\n"[..]].concat();
         for (bytes, fails) in [(&good[..], false), (&bad, true)] {
             for count in [0, 1, 2, 9] {
                 let file = temp_with(bytes);
                 let mut reader = FragmentReader::open(&[file.path().to_path_buf()], false).unwrap();
-                assert_eq!(reader.read_ahead(count).len(), count.min(2));
+                assert_eq!(reader.buffer(count).len(), count.min(2));
                 for bases in [b"AA", b"GG"] {
                     let fragment = reader.next_fragment().unwrap().unwrap();
                     assert_eq!(fragment.records[0].bases, bases);
