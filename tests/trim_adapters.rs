@@ -125,6 +125,29 @@ fn a_template_ends_before_its_mates_umi_and_the_adapter() {
 }
 
 #[test]
+fn umis_confirm_a_low_quality_read_through_with_two_adapter_bases() {
+    let (r1, r2) = pair(&bases(1, 8), &bases(3, 82), &bases(2, 8));
+    let misread = |read: &str| {
+        let mut read: Vec<char> = read.chars().collect();
+        for at in [13, 22, 28, 31, 40, 49, 55, 58] {
+            read[at] = if read[at] == 'A' { 'C' } else { 'A' };
+        }
+        read.into_iter().collect::<String>()
+    };
+    let dir = directory(&[(misread(&r1), misread(&r2))]);
+    unmux(
+        dir.path(),
+        &format!("r1.fq r2.fq {UMIS} --trim-adapters kit=truseq --out out.sam"),
+    )
+    .success();
+    let lengths: Vec<_> = sequences(dir.path(), "out.sam")
+        .iter()
+        .map(String::len)
+        .collect();
+    assert_eq!(lengths, [82, 82]);
+}
+
+#[test]
 fn a_template_is_whole_without_the_flag() {
     let dir = directory(&[pair(&bases(1, 8), &bases(3, 50), &bases(2, 8))]);
     unmux(dir.path(), &format!("r1.fq r2.fq {UMIS} --out out.sam")).success();

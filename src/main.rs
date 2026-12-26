@@ -415,8 +415,10 @@ struct DemuxCmd {
     /// length.
     ///
     /// An overlap counts only if the bases after it match an adapter, from a
-    /// built-in kit or your own. An insert shorter than `minOverlap`, or a
-    /// read without a mate, is cut where the adapter sequence is found.
+    /// built-in kit or your own. If the other read's UMI or barcode is there
+    /// too, a few adapter bases are enough. An insert shorter than
+    /// `minOverlap`, or a read without a mate, is cut where the adapter
+    /// sequence is found.
     ///
     /// Only templates are trimmed. `--group`, `--extract`, and `--tag` see the
     /// full reads. There can be one template or two, each from its own read.
