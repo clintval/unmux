@@ -405,6 +405,41 @@ struct DemuxCmd {
     #[arg(long = "template", value_name = "SPEC", num_args = 1.., verbatim_doc_comment)]
     templates: Vec<String>,
 
+    /// Trim adapters from the templates' 3' ends (repeatable; accumulates).
+    ///
+    /// Where two templates' reads overlap, or a read holds adapter, the
+    /// molecule ends and adapter follows. A template ends there, less the
+    /// bases its mate has ahead of its own template, such as a UMI and
+    /// spacer, whose reverse complement the read runs into first. Their
+    /// length may vary by read. Groups, `--tag`, and `--extract` always use
+    /// the whole reads.
+    ///
+    /// One or two templates can be trimmed, each a stream cut from its own
+    /// read, or with no `--template` the whole reads. The first 65,536 pairs
+    /// are held to learn the insert size and the kits in use. The `r1` and
+    /// `r2` adapters are those the first and second template's reads run
+    /// into; a lone template is searched for both.
+    ///
+    /// A record with a template shorter than `minLength` is unassigned as
+    /// `short_template`, so `--unassigned` keeps it, untrimmed. The
+    /// per-sample and summary metrics gain `reads_trimmed` and
+    /// `bases_trimmed` columns.
+    ///
+    /// The search is that of https://github.com/fulcrumgenomics/chelae.
+    ///
+    ///   kit=auto             the kits that the first pairs read into
+    ///   kit=truseq           or nextera, small-rna, aviti, mgi, all
+    ///   kit=truseq+nextera   adapters of either kit
+    ///   r1=ACGT,r2=TTGC      adapter sequences; IUPAC codes allowed
+    ///   fasta=adapters.fa    adapters that either read may run into
+    ///   minLength=15         fewest bases to keep; 0 keeps all (default: 15)
+    ///   minOverlap=30        fewest bases mates overlap by (default: 30)
+    ///   maxMismatch=0.1      mismatch rate of an overlap (default: 0.1)
+    ///   fpr=0.0001           chance to mistake other bases past an overlap
+    ///                        for adapter (default: 0.0001)
+    #[arg(long = "trim-adapters", value_name = "ATTRS", verbatim_doc_comment)]
+    trim_adapters: Vec<String>,
+
     /// SAM tag binding or attributes (repeatable; accumulates).
     ///
     /// `TAG=STREAM[+STREAM]` concats record bases (join with '`+`'); `TAG::ATTRS`
@@ -629,8 +664,10 @@ struct DemuxCmd {
     /// `nearest_tie`, or, for a `match=` group, on a short stream it joins
     /// (`short_stream`); then `no_sample`; then an absent `--template` stream
     /// (`missing_stream`); then a `--template` or `--tag` stream the record
-    /// is too short for (`short_stream`). The `group` or `stream` column
-    /// tells which. A `--remove` rule that fires removes the record instead.
+    /// is too short for (`short_stream`); then a template that
+    /// `--trim-adapters` leaves too short (`short_template`). The `group` or
+    /// `stream` column tells which. A `--remove` rule that fires removes the
+    /// record instead.
     ///
     /// Only `%pool` is a valid path placeholder.
     ///
@@ -945,6 +982,7 @@ fn demux_args(cmd: DemuxCmd, command_line: Option<String>) -> DemuxArgs {
         groups: cmd.groups,
         extracts: cmd.extracts,
         templates: cmd.templates,
+        trim_adapters: cmd.trim_adapters,
         tags: cmd.tags,
         rg_tags: cmd.rg_tags,
         samples: cmd.samples,
@@ -1070,6 +1108,14 @@ mod tests {
             for name in names(true).difference(&names(false)) {
                 context.extend([flag.to_string(), format!("{name}={source}")]);
             }
+        }
+        let source = |value: &str| {
+            ["kit=", "r1=", "r2=", "fasta="]
+                .iter()
+                .any(|key| value.contains(key))
+        };
+        if has("--trim-adapters") && !values("--trim-adapters").any(source) {
+            context.extend(["--trim-adapters".to_string(), "kit=truseq".to_string()]);
         }
         let anchored: BTreeSet<&str> = values("--group")
             .filter(|value| value.contains("anchor="))

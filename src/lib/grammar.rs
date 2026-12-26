@@ -22,6 +22,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use chelae_lib::adapter_db::expand_kit_name;
+use chelae_lib::overlap::validate_adapter_bases;
+
 use crate::demux::DemuxArgs;
 
 /// A 0-based input file index (file `0` is the first input,
@@ -357,6 +360,36 @@ pub struct Template {
     pub raw: bool,
 }
 
+/// The kits whose adapters `--trim-adapters` trims.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrimKits {
+    /// `kit=auto`: the built-in kits that the run's first records read into.
+    Auto,
+    /// `kit=KIT[+KIT]`, or none.
+    Listed(Vec<String>),
+}
+
+/// The `--trim-adapters` attributes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimAdapters {
+    /// `kit=`: the kits whose adapters to trim.
+    pub kits: TrimKits,
+    /// `r1=`: an adapter that the first template's read runs into.
+    pub r1: Option<String>,
+    /// `r2=`: an adapter that the second template's read runs into.
+    pub r2: Option<String>,
+    /// `fasta=`: adapters that either read runs into.
+    pub fasta: Option<PathBuf>,
+    /// `minOverlap=`: the fewest bases by which mates overlap.
+    pub min_overlap: usize,
+    /// `maxMismatch=`: the largest mismatch rate of an overlap.
+    pub max_mismatch: f64,
+    /// `fpr=`: the chance at which other sequence may pass for the adapter past an overlap.
+    pub fpr: f64,
+    /// `minLength=`: the fewest bases a template may keep.
+    pub min_length: usize,
+}
+
 /// The paired quality tag of a SAM sequence tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QualTag {
@@ -601,6 +634,8 @@ pub struct DemuxPlan {
     pub extracts: Vec<Extract>,
     /// Output record templates (one per output record).
     pub templates: Vec<Template>,
+    /// `--trim-adapters`: how to trim adapters from the templates, if at all.
+    pub trim_adapters: Option<TrimAdapters>,
     /// SAM tag bindings.
     pub tags: Vec<TagBinding>,
     /// Shared `@RG` header fields (`SM`/`LB` excluded).
@@ -646,6 +681,7 @@ pub fn parse_demux(args: &DemuxArgs) -> Result<DemuxPlan> {
     let groups = parse_groups(&args.groups)?;
     let extracts = parse_extracts(&args.extracts)?;
     let templates = parse_templates(&args.templates)?;
+    let trim_adapters = parse_trim_adapters(&args.trim_adapters)?;
     let tags = parse_tags(&args.tags)?;
     let rg_tags = parse_rg_tags(&args.rg_tags)?;
     let samples = parse_sample_spec(args)?;
@@ -676,6 +712,7 @@ pub fn parse_demux(args: &DemuxArgs) -> Result<DemuxPlan> {
         groups,
         extracts,
         templates,
+        trim_adapters,
         tags,
         rg_tags,
         samples,
@@ -706,6 +743,7 @@ pub fn parse_demux(args: &DemuxArgs) -> Result<DemuxPlan> {
         skip_reference_check: args.skip_reference_check,
     };
     validate_plan(&plan)?;
+    validate_trim_adapters(&plan)?;
     let columns = column_streams(&plan.extracts);
     for tag in &mut plan.tags {
         if tag.has_column(&columns) && tag.qual == QualTag::Default {
@@ -1383,6 +1421,202 @@ fn parse_template(spec: &str) -> Result<Template> {
         }
     }
     Ok(Template { streams, raw })
+}
+
+/// Fold the `--trim-adapters` flag bodies into one set of attributes, or `None` without the flag.
+fn parse_trim_adapters(specs: &[String]) -> Result<Option<TrimAdapters>> {
+    if specs.is_empty() {
+        return Ok(None);
+    }
+    let mut values: BTreeMap<&str, &str> = BTreeMap::new();
+    for field in specs.iter().flat_map(|spec| spec.split(',')) {
+        let field = field.trim();
+        if field.is_empty() {
+            continue;
+        }
+        let (key, value) = field
+            .split_once('=')
+            .with_context(|| format!("--trim-adapters attribute {field:?} is not `key=value`"))?;
+        let (key, value) = (key.trim(), value.trim());
+        if value.is_empty() {
+            bail!("--trim-adapters attribute `{key}` is empty");
+        }
+        if values.insert(key, value).is_some() {
+            bail!("--trim-adapters attribute `{key}` is set more than once");
+        }
+    }
+    let kits = match values.remove("kit") {
+        None => TrimKits::Listed(Vec::new()),
+        Some("auto") => TrimKits::Auto,
+        Some(kits) => TrimKits::Listed(
+            kits.split('+')
+                .map(|kit| parse_kit(kit.trim()))
+                .collect::<Result<_>>()?,
+        ),
+    };
+    let mut adapter = |key: &str| -> Result<Option<String>> {
+        let Some(seq) = values.remove(key) else {
+            return Ok(None);
+        };
+        validate_adapter_bases(seq.as_bytes())
+            .map_err(|error| anyhow::anyhow!("--trim-adapters {key}={seq}: {error}"))?;
+        Ok(Some(seq.to_string()))
+    };
+    let (r1, r2) = (adapter("r1")?, adapter("r2")?);
+    let fasta = values.remove("fasta").map(PathBuf::from);
+    if kits == TrimKits::Listed(Vec::new()) && r1.is_none() && r2.is_none() && fasta.is_none() {
+        bail!("--trim-adapters needs adapters to trim: set kit=, r1=, r2=, or fasta=");
+    }
+    let mut count = |key: &str, default| match values.remove(key) {
+        Some(value) => parse_usize(value, key),
+        None => Ok(default),
+    };
+    let (min_overlap, min_length) = (count("minOverlap", 30)?, count("minLength", 15)?);
+    if min_overlap == 0 {
+        bail!("--trim-adapters minOverlap must be at least 1");
+    }
+    let mut rate = |key: &str, default| match values.remove(key) {
+        Some(value) => value
+            .parse::<f64>()
+            .ok()
+            .filter(|rate| (0.0..=1.0).contains(rate))
+            .with_context(|| {
+                format!("invalid --trim-adapters `{key}` value {value:?} (expected 0 to 1)")
+            }),
+        None => Ok(default),
+    };
+    let (max_mismatch, fpr) = (rate("maxMismatch", 0.1)?, rate("fpr", 1e-4)?);
+    if fpr == 0.0 {
+        bail!("--trim-adapters fpr must be above 0");
+    }
+    if let Some(key) = values.keys().next() {
+        bail!("--trim-adapters has unknown attribute `{key}`");
+    }
+    Ok(Some(TrimAdapters {
+        kits,
+        r1,
+        r2,
+        fasta,
+        min_overlap,
+        max_mismatch,
+        fpr,
+        min_length,
+    }))
+}
+
+/// Parse one kit of a `--trim-adapters kit=` list.
+fn parse_kit(kit: &str) -> Result<String> {
+    if kit == "auto" {
+        bail!("--trim-adapters kit=auto cannot be joined with other kits");
+    }
+    if expand_kit_name(kit).is_none() {
+        bail!(
+            "--trim-adapters has unknown kit {kit:?} (expected auto, truseq, nextera, small-rna, \
+             aviti, mgi, or all)"
+        );
+    }
+    Ok(kit.to_string())
+}
+
+/// Refuse templates that `--trim-adapters` cannot trim: each must be one stream cut forward from
+/// a read, and two must be cut from different reads.
+fn validate_trim_adapters(plan: &DemuxPlan) -> Result<()> {
+    let Some(trim) = &plan.trim_adapters else {
+        return Ok(());
+    };
+    if plan.templates.len() > 2 {
+        bail!(
+            "--trim-adapters takes one or two templates, got {}",
+            plan.templates.len()
+        );
+    }
+    if plan.templates.len() == 1 && trim.kits == TrimKits::Auto {
+        bail!("{SINGLE_AUTO_KIT}");
+    }
+    let mut files = Vec::new();
+    for template in &plan.templates {
+        let written = join_streams(&template.streams, "+");
+        let [stream] = template.streams.as_slice() else {
+            bail!("--trim-adapters cannot trim --template {written}: it joins streams");
+        };
+        if stream.revcomp {
+            bail!("--trim-adapters cannot trim --template {written}: it is reverse-complemented");
+        }
+        let extract = plan.extracts.iter().find(|e| e.name == stream.name);
+        let Some(body) = extract.map(|extract| &extract.span.body) else {
+            continue;
+        };
+        if matches!(body, SpanBody::AnchorMatch { .. }) {
+            bail!("--trim-adapters cannot trim --template {written}: it is a group's match");
+        }
+        for group in anchor_groups(body) {
+            if may_match_reverse(plan, group) {
+                bail!(
+                    "--trim-adapters cannot trim --template {written}: group `{group}` may match \
+                     the reverse strand"
+                );
+            }
+        }
+        if plan.templates.len() == 2 {
+            files.push(template_file(plan, body).with_context(|| {
+                format!(
+                    "--trim-adapters cannot tell which read --template {written} is cut from: \
+                     give the group it is anchored on a `loc`"
+                )
+            })?);
+        }
+    }
+    if let [first, second] = files.as_slice() {
+        if first == second {
+            bail!("--trim-adapters needs its two templates cut from different reads");
+        }
+    }
+    Ok(())
+}
+
+/// The error for learning the kit of reads that have no mate to overlap.
+pub(crate) const SINGLE_AUTO_KIT: &str =
+    "--trim-adapters kit=auto learns the kit from where mates overlap, so it needs two templates; \
+     set kit=, r1=, or fasta= to the adapter instead";
+
+/// The input file that a template's span is cut from, where the plan fixes it.
+fn template_file(plan: &DemuxPlan, body: &SpanBody) -> Option<FileIndex> {
+    if let SpanBody::File { file, .. } = body {
+        return Some(*file);
+    }
+    anchor_groups(body)
+        .into_iter()
+        .find_map(|group| group_file(plan, group))
+}
+
+/// The input file that `group` matches in, where its `loc` or that of the group that places it
+/// fixes it.
+fn group_file(plan: &DemuxPlan, group: &str) -> Option<FileIndex> {
+    let mut chain = placing_groups(plan, group).into_iter();
+    chain.find_map(|group| group.attrs.loc.as_ref().map(|loc| loc.file))
+}
+
+/// Whether a match of `group` may be on the reverse strand, through its own `bothStrands=true` or
+/// that of a group that places it.
+fn may_match_reverse(plan: &DemuxPlan, group: &str) -> bool {
+    placing_groups(plan, group)
+        .iter()
+        .any(|group| group.attrs.revcomp == Some(true))
+}
+
+/// The group called `name`, then each group whose relative `next=` window places the one before.
+fn placing_groups<'a>(plan: &'a DemuxPlan, name: &'a str) -> Vec<&'a Group> {
+    let places = |group: &Group, name: &str| {
+        let next = group.attrs.next.as_ref();
+        next.is_some_and(|next| next.group == name && next.window.is_some())
+    };
+    let mut chain: Vec<&Group> = Vec::new();
+    let mut found = plan.groups.iter().find(|group| group.name == name);
+    while let Some(group) = found.filter(|group| chain.iter().all(|seen| seen.name != group.name)) {
+        chain.push(group);
+        found = plan.groups.iter().find(|other| places(other, &group.name));
+    }
+    chain
 }
 
 /// Builder accumulating a tag's streams and attributes across repeated flags.
@@ -2780,6 +3014,7 @@ mod tests {
             groups: Vec::new(),
             extracts: Vec::new(),
             templates: Vec::new(),
+            trim_adapters: Vec::new(),
             tags: Vec::new(),
             rg_tags: Vec::new(),
             samples: Vec::new(),
@@ -4767,5 +5002,141 @@ mod tests {
         b.groups.push("g::match=u+v".to_string());
         let err = parse_demux(&b).unwrap_err().to_string();
         assert!(err.contains("match= uses column stream `v`"), "{err}");
+    }
+
+    /// The `--trim-adapters` attributes of `specs`.
+    fn trim_specs(specs: &[&str]) -> Result<Option<TrimAdapters>> {
+        let specs: Vec<String> = specs.iter().map(ToString::to_string).collect();
+        parse_trim_adapters(&specs)
+    }
+
+    #[test]
+    fn test_parse_trim_adapters_defaults_and_accumulation() {
+        assert_eq!(trim_specs(&[]).unwrap(), None);
+        let auto = TrimAdapters {
+            kits: TrimKits::Auto,
+            r1: None,
+            r2: None,
+            fasta: None,
+            min_overlap: 30,
+            max_mismatch: 0.1,
+            fpr: 1e-4,
+            min_length: 15,
+        };
+        assert_eq!(trim_specs(&["kit=auto"]).unwrap(), Some(auto.clone()));
+        let every = trim_specs(&[
+            "kit=truseq+nextera, r1=ACGT,r2=TTNN",
+            "fasta=a.fa,minOverlap=20,maxMismatch=0.2,fpr=0.01,minLength=0",
+        ]);
+        assert_eq!(
+            every.unwrap(),
+            Some(TrimAdapters {
+                kits: TrimKits::Listed(vec!["truseq".to_string(), "nextera".to_string()]),
+                r1: Some("ACGT".to_string()),
+                r2: Some("TTNN".to_string()),
+                fasta: Some(PathBuf::from("a.fa")),
+                min_overlap: 20,
+                max_mismatch: 0.2,
+                fpr: 0.01,
+                min_length: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn test_parse_trim_adapters_errors() {
+        for (specs, message) in [
+            (vec!["minLength=20"], "needs adapters to trim"),
+            (vec!["kit"], "is not `key=value`"),
+            (vec!["kit="], "`kit` is empty"),
+            (vec!["kit=trueseq"], "unknown kit \"trueseq\""),
+            (vec!["kit=auto+truseq"], "cannot be joined"),
+            (vec!["kit=auto", "kit=auto"], "`kit` is set more than once"),
+            (vec!["r1=ACGZ"], "r1=ACGZ"),
+            (vec!["kit=auto,minLength=-1"], "invalid `minLength` value"),
+            (
+                vec!["kit=auto,minOverlap=0"],
+                "minOverlap must be at least 1",
+            ),
+            (vec!["kit=auto,maxMismatch=1.5"], "expected 0 to 1"),
+            (vec!["kit=auto,maxMismatch=NaN"], "expected 0 to 1"),
+            (vec!["kit=auto,fpr=0"], "fpr must be above 0"),
+            (
+                vec!["kit=auto,minlength=1"],
+                "unknown attribute `minlength`",
+            ),
+        ] {
+            let error = trim_specs(&specs).unwrap_err().to_string();
+            assert!(error.contains(message), "{specs:?}: {error}");
+        }
+    }
+
+    /// The outcome of a `kit=auto` plan with `groups`, `extracts`, and `templates`.
+    fn trim_plan(groups: &[&str], extracts: &[&str], templates: &[&str]) -> Result<DemuxPlan> {
+        let owned = |values: &[&str]| values.iter().map(ToString::to_string).collect();
+        parse_demux(&DemuxArgs {
+            inputs: owned(&["0=r1.fq", "1=r2.fq"]),
+            groups: owned(groups),
+            extracts: owned(extracts),
+            templates: owned(templates),
+            trim_adapters: owned(&["kit=auto"]),
+            ..args()
+        })
+    }
+
+    #[test]
+    fn test_trim_adapters_takes_forward_templates_of_two_reads() {
+        trim_plan(&[], &[], &[]).unwrap();
+        trim_plan(&[], &["a=0:8:end", "b=1:0:end"], &["a", "b"]).unwrap();
+        let groups = ["g=g.tsv", "g::loc=0:0:8,next=h:0-4", "h=h.tsv"];
+        trim_plan(&groups, &["a=@h+0:end", "b=1:0:end"], &["a", "b"]).unwrap();
+    }
+
+    #[test]
+    fn test_trim_adapters_refuses_other_templates() {
+        let (a, b) = ("a=0:8:end", "b=1:0:end");
+        let anchored = ["a=@g+0:end", b];
+        let window = "g::loc=0:0:8,bothStrands=true";
+        let placed = [
+            "g=g.tsv",
+            "g::loc=0:0:8,bothStrands=true,next=h:0-4",
+            "h=h.tsv",
+        ];
+        let same = ["g=g.tsv", "g::loc=1:0:8"];
+        for (groups, extracts, templates, message) in [
+            (&[][..], &[a, b][..], &["a"][..], "needs two templates"),
+            (
+                &[],
+                &[a, b, "c=0:0:4"],
+                &["a", "b", "c"],
+                "one or two templates",
+            ),
+            (&[], &[a, b], &["a", "~b"], "reverse-complemented"),
+            (&[], &[a, b, "c=0:0:4"], &["c+a", "b"], "joins streams"),
+            (&[], &[a, "b=0:20:end"], &["a", "b"], "different reads"),
+            (
+                &["g=g.tsv", "g::loc=0:0:8"],
+                &["a=@g", b],
+                &["a", "b"],
+                "group's match",
+            ),
+            (
+                &["g=g.tsv"],
+                &anchored,
+                &["a", "b"],
+                "cannot tell which read",
+            ),
+            (&same, &anchored, &["a", "b"], "different reads"),
+            (
+                &["g=g.tsv", window],
+                &anchored,
+                &["a", "b"],
+                "reverse strand",
+            ),
+            (&placed, &["a=@h+0:end", b], &["a", "b"], "reverse strand"),
+        ] {
+            let error = trim_plan(groups, extracts, templates).unwrap_err();
+            assert!(error.to_string().contains(message), "{message}: {error}");
+        }
     }
 }

@@ -1,6 +1,6 @@
 Feature: Trimming by omission and the unextracted-base metric
-  unmux has no trim flags: you "trim" by not extracting the bases you do not want, since anything
-  not routed into --template or a --tag is dropped. The per-sample metrics report
+  Apart from the adapters that --trim-adapters finds, you "trim" by not extracting the bases you do
+  not want, since anything not routed into --template or a --tag is dropped. The per-sample metrics report
   frac_bases_unextracted so that accidentally leaving bases behind is visible.
 
   Scenario: dropping the 5 prime end by not extracting it

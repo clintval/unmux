@@ -21,7 +21,9 @@
 //! `nearest_tie` adds the `group` whose `mode=nearest` tie failed its find
 //! bounds; `missing_stream` adds the `stream`; `short_stream` adds the `stream`,
 //! the `length` its fixed-length span asks for, and the bases `found` in the
-//! read, fewer than that `length`. Removed carries `rule` (the `--remove`
+//! read, fewer than that `length`; `short_template` adds the template's `stream`,
+//! if any, the `length` that `minLength` asks for, and the bases `found` after
+//! trimming. Removed carries `rule` (the `--remove`
 //! selector verbatim, e.g. `grp::C` or a bare `grp`), the resolved `group`, and
 //! the triggering `tag` (canonical bases; omitted for a bare-group rule). JSON
 //! is built directly (no serde dependency); all string values are escaped.
@@ -54,6 +56,15 @@ pub enum Unassigned {
         /// The bases its span asks for.
         length: usize,
         /// The bases the read gives.
+        found: usize,
+    },
+    /// A template that `--trim-adapters` leaves with fewer bases than its `minLength`.
+    ShortTemplate {
+        /// The template's stream, or `None` when the whole read is the template.
+        stream: Option<String>,
+        /// The bases `minLength` asks for.
+        length: usize,
+        /// The bases left.
         found: usize,
     },
 }
@@ -233,6 +244,18 @@ pub fn unassigned_slug(
             out.push_str(&length.to_string());
             out.push_str(",\"found\":");
             out.push_str(&found.to_string());
+        }
+        Unassigned::ShortTemplate {
+            stream,
+            length,
+            found,
+        } => {
+            push_member_str(&mut out, "reason", "short_template");
+            if let Some(stream) = stream {
+                out.push(',');
+                push_member_str(&mut out, "stream", stream);
+            }
+            out.push_str(&format!(",\"length\":{length},\"found\":{found}"));
         }
     }
     // The groups that DID match before the read failed (empty for a read whose

@@ -27,6 +27,7 @@ mod reference_check;
 mod sink;
 mod tag_index;
 pub mod tags;
+mod trim;
 pub mod writer;
 
 pub use demux::{run_demux, DemuxArgs};

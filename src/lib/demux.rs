@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
+use chelae_lib::overlap::LearningTally;
 use noodles::sam::alignment::record::data::field::Tag;
 use noodles::sam::alignment::record_buf::data::field::Value;
 use noodles::sam::alignment::record_buf::Data;
@@ -41,7 +42,8 @@ use crate::fanout::{
 };
 use crate::grammar::{
     column_tag_qualities, default_qual_tag, Anchor, DemuxPlan, Endpoint, GroupSource, MatchMode,
-    OutputPattern, Placeholder, QualTag, SampleSpec, SpanBody, TagBinding, Template,
+    OutputPattern, Placeholder, QualTag, SampleSpec, SpanBody, TagBinding, Template, TrimKits,
+    SINGLE_AUTO_KIT,
 };
 use crate::input::{
     Alignment, ChunkFragments, Fragment, FragmentReader, InputRecord, PendingFragment,
@@ -63,6 +65,7 @@ use crate::pool::{self, End, Readout};
 use crate::qc::{removed_slug, routed_slug, unassigned_slug, Unassigned};
 use crate::sink::{Block, BlockFile, Sinks};
 use crate::tags::{is_column_value, load_tag_file_columns, TagColumns, TagSet};
+use crate::trim::{TemplateRead, Trimmer, LEARNING_FRAGMENTS};
 use crate::writer::{encode_fragment, output_format, OutputFormat, OutputRead, StagedOutputs};
 
 /// Resolved arguments for the `unmux` demux command.
@@ -81,6 +84,8 @@ pub struct DemuxArgs {
     pub extracts: Vec<String>,
     /// `--template`: stream lists assembled into record `SEQ`/`QUAL`.
     pub templates: Vec<String>,
+    /// `--trim-adapters`: how to trim adapters from the templates (`KEY=VALUE[,KEY=VALUE]`).
+    pub trim_adapters: Vec<String>,
     /// `--tag`: SAM tag bindings / attributes (`TAG=STREAMS` or `TAG::ATTRS`).
     pub tags: Vec<String>,
     /// `--rg-tag`: shared `@RG` header fields (`K=V`: `CN`, `PL`, `PU`, `DS`,
@@ -1367,6 +1372,13 @@ fn read_files(plan: &DemuxPlan) -> Vec<(PathBuf, crate::output::InputOrigin)> {
             files.push((path.clone(), InputOrigin::TagFile(group.name.clone())));
         }
     }
+    if let Some(fasta) = plan
+        .trim_adapters
+        .as_ref()
+        .and_then(|trim| trim.fasta.clone())
+    {
+        files.push((fasta, InputOrigin::Adapters));
+    }
     if let SampleSpec::Sheet(path, _) = &plan.samples {
         files.push((path.clone(), InputOrigin::SampleSheet));
     }
@@ -2180,6 +2192,8 @@ struct Engine<'a> {
     /// `@RG` line is carried verbatim by the header, see [`build_constituent_rgs`])
     /// rather than being rewritten to a synthesized per-target read group.
     is_read_group_split: bool,
+    /// Trims adapters from the templates, under `--trim-adapters`.
+    trimmer: Option<&'a Trimmer<'a>>,
 }
 
 /// Run the demux engine: match tag groups per record, route each record with
@@ -2282,6 +2296,8 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         );
         reader.attach_alignments();
     }
+    let keeps_out_alignments = keep_alignments || (attach_alignments && tags_kept);
+    let mut trimmer = trimmer(plan, reader.fragment_width(), keeps_out_alignments)?;
     let input_header = if keep_alignments || attach_alignments {
         reader.alignment_header().cloned()
     } else {
@@ -2430,7 +2446,7 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     // per retained read.
     let routed_streams: HashSet<&str> = stream_refs.keys().copied().collect();
 
-    let engine = Engine {
+    let mut engine = Engine {
         plan,
         groups: &groups,
         group_index: &group_index,
@@ -2442,8 +2458,12 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         routed_streams: &routed_streams,
         destinations: &destinations,
         is_read_group_split,
+        trimmer: None,
     };
-    let metrics = Metrics::new(pool.clone(), routing.targets());
+    let mut metrics = Metrics::new(pool.clone(), routing.targets());
+    if trimmer.is_some() {
+        metrics.report_trimmed();
+    }
 
     // Create the output files and run every stage on the worker pool. The
     // outputs are closed whatever the outcome, and the run error comes first.
@@ -2455,8 +2475,13 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
                 crate::writer::create_output_file(temporary)?;
             }
         }
-        crate::writer::refuse_shared_files(&staged, dests.iter().chain(&metrics_paths))
+        crate::writer::refuse_shared_files(&staged, dests.iter().chain(&metrics_paths))?;
+        match trimmer.as_mut().filter(|trimmer| trimmer.learns()) {
+            Some(trimmer) => learn_adapters(&engine, trimmer, &mut reader, workers),
+            None => Ok(()),
+        }
     })();
+    engine.trimmer = trimmer.as_ref();
     let run = DemuxRun {
         engine: &engine,
         source: Source::new(reader),
@@ -2491,6 +2516,7 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     // into the output headers, which would force a full post-pass rewrite of
     // each file).
     metrics.log(&groups);
+    metrics.log_trimmed();
     if is_read_group_split && plan.unassigned.is_none() && metrics.unassigned() > 0 {
         log::warn!(
             "{} records carried no RG:Z, or one the header does not declare, and were dropped; \
@@ -2499,7 +2525,11 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         );
     }
     if !dropped.is_empty() {
-        log::warn!("--template left out per-base tags from {dropped}");
+        let option = match plan.templates.is_empty() {
+            true => "--trim-adapters",
+            false => "--template",
+        };
+        log::warn!("{option} left out per-base tags from {dropped}");
     }
     if let Some(pattern) = &plan.metrics_per_sample {
         metrics.write_per_sample_tsv(staged.path(&resolve_metrics_path(pattern, &pool)))?;
@@ -2512,6 +2542,131 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
             .write_unassigned_tsv(staged.path(&resolve_metrics_path(pattern, &pool)), &groups)?;
     }
     staged.commit()
+}
+
+/// The trimmer of a `--trim-adapters` run, whose records hold `width` reads each. Refuses reads
+/// it cannot trim: other than one or a pair, or written to `--out` with their alignment.
+fn trimmer(plan: &DemuxPlan, width: usize, keeps_alignments: bool) -> Result<Option<Trimmer<'_>>> {
+    let Some(spec) = &plan.trim_adapters else {
+        return Ok(None);
+    };
+    if keeps_alignments {
+        bail!(
+            "--trim-adapters cannot trim records that keep their alignment; cut templates with \
+             --template, or unmap the input first (e.g. `samtools reset`)"
+        );
+    }
+    let templates = match plan.templates.len() {
+        0 => width,
+        templates => templates,
+    };
+    if templates > 2 {
+        bail!(
+            "--trim-adapters trims one read or a pair, but each record has {templates} reads; \
+             choose which with --template"
+        );
+    }
+    if templates == 1 && spec.kits == TrimKits::Auto {
+        bail!("{SINGLE_AUTO_KIT}");
+    }
+    Trimmer::new(spec, templates == 2).map(Some)
+}
+
+/// Teach `trimmer` from the run's first records, which `reader` still yields.
+fn learn_adapters(
+    engine: &Engine,
+    trimmer: &mut Trimmer,
+    reader: &mut FragmentReader,
+    workers: usize,
+) -> Result<()> {
+    let fragments = reader.read_ahead(LEARNING_FRAGMENTS);
+    let share = fragments.len().div_ceil(workers.max(1)).max(1);
+    let observed = &*trimmer;
+    let tallies = std::thread::scope(|scope| {
+        let threads: Vec<_> = fragments
+            .chunks(share)
+            .map(|fragments| scope.spawn(move || observe_adapters(engine, observed, fragments)))
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect::<Result<Vec<_>>>()
+    })?;
+    let mut tally = LearningTally::default();
+    for more in tallies {
+        tally.add(more);
+    }
+    trimmer.learn(&tally, fragments.len() as u64)
+}
+
+/// What the records of `fragments` that match every group add to what `trimmer` learns.
+fn observe_adapters(
+    engine: &Engine,
+    trimmer: &Trimmer,
+    fragments: &[PendingFragment],
+) -> Result<LearningTally> {
+    let mut tally = LearningTally::default();
+    let mut scratch = Scratch::new();
+    let mut record = RecordBuf::default();
+    for pending in fragments {
+        let fragment = pending.clone().decode(&mut record)?;
+        let FragmentMatch::Routed { hits, .. } = match_fragment(engine, &mut scratch, &fragment)?
+        else {
+            continue;
+        };
+        let segments = segments_of(&fragment);
+        let reads = template_reads(engine, &segments, &hits)?;
+        if let Some(reads) = &reads {
+            trimmer.observe(reads, &mut tally);
+        }
+    }
+    Ok(tally)
+}
+
+/// The read of each template and where the template starts in it, each whole read without
+/// `--template`, or `None` when a template is cut from no region of a read.
+fn template_reads<'a>(
+    engine: &Engine,
+    segments: &[Segment<'a>],
+    hits: &GroupHits,
+) -> Result<Option<SmallVec<[TemplateRead<'a>; 2]>>> {
+    let plan = engine.plan;
+    if plan.templates.is_empty() {
+        let whole = |&segment| TemplateRead { segment, start: 0 };
+        return Ok(Some(segments.iter().map(whole).collect()));
+    }
+    let mut reads = SmallVec::new();
+    for stream in plan.templates.iter().flat_map(|template| &template.streams) {
+        let extract = plan.extracts.iter().find(|spec| spec.name == stream.name);
+        let range = match extract {
+            Some(spec) => span_range(&spec.span, segments, hits, engine.group_index)?,
+            None => None,
+        };
+        let Some((file, start, _)) = range else {
+            return Ok(None);
+        };
+        reads.push(TemplateRead {
+            segment: segments[file],
+            start,
+        });
+    }
+    Ok(Some(reads))
+}
+
+/// The bases and qualities of each record of `fragment`.
+fn segments_of(fragment: &Fragment) -> SmallVec<[Segment<'_>; 4]> {
+    fragment
+        .records
+        .iter()
+        .map(|record| Segment {
+            bases: &record.bases,
+            quals: record.quals.as_deref(),
+        })
+        .collect()
 }
 
 /// The result of matching every group against one record: either a group
@@ -2622,6 +2777,8 @@ struct Prepared {
     writes: Vec<PreparedWrite>,
     /// The per-base tags its `--template` bodies left out.
     dropped: PerBaseTags,
+    /// The bases that `--trim-adapters` cut from its templates.
+    trimmed: u64,
 }
 
 /// The result of assembling a routed record's body: the writes to issue with the
@@ -2629,7 +2786,11 @@ struct Prepared {
 /// to the `--unassigned` bin: a `--template` stream whose anchoring group did not
 /// match, or a fixed-length stream it takes that runs off its read.
 enum BodyOutcome {
-    Assembled(Vec<PreparedWrite>, PerBaseTags),
+    Assembled {
+        writes: Vec<PreparedWrite>,
+        dropped: PerBaseTags,
+        trimmed: u64,
+    },
     Unassigned(Unassigned),
 }
 
@@ -2647,14 +2808,7 @@ fn match_fragment(
         .iter()
         .map(|r| r.bases.as_slice())
         .collect();
-    let segments: SmallVec<[Segment; 4]> = fragment
-        .records
-        .iter()
-        .map(|record| Segment {
-            bases: &record.bases,
-            quals: record.quals.as_deref(),
-        })
-        .collect();
+    let segments = segments_of(fragment);
     // One positional slot per group, in canonical order; `None` until (and
     // unless) the group hits. The presence of `Some` IS the match predicate,
     // preserving today's `contains_key`/`get`->`None` semantics for routing,
@@ -2825,20 +2979,15 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                 tally: Tally::Unassigned(reason),
                 writes,
                 dropped: PerBaseTags::default(),
+                trimmed: 0,
             });
         }
         FragmentMatch::Routed { hits, unsettled } => (hits, unsettled),
     };
-    let segments: SmallVec<[Segment; 4]> = fragment
-        .records
-        .iter()
-        .map(|record| Segment {
-            bases: &record.bases,
-            quals: record.quals.as_deref(),
-        })
-        .collect();
+    let segments = segments_of(fragment);
 
     let mut dropped = PerBaseTags::default();
+    let mut trimmed = 0;
     let (tally, writes) = match engine.routing.route(&hits, &unsettled) {
         Disposition::Removed(remove) => (
             Tally::Removed,
@@ -2848,8 +2997,13 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
         Disposition::PassThrough => {
             let (denom, unext) = frac_bases(engine, &segments, &hits)?;
             match prepare_body(engine, None, &hits, &segments, fragment)? {
-                BodyOutcome::Assembled(writes, left_out) => {
+                BodyOutcome::Assembled {
+                    writes,
+                    dropped: left_out,
+                    trimmed: cut,
+                } => {
                     dropped = left_out;
+                    trimmed = cut;
                     (Tally::PassThrough { denom, unext }, writes)
                 }
                 BodyOutcome::Unassigned(reason) => unassigned(engine, fragment, reason, &hits)?,
@@ -2858,8 +3012,13 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
         Disposition::Assigned(route) => {
             let (denom, unext) = frac_bases(engine, &segments, &hits)?;
             match prepare_body(engine, Some(route), &hits, &segments, fragment)? {
-                BodyOutcome::Assembled(writes, left_out) => {
+                BodyOutcome::Assembled {
+                    writes,
+                    dropped: left_out,
+                    trimmed: cut,
+                } => {
                     dropped = left_out;
+                    trimmed = cut;
                     (
                         Tally::Assigned {
                             target: route.target_index(),
@@ -2878,6 +3037,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
         tally,
         writes,
         dropped,
+        trimmed,
     })
 }
 
@@ -2901,12 +3061,18 @@ fn tally(metrics: &mut Metrics, prepared: &Prepared) {
     match &prepared.tally {
         Tally::Unassigned(reason) => metrics.record_unassigned(reason),
         Tally::Removed => metrics.record_removed(),
-        Tally::PassThrough { denom, unext } => metrics.record_pass_through(*denom, *unext),
+        Tally::PassThrough { denom, unext } => {
+            metrics.record_pass_through(*denom, *unext);
+            metrics.record_trimmed(None, prepared.trimmed);
+        }
         Tally::Assigned {
             target,
             denom,
             unext,
-        } => metrics.record_assigned(*target, *denom, *unext),
+        } => {
+            metrics.record_assigned(*target, *denom, *unext);
+            metrics.record_trimmed(Some(*target), prepared.trimmed);
+        }
         Tally::NonPrimary => metrics.record_non_primary(),
     }
 }
@@ -2953,6 +3119,22 @@ impl Drop for Progress {
             log::info!("Demultiplexed {} records", self.seen.separate_with_commas());
         }
     }
+}
+
+/// `fragments` in batches of the size [`next_batch`] reads.
+fn batches(fragments: Vec<PendingFragment>) -> Vec<Vec<PendingFragment>> {
+    let mut batches: Vec<Vec<PendingFragment>> = Vec::new();
+    let mut bytes = 0;
+    for fragment in fragments {
+        let full = |batch: &Vec<_>| batch.len() >= READ_CHUNK || bytes >= BATCH_BYTES;
+        if batches.last().is_none_or(full) {
+            batches.push(Vec::new());
+            bytes = 0;
+        }
+        bytes += fragment_bytes(&fragment);
+        batches.last_mut().expect("a batch").push(fragment);
+    }
+    batches
 }
 
 /// The next batch of fragments from `reader`, or `None` at the end of the
@@ -3049,9 +3231,9 @@ struct DemuxWorker {
     slots: Vec<usize>,
 }
 
-/// The fragments read while opening FASTQ inputs, and the error that ended
-/// them, if one did.
-type Head = (Vec<PendingFragment>, Option<anyhow::Error>);
+/// The batches of fragments read before the FASTQ chunks, and the error that ended them, if one
+/// did.
+type Head = (Vec<Vec<PendingFragment>>, Option<anyhow::Error>);
 
 /// Where the batches of a run come from.
 enum Source {
@@ -3061,10 +3243,12 @@ enum Source {
         exhausted: AtomicBool,
     },
     /// FASTQ inputs read in chunks of records, each input by one worker at a
-    /// time, after the fragments read while opening them, which are batch 0.
+    /// time, after the fragments read before the chunks, which are the first batches.
     Fastq {
         source: FastqSource,
         head: Mutex<Option<Head>>,
+        /// The number of batches in `head` at first.
+        head_batches: u64,
         interleaved: bool,
         /// The input paths, when several inputs may not hold both mates of a pair.
         pairs: Option<Vec<PathBuf>>,
@@ -3078,9 +3262,12 @@ impl Source {
             Ok(inputs) => {
                 let step = if inputs.interleaved { 2 } else { 1 };
                 let source = FastqSource::new(inputs.streams, step, READ_CHUNK * step, BATCH_BYTES);
+                let (fragments, error) = inputs.head;
+                let head = batches(fragments);
                 Source::Fastq {
                     source,
-                    head: Mutex::new(Some(inputs.head)),
+                    head_batches: head.len() as u64,
+                    head: Mutex::new(Some((head, error))),
                     interleaved: inputs.interleaved,
                     pairs: inputs.pairs,
                 }
@@ -3186,21 +3373,30 @@ impl pool::Stages for DemuxRun<'_> {
                     exhausted.store(true, Ordering::Release);
                 }
             }
-            Source::Fastq { source, head, .. } => {
+            Source::Fastq {
+                source,
+                head,
+                head_batches,
+                ..
+            } => {
                 let head = head.lock().unwrap_or_else(PoisonError::into_inner).take();
-                if let Some((fragments, error)) = head {
-                    readout.batches.push((0, Batch::Fragments(fragments)));
+                if let Some((batches, error)) = head {
+                    let batches = batches.into_iter().map(Batch::Fragments);
+                    readout.batches.extend((0..).zip(batches));
                     if let Some(error) = error {
                         source.stop();
-                        readout.end = Some(End::Failed(1, error));
+                        readout.end = Some(End::Failed(*head_batches, error));
                         return readout;
                     }
                 }
                 let framed = source.read(stream);
                 let chunks = framed.chunks.into_iter();
-                let batches = chunks.map(|(index, chunks)| (index + 1, Batch::Chunks(chunks)));
+                let batches =
+                    chunks.map(|(index, chunks)| (index + head_batches, Batch::Chunks(chunks)));
                 readout.batches.extend(batches);
-                readout.end = framed.total.map(|total| End::Exhausted(total + 1));
+                readout.end = framed
+                    .total
+                    .map(|total| End::Exhausted(total + head_batches));
             }
         }
         readout
@@ -3732,12 +3928,18 @@ fn prepare_body(
     };
     let is_alignment = layout.is_alignment;
 
-    let (bodies, dropped) = match assemble_bodies(
+    let ends = match engine.trimmer {
+        Some(trimmer) => template_reads(engine, segments, hits)?
+            .map_or([None; 2], |reads| trimmer.template_ends(&reads)),
+        None => [None; 2],
+    };
+    let (bodies, dropped, trimmed) = match assemble_bodies(
         plan,
         fragment,
         &mut streams,
         engine.movable_streams,
         is_alignment,
+        ends,
     ) {
         Ok(assembled) => assembled,
         // A templated stream is absent (its anchoring group did not match): the
@@ -3745,6 +3947,7 @@ fn prepare_body(
         // slug.
         Err(missing) => return Ok(BodyOutcome::Unassigned(Unassigned::MissingStream(missing))),
     };
+    let short = short.or_else(|| short_template(engine, &bodies));
     if let Some(short) = short {
         return Ok(BodyOutcome::Unassigned(short));
     }
@@ -3849,7 +4052,25 @@ fn prepare_body(
             }]
         }
     };
-    Ok(BodyOutcome::Assembled(writes, dropped))
+    Ok(BodyOutcome::Assembled {
+        writes,
+        dropped,
+        trimmed,
+    })
+}
+
+/// The `short_template` reason of a record with a body below the `minLength` of `--trim-adapters`.
+fn short_template(engine: &Engine, bodies: &[Body]) -> Option<Unassigned> {
+    let length = engine.trimmer?.min_length;
+    let short = bodies.iter().position(|body| body.bases.len() < length)?;
+    let template = engine.plan.templates.get(short);
+    Some(Unassigned::ShortTemplate {
+        stream: template
+            .and_then(|template| template.streams.first())
+            .map(|stream| stream.name.clone()),
+        length,
+        found: bodies[short].bases.len(),
+    })
 }
 
 /// One assembled body as an owned prepared record: the body's bytes are moved
@@ -4070,6 +4291,25 @@ impl BodyOrigin {
         !self.joined && self.copied == Some(read.bases.len())
     }
 
+    /// Cut a body that one forward stream makes up so that it ends at `end` of its read, and
+    /// return how many bases that took.
+    fn trim(&mut self, end: usize, bases: &mut Vec<u8>, quals: &mut Option<Vec<u8>>) -> u64 {
+        let Some(slice) = self.slices.first_mut() else {
+            return 0;
+        };
+        let kept = end.saturating_sub(slice.start).min(bases.len());
+        let trimmed = bases.len() - kept;
+        if trimmed > 0 {
+            slice.end = slice.start + kept;
+            self.copied = self.copied.map(|_| slice.end);
+            bases.truncate(kept);
+            if let Some(quals) = quals {
+                quals.truncate(kept);
+            }
+        }
+        trimmed as u64
+    }
+
     /// The segments per-base tags can follow, or `None` when the bases are not all one read's own.
     fn slices(&self) -> Option<&[Slice]> {
         (!self.joined && !self.rewritten).then_some(self.slices.as_slice())
@@ -4082,7 +4322,8 @@ impl BodyOrigin {
 /// tags of the read that supplies its first segment; unless the body copies all
 /// of that read, forward and in order, its per-base tags follow its segments or
 /// are left out (see [`followed_tags`]), and those left out are returned with
-/// the bodies. Returns
+/// the bodies. Each body ends at its place of `ends` in its read, if set, and the bases
+/// that took are counted. Returns
 /// `Err(missing_stream_name)` when a template references a stream that was not
 /// extracted (its anchoring group did not match), naming the absent stream for
 /// the `--qc-tag` slug.
@@ -4092,9 +4333,12 @@ fn assemble_bodies(
     streams: &mut HashMap<&str, Extracted>,
     movable: &HashSet<&str>,
     keep_alignment: bool,
-) -> std::result::Result<(Vec<Body>, PerBaseTags), String> {
+    ends: [Option<usize>; 2],
+) -> std::result::Result<(Vec<Body>, PerBaseTags, u64), String> {
+    let mut dropped = PerBaseTags::default();
+    let mut trimmed = 0;
     if plan.templates.is_empty() {
-        let bodies = fragment
+        let mut bodies: Vec<Body> = fragment
             .records
             .iter()
             .map(
@@ -4118,7 +4362,28 @@ fn assemble_bodies(
                 },
             )
             .collect();
-        return Ok((bodies, PerBaseTags::default()));
+        for (body, end) in bodies.iter_mut().zip(ends) {
+            let Some(end) = end.filter(|&end| end < body.bases.len()) else {
+                continue;
+            };
+            let len = body.bases.len();
+            trimmed += (len - end) as u64;
+            body.bases.truncate(end);
+            if let Some(quals) = body.quals.as_mut() {
+                quals.truncate(end);
+            }
+            if let Some(tags) = body.carried.take() {
+                let slice = Slice {
+                    start: 0,
+                    end,
+                    flipped: false,
+                };
+                let (kept, left_out) = followed_tags(&tags, Some(&[slice]), len);
+                dropped.absorb(left_out);
+                body.carried = Some(kept);
+            }
+        }
+        return Ok((bodies, dropped, trimmed));
     }
     let name = fragment
         .records
@@ -4127,16 +4392,15 @@ fn assemble_bodies(
         .unwrap_or_default();
     let qc_fail = fragment.records.iter().any(|record| record.qc_fail);
     let mut bodies = Vec::with_capacity(plan.templates.len());
-    let mut dropped = PerBaseTags::default();
-    for template in &plan.templates {
-        let origin = BodyOrigin::of(template, streams);
+    for (index, template) in plan.templates.iter().enumerate() {
+        let mut origin = BodyOrigin::of(template, streams);
         // A single-stream template whose stream is referenced nowhere else is
         // that extract's sole consumer, so move its (possibly large)
         // bases/quals into the body instead of copying. The moved stream is in
         // no `--tag`, so the later `build_tag_data` does not need it. A
         // `raw=false` template of a corrected stream emits the corrected form;
         // otherwise the observed bases move.
-        let (bases, quals) = match template.streams.as_slice() {
+        let (mut bases, mut quals) = match template.streams.as_slice() {
             [only] if movable.contains(only.name.as_str()) => {
                 let mut extracted = streams
                     .remove(only.name.as_str())
@@ -4157,6 +4421,9 @@ fn assemble_bodies(
             }
             _ => assemble_template(template, streams)?,
         };
+        if let Some(end) = ends.get(index).copied().flatten() {
+            trimmed += origin.trim(end, &mut bases, &mut quals);
+        }
         let source = match origin.file {
             Some(file) => fragment.records.get(file),
             None => fragment.records.first(),
@@ -4180,7 +4447,7 @@ fn assemble_bodies(
             alignment: None,
         });
     }
-    Ok((bodies, dropped))
+    Ok((bodies, dropped, trimmed))
 }
 
 /// The `--tag` bindings that `tag_data` leaves out because a stream is absent,
@@ -4345,6 +4612,7 @@ mod tests {
             groups: Vec::new(),
             extracts: Vec::new(),
             templates: Vec::new(),
+            trim_adapters: Vec::new(),
             tags: Vec::new(),
             rg_tags: Vec::new(),
             samples: Vec::new(),

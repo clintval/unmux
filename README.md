@@ -388,6 +388,40 @@ Options:
             --template cb::raw=true       observed bases of a corrected stream
             --template ~r1                reverse-complement the stream
 
+      --trim-adapters <ATTRS>
+          Trim adapters from the templates' 3' ends (repeatable; accumulates).
+          
+          Where two templates' reads overlap, or a read holds adapter, the
+          molecule ends and adapter follows. A template ends there, less the
+          bases its mate has ahead of its own template, such as a UMI and
+          spacer, whose reverse complement the read runs into first. Their
+          length may vary by read. Groups, --tag, and --extract always use
+          the whole reads.
+          
+          One or two templates can be trimmed, each a stream cut from its own
+          read, or with no --template the whole reads. The first 65,536 pairs
+          are held to learn the insert size and the kits in use. The r1 and
+          r2 adapters are those the first and second template's reads run
+          into; a lone template is searched for both.
+          
+          A record with a template shorter than minLength is unassigned as
+          short_template, so --unassigned keeps it, untrimmed. The
+          per-sample and summary metrics gain reads_trimmed and
+          bases_trimmed columns.
+          
+          The search is that of https://github.com/fulcrumgenomics/chelae.
+          
+            kit=auto             the kits that the first pairs read into
+            kit=truseq           or nextera, small-rna, aviti, mgi, all
+            kit=truseq+nextera   adapters of either kit
+            r1=ACGT,r2=TTGC      adapter sequences; IUPAC codes allowed
+            fasta=adapters.fa    adapters that either read may run into
+            minLength=15         fewest bases to keep; 0 keeps all (default: 15)
+            minOverlap=30        fewest bases mates overlap by (default: 30)
+            maxMismatch=0.1      mismatch rate of an overlap (default: 0.1)
+            fpr=0.0001           chance to mistake other bases past an overlap
+                                 for adapter (default: 0.0001)
+
       --tag <SPEC>
           SAM tag binding or attributes (repeatable; accumulates).
           
@@ -583,8 +617,10 @@ Options:
           nearest_tie, or, for a match= group, on a short stream it joins
           (short_stream); then no_sample; then an absent --template stream
           (missing_stream); then a --template or --tag stream the record
-          is too short for (short_stream). The group or stream column
-          tells which. A --remove rule that fires removes the record instead.
+          is too short for (short_stream); then a template that
+          --trim-adapters leaves too short (short_template). The group or
+          stream column tells which. A --remove rule that fires removes the
+          record instead.
           
           Only %pool is a valid path placeholder.
           
@@ -816,6 +852,23 @@ squint --tags -n 1 sampleA.unmapped.bam
 <img src=".github/img/squint-duplex.svg" width="100%" alt="squint's card for read pair SRR6109255.184: both reads with their quality strips, each with the joined UMIs CGCCATACAA-TAATGCTCCC in RX and their qualities in QX.">
 
 Keep R1's UMI first: fgbio tells a molecule's two strands apart by the order of its UMIs.
+
+Where a molecule is shorter than its reads, each read runs on into its mate's spacer and UMI, then into adapter. Trim all three:
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
+  --extract "r1=0:11:end" --extract "r2=1:11:end" \
+  --template r1 r2 \
+  --tag "RX=umi1+umi2" \
+  --trim-adapters "kit=auto" \
+  --out sampleA.unmapped.bam \
+  --unassigned sampleA.short.bam
+```
+
+- The kit is learned from the first reads; set one with `--trim-adapters "kit=truseq"`.
+- A pair with a read left under 15 bases goes to `--unassigned` whole; change that with `minLength`.
+- The adapter search is that of [chelae](https://github.com/fulcrumgenomics/chelae).
 
 For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
 
