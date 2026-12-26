@@ -41,6 +41,14 @@ impl Chunk {
         &self.prior
     }
 
+    /// Whether the input ended without a line feed in the last of `records` records.
+    fn ends_unterminated_at(&self, records: usize) -> bool {
+        let whole = self.last_record.map_or(0, |(_, end)| end);
+        matches!(self.ending, Some(Ending::Eof))
+            && self.records + 1 == records
+            && self.data.len() > whole
+    }
+
     /// A reader of the chunk's bytes that ends as its input did: with the
     /// input's error, if one ended it.
     pub(crate) fn into_reader(self) -> ChunkReader {
@@ -271,7 +279,8 @@ impl FastqSource {
         let mut state = self.lock();
         let ended = chunk.ending.is_some();
         state.next[input] = index + 1;
-        state.stopped[input] |= ended;
+        // The leading input may cut an empty chunk after one that an unterminated record fills.
+        state.stopped[input] |= ended && !chunk.ends_unterminated_at(records);
         state.sizes[input] = chunk.data.len();
         state.priors[input] = match chunk.last_record {
             Some((start, end)) => chunk.data[start..end].to_vec(),
@@ -428,6 +437,19 @@ mod tests {
         assert_eq!(chunks[&0][0].records, 2);
         let only = chunks.into_values().next().unwrap().remove(0);
         assert_eq!(bytes(only), input);
+    }
+
+    #[test]
+    fn test_an_empty_chunk_follows_one_filled_by_a_record_without_a_line_feed() {
+        let mut unterminated = fastq(0..3);
+        unterminated.pop();
+        let inputs = vec![fastq(0..3), unterminated.clone(), unterminated.clone()];
+        let (mut chunks, total) = drain(&source(inputs, 1, 3, usize::MAX));
+        assert_eq!(total, Some(2));
+        let last = chunks.remove(&1).unwrap();
+        assert!(last.iter().all(|chunk| chunk.data.is_empty()));
+        let first: Vec<_> = chunks.remove(&0).unwrap().into_iter().map(bytes).collect();
+        assert_eq!(first, [fastq(0..3), unterminated.clone(), unterminated]);
     }
 
     /// A reader that yields its bytes and then fails.
