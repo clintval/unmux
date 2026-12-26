@@ -430,6 +430,19 @@ mod tests {
         assert_eq!(bytes(only), input);
     }
 
+    #[test]
+    fn test_an_empty_chunk_follows_one_filled_by_a_record_without_a_line_feed() {
+        let mut unterminated = fastq(0..3);
+        unterminated.pop();
+        let inputs = vec![fastq(0..3), unterminated.clone(), unterminated.clone()];
+        let (mut chunks, total) = drain(&source(inputs, 1, 3, usize::MAX));
+        assert_eq!(total, Some(2));
+        let last = chunks.remove(&1).unwrap();
+        assert!(last.iter().all(|chunk| chunk.data.is_empty()));
+        let first: Vec<_> = chunks.remove(&0).unwrap().into_iter().map(bytes).collect();
+        assert_eq!(first, [fastq(0..3), unterminated.clone(), unterminated]);
+    }
+
     /// A reader that yields its bytes and then fails.
     struct Failing(io::Cursor<Vec<u8>>);
 
