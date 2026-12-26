@@ -2400,6 +2400,29 @@ mod tests {
     }
 
     #[test]
+    fn test_read_fastq_takes_only_printable_quality_characters() {
+        for quality in 0..=u8::MAX {
+            if quality == b'\n' {
+                continue;
+            }
+            let fastq = [b"@r1\nACG\n+\nI", &[quality][..], b"I\n"].concat();
+            let mut reader = fastq::io::Reader::new(&fastq[..]);
+            let read = read_fastq(&mut reader, &mut fastq::Record::default());
+            if (b'!'..=b'~').contains(&quality) {
+                let quals = read.unwrap().unwrap().quals.unwrap();
+                assert_eq!(quals, [40, quality - b'!', 40]);
+            } else {
+                let error = read.unwrap_err().to_string();
+                let expected = format!(
+                    "malformed FASTQ record `r1`: quality character 2 is `{}`, not one from `!` to `~`",
+                    quality.escape_ascii()
+                );
+                assert_eq!(error, expected);
+            }
+        }
+    }
+
+    #[test]
     fn test_sniff_fastq_with_tab_separated_comment_is_not_sam() {
         // A FASTQ read-name line may carry tab-separated SAM tags in its comment
         // (samtools `fastq -T`). A SAM header line is `@<2 uppercase>\t...`; a
