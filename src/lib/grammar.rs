@@ -5036,14 +5036,14 @@ mod tests {
         };
         assert_eq!(trim_specs(&["kit=auto"]).unwrap(), Some(auto.clone()));
         let every = trim_specs(&[
-            "kit=truseq+nextera, gdna=TTNN,cdna=ACGT",
+            "kit=truseq+nextera, gdna=TTNNTT,cdna=ACGTAC",
             "fasta=a.fa,minOverlap=20,maxMismatch=0.2,fpr=0.01,minLength=0",
         ]);
         assert_eq!(
             every.unwrap(),
             Some(TrimAdapters {
                 kits: TrimKits::Listed(vec!["truseq".to_string(), "nextera".to_string()]),
-                adapters: [Some("ACGT".to_string()), Some("TTNN".to_string())],
+                adapters: [Some("ACGTAC".to_string()), Some("TTNNTT".to_string())],
                 fasta: Some(PathBuf::from("a.fa")),
                 min_overlap: 20,
                 max_mismatch: 0.2,
@@ -5062,12 +5062,19 @@ mod tests {
             (vec!["kit=trueseq"], "unknown kit \"trueseq\""),
             (vec!["kit=auto+truseq"], "cannot be joined"),
             (vec!["kit=auto", "kit=auto"], "`kit` is set more than once"),
-            (vec!["cdna=ACGZ"], "cdna=ACGZ"),
+            (vec!["cdna=ACGZACGT"], "cdna=ACGZACGT"),
+            (
+                vec!["cdna=ACGTA"],
+                "--trim-adapters cdna=ACGTA: an adapter needs at least 6 bases",
+            ),
             (
                 vec!["r1=ACGT"],
                 "`r1` is neither a setting nor a template (expected cdna or gdna)",
             ),
-            (vec!["kit=auto,minLength=-1"], "invalid `minLength` value"),
+            (
+                vec!["kit=auto,minLength=-1"],
+                "invalid --trim-adapters `minLength` value \"-1\"",
+            ),
             (
                 vec!["kit=auto,minOverlap=0"],
                 "minOverlap must be at least 1",
@@ -5088,8 +5095,8 @@ mod tests {
     #[test]
     fn test_trim_adapters_by_read_number_without_templates() {
         let trim = |spec: &str| parse_trim_adapters(&[spec.to_string()], &[]);
-        let adapters = trim("1=TTNN").unwrap().unwrap().adapters;
-        assert_eq!(adapters, [None, Some("TTNN".to_string())]);
+        let adapters = trim("1=TTNNTT").unwrap().unwrap().adapters;
+        assert_eq!(adapters, [None, Some("TTNNTT".to_string())]);
         let error = trim("2=ACGT").unwrap_err().to_string();
         assert!(
             error.contains("nor a read number (expected 0 or 1)"),

@@ -10,6 +10,13 @@ use tempfile::TempDir;
 const TRUSEQ_R1: &str = "AGATCGGAAGAGCACACGTCTGAACTCCAGTCAATCACGATCTCGTATGCCGTCTTCTGCTTG";
 const TRUSEQ_R2: &str = "AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGTAGATCTCGGTGGTCGCCGTATCATTAAAAA";
 
+const MGI: [&str; 2] = [
+    "AAGTCGGAGGCCAAGCGGTCTTAGGAAGACAA",
+    "AAGTCGGATCGTAGCCATGTCGTTCTGTGAGCCAAGGAGTTG",
+];
+
+const NEXTERA: [&str; 2] = ["CTGTCTCTTATACACATCT"; 2];
+
 /// Both reads start with an 8 bp UMI. The rest is template.
 const UMIS: &str =
     "--extract u1=0:0:8 --extract t1=0:8:end --extract u2=1:0:8 --extract t2=1:8:end \
@@ -40,10 +47,20 @@ fn bases(seed: u64, len: usize) -> String {
 
 /// 100 bp reads of `insert`, with a prefix on each read.
 fn pair(r1_prefix: &str, insert: &str, r2_prefix: &str) -> (String, String) {
+    pair_of([TRUSEQ_R1, TRUSEQ_R2], r1_prefix, insert, r2_prefix)
+}
+
+/// A [`pair`] with the R1 and R2 `adapters` of another kit.
+fn pair_of(
+    adapters: [&str; 2],
+    r1_prefix: &str,
+    insert: &str,
+    r2_prefix: &str,
+) -> (String, String) {
     let molecule = format!("{r1_prefix}{insert}{}", revcomp(r2_prefix));
     let read = |molecule: &str, adapter: &str| format!("{molecule}{adapter}{}", "G".repeat(100));
-    let mut r1 = read(&molecule, TRUSEQ_R1);
-    let mut r2 = read(&revcomp(&molecule), TRUSEQ_R2);
+    let mut r1 = read(&molecule, adapters[0]);
+    let mut r2 = read(&revcomp(&molecule), adapters[1]);
     r1.truncate(100);
     r2.truncate(100);
     (r1, r2)
@@ -91,8 +108,19 @@ fn sequences(dir: &Path, name: &str) -> Vec<String> {
     records(dir, name).into_iter().map(bases).collect()
 }
 
+/// The length of each record's bases in a SAM file.
+fn lengths(dir: &Path, name: &str) -> Vec<usize> {
+    let length = |bases: String| if bases == "*" { 0 } else { bases.len() };
+    sequences(dir, name).into_iter().map(length).collect()
+}
+
 fn failure(dir: &Path, args: &str) -> String {
     let output = unmux(dir, args).failure().get_output().stderr.clone();
+    String::from_utf8(output).unwrap()
+}
+
+fn success(dir: &Path, args: &str) -> String {
+    let output = unmux(dir, args).success().get_output().stderr.clone();
     String::from_utf8(output).unwrap()
 }
 
@@ -220,7 +248,7 @@ fn a_lone_read_is_trimmed_by_sequence() {
         );
     }
     let error = failure(dir.path(), "r1.fq --trim-adapters kit=auto --out out.sam");
-    assert!(error.contains("needs two templates"), "{error}");
+    assert!(error.contains("needs a pair of reads"), "{error}");
     let error = failure(dir.path(), "r1.fq --trim-adapters 1=ACGTACGT --out out.sam");
     assert!(error.contains("only read 0"), "{error}");
 }
@@ -450,5 +478,213 @@ fn records_past_those_learned_from_keep_their_order_for_any_thread_count() {
     for (index, fields) in outputs[0].iter().enumerate() {
         assert_eq!(fields[0], format!("p{}", index / 2));
         assert_eq!(fields[9].len(), (20 + index / 2 % 90).min(92));
+    }
+}
+
+#[test]
+fn kit_adapters_are_matched_to_reads_in_any_order() {
+    let (u1, u2) = (bases(1, 8), bases(2, 8));
+    let pairs = [50, 10, 84].map(|len| pair_of(MGI, &u1, &bases(3, len), &u2));
+    let dir = directory(&pairs);
+    for kit in ["auto", "mgi", "all"] {
+        for (inputs, templates) in [
+            ("r1.fq r2.fq", "t1 t2"),
+            ("r1.fq r2.fq", "t2 t1"),
+            ("r2.fq r1.fq", "t1 t2"),
+            ("r2.fq r1.fq", "t2 t1"),
+        ] {
+            let umis = UMIS.replace("t1 t2", templates);
+            let trim = format!("--trim-adapters kit={kit},minLength=0");
+            unmux(dir.path(), &format!("{inputs} {umis} {trim} --out out.sam")).success();
+            let found = lengths(dir.path(), "out.sam");
+            assert_eq!(
+                found,
+                [50, 50, 10, 10, 84, 84],
+                "{kit}: {inputs} {templates}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_adapter_stays_with_its_template_when_read_2_comes_first() {
+    let insert = bases(3, 12);
+    let (r1, _) = pair_of(MGI, "", &insert, "");
+    let r2 = format!("{}{}", revcomp(&insert), "CATTGCATGACCGTAAGCTT".repeat(4));
+    let mut pairs: Vec<_> = (0..4)
+        .map(|seed| pair_of(MGI, "", &bases(seed + 5, 40), ""))
+        .collect();
+    pairs.push((r1, r2));
+    let dir = directory(&pairs);
+    unmux(
+        dir.path(),
+        "r2.fq r1.fq --trim-adapters kit=mgi,0=CATTGCATGACC,minLength=0 --out out.sam",
+    )
+    .success();
+    let found = lengths(dir.path(), "out.sam");
+    assert_eq!(found, [40, 40, 40, 40, 40, 40, 40, 40, 12, 12]);
+}
+
+#[test]
+fn a_lone_template_warns_when_it_ends_in_the_other_reads_start() {
+    let (u1, u2) = (bases(1, 8), bases(2, 8));
+    let pairs = [50, 200, 30].map(|len| pair(&u1, &bases(3, len), &u2));
+    let dir = directory(&pairs);
+    let trim = "--trim-adapters kit=truseq --out out.sam";
+    let one = UMIS.replace("t1 t2", "t1");
+    let warning = "2 of 2 trimmed templates end with the start of another read";
+    let log = success(dir.path(), &format!("r1.fq r2.fq {one} {trim}"));
+    assert!(log.contains(warning), "{log}");
+    let log = success(dir.path(), &format!("r1.fq r2.fq {UMIS} {trim}"));
+    assert!(!log.contains("start of another read"), "{log}");
+    fs::write(
+        dir.path().join("i1.fq"),
+        fastq((0..3).map(|i| (format!("p{i}"), &pairs[0].0))),
+    )
+    .unwrap();
+    let log = success(dir.path(), &format!("r1.fq i1.fq {one} {trim}"));
+    assert!(!log.contains("start of another read"), "{log}");
+}
+
+#[test]
+fn adapters_too_short_to_match_are_refused() {
+    let dir = directory(&[pair("", &bases(3, 40), "")]);
+    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+    write("empty.fa", "");
+    write("short.fa", ">long\nAGATCGGAAGAGC\n>short\nAGATC\n");
+    write("bad.fa", ">bad\nAGATCZZ\n");
+    for (adapter, message) in [
+        ("0=AGATC", "0=AGATC: an adapter needs at least 6 bases"),
+        ("fasta=short.fa", "AGATC: an adapter needs at least 6 bases"),
+        ("fasta=empty.fa", "fasta=empty.fa: no adapters"),
+        ("fasta=bad.fa", "(sequence AGATCZZ)"),
+        ("fasta=none.fa", "--trim-adapters fasta=none.fa"),
+    ] {
+        for inputs in ["r1.fq", "r1.fq r2.fq"] {
+            let args = format!("{inputs} --trim-adapters {adapter} --out out.sam");
+            let error = failure(dir.path(), &args);
+            assert!(error.contains(message), "{adapter}: {error}");
+            assert!(error.contains("--trim-adapters "), "{adapter}: {error}");
+        }
+    }
+    unmux(dir.path(), "r1.fq --trim-adapters 0=AGATCG --out out.sam").success();
+    assert_eq!(lengths(dir.path(), "out.sam"), [40]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_adapter_fasta_can_be_a_pipe() {
+    let adapter = "CATTGCATGACCGTAAGCTTCCA";
+    let dir = directory(&[pair_of([adapter; 2], "", &bases(3, 20), "")]);
+    Command::cargo_bin("unmux")
+        .unwrap()
+        .current_dir(dir.path())
+        .args(["r1.fq", "r2.fq", "--out", "out.sam", "--trim-adapters"])
+        .arg("kit=auto,fasta=/dev/stdin")
+        .write_stdin(format!(">a\n{adapter}\n"))
+        .assert()
+        .success();
+    assert_eq!(lengths(dir.path(), "out.sam"), [20, 20]);
+}
+
+#[test]
+fn kit_auto_warns_about_kits_it_leaves_out() {
+    let mut pairs = vec![pair("", &bases(3, 40), ""); 1_200];
+    pairs.extend(vec![pair_of(NEXTERA, "", &bases(4, 40), ""); 11]);
+    let dir = directory(&pairs);
+    let auto = "r1.fq r2.fq --trim-adapters kit=auto --out out.sam";
+    let log = success(dir.path(), auto);
+    let warning = "kit=auto: found truseq adapters in the first 1,211 records";
+    assert!(log.contains(warning), "{log}");
+    let warning = "left out nextera (11 records), under 1% of the adapters found; to look for \
+                   every kit found, set kit=truseq+nextera";
+    assert!(log.contains(warning), "{log}");
+    assert!(!log.contains("chelae_lib"), "{log}");
+
+    let dir = directory(&pairs[..200]);
+    let log = success(dir.path(), auto);
+    assert!(!log.contains("left out"), "{log}");
+}
+
+#[test]
+fn kit_auto_warns_when_it_finds_no_known_adapter() {
+    let adapters = ["CATTGCATGACCGTAAGCTTCCA", "GGTACCTTAGACGATTCAGCTTG"];
+    let dir = directory(&[pair_of(adapters, "", &bases(3, 40), "")]);
+    let args = "r1.fq r2.fq --out out.sam --trim-adapters kit=auto";
+    let warning = "WARN  unmux::trim] --trim-adapters kit=auto: found no known adapters";
+    let log = success(dir.path(), args);
+    assert!(log.contains(warning), "{log}");
+    let given = format!("{args},0={},1={}", adapters[0], adapters[1]);
+    let log = success(dir.path(), &given);
+    assert!(!log.contains("WARN"), "{log}");
+    assert_eq!(lengths(dir.path(), "out.sam"), [40, 40]);
+}
+
+#[test]
+fn a_template_without_its_anchor_leaves_its_mate_trimmed() {
+    let (from, to) = ("GATTACAGATTACA", "CCGGGATGGATTGC");
+    let molecules = [
+        format!("{from}{}{to}{}", bases(3, 20), bases(4, 12)),
+        format!("{from}{}", bases(5, 46)),
+    ];
+    let dir = directory(&molecules.each_ref().map(|molecule| pair("", molecule, "")));
+    unmux(
+        dir.path(),
+        &format!(
+            "r1.fq r2.fq --group a={{{from}}} --group a::loc=0:0:14 --group b={{{to}}} \
+             --group b::loc=0:14:60 --group b::minFindsPerGroup=0 --extract t1=@a..@b \
+             --extract t2=1:0:end --template t1 t2 --trim-adapters kit=truseq,minLength=0 \
+             --out out.sam"
+        ),
+    )
+    .success();
+    assert_eq!(lengths(dir.path(), "out.sam"), [20, 46, 0, 60]);
+}
+
+#[test]
+fn min_length_applies_to_whole_and_untrimmed_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let (short, long) = (bases(3, 10), bases(4, 30));
+    fs::write(
+        dir.path().join("r1.fq"),
+        fastq([("a".into(), &long), ("b".into(), &long)]),
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("r2.fq"),
+        fastq([("a".into(), &long), ("b".into(), &short)]),
+    )
+    .unwrap();
+    let args = "r1.fq r2.fq --trim-adapters kit=truseq --pool p --qc-tag --out out.sam \
+                --unassigned un.sam --metrics-unassigned un.tsv";
+    unmux(dir.path(), args).success();
+    assert_eq!(lengths(dir.path(), "out.sam"), [30, 30]);
+    assert_eq!(lengths(dir.path(), "un.sam"), [30, 10]);
+    let slug = r#""reason":"short_template","stream":"1","length":15,"found":10"#;
+    let unassigned = fs::read_to_string(dir.path().join("un.sam")).unwrap();
+    assert!(unassigned.contains(slug), "{unassigned}");
+    let reasons = fs::read_to_string(dir.path().join("un.tsv")).unwrap();
+    assert!(
+        reasons.contains("\np\tshort_template\t\t1\t1\t"),
+        "{reasons}"
+    );
+}
+
+#[test]
+fn every_input_layout_is_trimmed_alike() {
+    let (u1, u2) = (bases(1, 8), bases(2, 8));
+    let pairs = [50, 12, 84, 200].map(|len| pair_of(MGI, &u1, &bases(3, len), &u2));
+    let dir = directory(&pairs);
+    let both = pairs.iter().enumerate().flat_map(|(i, (r1, r2))| {
+        let name = format!("p{i}");
+        [(name.clone(), r1), (name, r2)]
+    });
+    fs::write(dir.path().join("both.fq"), fastq(both)).unwrap();
+    unmux(dir.path(), "r1.fq r2.fq --out both.bam").success();
+    let trim = "--trim-adapters kit=mgi,minLength=0 --out out.sam";
+    for inputs in ["r1.fq r2.fq", "both.fq", "both.bam"] {
+        unmux(dir.path(), &format!("{inputs} {UMIS} {trim}")).success();
+        let found = lengths(dir.path(), "out.sam");
+        assert_eq!(found, [50, 50, 12, 12, 84, 84, 92, 92], "{inputs}");
     }
 }
