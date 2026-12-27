@@ -19,7 +19,8 @@
 //! A record trimmed by `--trim-adapters`, or unassigned as `short_template`, also
 //! carries `"trim":{"by":<"overlap" or "sequence">,"adapter":[<file>:<position>,..],
 //! "cut":[<file>:<position>,..]}`, with one entry per template: where the adapter
-//! starts in the raw read, and where the template was cut. A position is `null`
+//! starts in the raw read, which can be past its end, and where the template was
+//! cut. A position is `null`
 //! if the adapter was not found or nothing was cut.
 //! Unassigned also carries a `reason`: `find_constraint` adds the offending
 //! `group`, the failed `constraint`, and the observed `found` vs the `limit`;
@@ -27,8 +28,8 @@
 //! bounds; `missing_stream` adds the `stream`; `short_stream` adds the `stream`,
 //! the `length` its fixed-length span asks for, and the bases `found` in the
 //! read, fewer than that `length`; `short_template` adds the template's `stream`,
-//! if any, the `minLength` as `length`, and the bases left after trimming as
-//! `found`. Removed carries `rule` (the `--remove`
+//! or the read's number without `--template`, the `minLength` as `length`, and
+//! the bases left after trimming as `found`. Removed carries `rule` (the `--remove`
 //! selector verbatim, e.g. `grp::C` or a bare `grp`), the resolved `group`, and
 //! the triggering `tag` (canonical bases; omitted for a bare-group rule). JSON
 //! is built directly (no serde dependency); all string values are escaped.
@@ -66,8 +67,8 @@ pub enum Unassigned {
     },
     /// A template shorter than `minLength` after `--trim-adapters`.
     ShortTemplate {
-        /// The template's stream, or `None` for a whole read.
-        stream: Option<String>,
+        /// The template's stream, or the read's number without `--template`.
+        stream: String,
         /// The `minLength` setting.
         length: usize,
         /// The bases left after trimming.
@@ -290,10 +291,8 @@ pub fn unassigned_slug(
             trim,
         } => {
             push_member_str(&mut out, "reason", "short_template");
-            if let Some(stream) = stream {
-                out.push(',');
-                push_member_str(&mut out, "stream", stream);
-            }
+            out.push(',');
+            push_member_str(&mut out, "stream", stream);
             out.push_str(&format!(",\"length\":{length},\"found\":{found}"));
             push_trim(&mut out, trim);
         }
@@ -432,6 +431,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             bases: 24,
+            ends_in_other_read: false,
         };
         let slug = |trim: &Trim| routed_slug(&[], &[], &[], None, None, trim);
         assert_eq!(

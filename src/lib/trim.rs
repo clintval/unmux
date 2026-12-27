@@ -2,10 +2,10 @@
 
 use std::cell::RefCell;
 
-use anyhow::Result;
+use anyhow::{ensure, Context, Result};
 use chelae_lib::adapter_db::ALL_KITS;
 use chelae_lib::overlap::{
-    build_adapter_set, Adapter, AdapterSet, InsertEnds, InsertSearch, LearningTally,
+    build_adapter_set, Adapter, AdapterSet, InsertEnds, InsertSearch, KitVotes, LearningTally,
     OverlapEvidence, OverlapScratch, OverlapSettings,
 };
 use smallvec::SmallVec;
@@ -13,6 +13,7 @@ use thousands::Separable;
 
 use crate::extract::Segment;
 use crate::grammar::{TrimAdapters, TrimKits};
+use crate::iupac::complement;
 
 /// How many records to buffer to learn the insert size and adapter kits.
 pub(crate) const LEARNING_FRAGMENTS: usize = 65_536;
@@ -23,6 +24,12 @@ const OVERLAP_DIAGNOSTIC_LENGTH: usize = 64;
 /// Shortest match and highest mismatch rate when searching for an adapter by sequence.
 const ADAPTER_MIN_LENGTH: usize = 6;
 const ADAPTER_MISMATCH_RATE: f64 = 0.125;
+
+/// Fewest records with a kit's adapters to report that `kit=auto` leaves it out.
+const LEFT_OUT_MIN_RECORDS: u64 = 10;
+
+/// How many bases to compare to tell whether a template ends with the start of another read.
+const READ_START_LENGTH: usize = 12;
 
 thread_local! {
     static SCRATCH: RefCell<OverlapScratch> = RefCell::default();
@@ -37,6 +44,8 @@ pub struct Trim {
     pub reads: SmallVec<[ReadTrim; 2]>,
     /// Bases removed from the templates.
     pub bases: u64,
+    /// Whether a lone template ends with the start of another read.
+    pub ends_in_other_read: bool,
 }
 
 /// Where one read was trimmed, in positions of the raw read.
@@ -64,79 +73,118 @@ pub(crate) struct TemplateRead<'a> {
 /// Finds where to cut each template.
 pub(crate) struct Trimmer<'a> {
     spec: &'a TrimAdapters,
-    search: InsertSearch,
-    settings: OverlapSettings,
+    /// The adapters given by sequence, for each template.
+    given: AdapterSet,
+    /// The search to use. Until [`Self::learn`], a second one has the reads in the other order.
+    searches: Vec<Search>,
     /// Shortest template to output.
     pub min_length: usize,
 }
 
+/// A search with the reads in one order.
+struct Search {
+    /// The template from read 1 of the kits, then the one from read 2.
+    order: [usize; 2],
+    inserts: InsertSearch,
+    settings: OverlapSettings,
+}
+
+impl Search {
+    /// Where the adapter starts in each of `reads`.
+    fn find(&self, reads: &[TemplateRead], tally: Option<&mut LearningTally>) -> InsertEnds {
+        let mut mates: [&[u8]; 2] = [&[]; 2];
+        let mut q20_of_total = [(0, 0); 2];
+        let mut starts = [0; 2];
+        for (mate, &template) in self.order.iter().enumerate().take(reads.len()) {
+            let read = &reads[template];
+            mates[mate] = read.segment.bases;
+            starts[mate] = read.start;
+            if let Some(quals) = read.segment.quals {
+                let q20 = quals.iter().filter(|&&qual| qual >= 20).count();
+                q20_of_total[mate] = (q20 as u64, quals.len() as u64);
+            }
+        }
+        let mut found = SCRATCH.with_borrow_mut(|scratch| {
+            let mates = &mates[..reads.len()];
+            self.inserts
+                .find(mates, q20_of_total, starts, &self.settings, tally, scratch)
+        });
+        found.ends = self.order.map(|template| found.ends[template]);
+        found
+    }
+}
+
 impl<'a> Trimmer<'a> {
-    /// `paired` means each record has two templates, whose reads may overlap.
-    pub fn new(spec: &'a TrimAdapters, paired: bool) -> Result<Self> {
+    /// A trimmer for two templates if `paired`, whose reads come in the other order if `reversed`.
+    pub fn new(spec: &'a TrimAdapters, paired: bool, reversed: bool) -> Result<Self> {
+        let given = given_adapters(spec)?;
         let kits = match &spec.kits {
             TrimKits::Auto => &[],
             TrimKits::Listed(kits) => kits.as_slice(),
         };
-        let search = InsertSearch {
-            adapters: adapters(spec, kits, paired)?,
-            use_pe_overlap: paired,
-            overlap_min_length: spec.min_overlap,
-            overlap_max_mismatch_rate: spec.max_mismatch,
-            overlap_diagnostic_length: OVERLAP_DIAGNOSTIC_LENGTH,
-            overlap_evidence: OverlapEvidence::new(spec.fpr),
-            insert_size_stats: false,
-            adapter_min_length: ADAPTER_MIN_LENGTH,
-            adapter_mismatch_rate: ADAPTER_MISMATCH_RATE,
+        let orders: &[[usize; 2]] = match (paired, reversed) {
+            (false, _) => &[[0, 1]],
+            (true, false) => &[[0, 1], [1, 0]],
+            (true, true) => &[[1, 0], [0, 1]],
         };
-        let settings = search.starting_settings(None);
+        let searches = orders.iter().map(|&order| {
+            let inserts = InsertSearch {
+                adapters: adapters(&given, kits, order, paired)?,
+                use_pe_overlap: paired,
+                overlap_min_length: spec.min_overlap,
+                overlap_max_mismatch_rate: spec.max_mismatch,
+                overlap_diagnostic_length: OVERLAP_DIAGNOSTIC_LENGTH,
+                overlap_evidence: OverlapEvidence::new(spec.fpr),
+                insert_size_stats: false,
+                adapter_min_length: ADAPTER_MIN_LENGTH,
+                adapter_mismatch_rate: ADAPTER_MISMATCH_RATE,
+            };
+            let settings = inserts.starting_settings(None);
+            Ok(Search {
+                order,
+                inserts,
+                settings,
+            })
+        });
         Ok(Self {
             spec,
-            search,
-            settings,
+            searches: searches.collect::<Result<_>>()?,
+            given,
             min_length: spec.min_length,
         })
     }
 
     /// Whether to call [`Self::learn`] before trimming.
     pub fn learns(&self) -> bool {
-        self.settings.learning
+        self.searches[0].settings.learning
     }
 
-    /// Add one record to `tally`.
-    pub fn observe(&self, reads: &[TemplateRead], tally: &mut LearningTally) {
-        self.find_adapters(reads, Some(tally));
-    }
-
-    /// Set the insert size and adapter kits from `tally`, which covers `observed` records.
-    pub fn learn(&mut self, tally: &LearningTally, observed: u64) -> Result<()> {
-        if self.spec.kits == TrimKits::Auto {
-            let kept = tally.kit_votes.kept_kits();
-            let kits: Vec<String> = ALL_KITS
-                .iter()
-                .enumerate()
-                .filter(|&(index, _)| kept.is_none_or(|kept| kept[index]))
-                .map(|(_, kit)| kit.name.to_string())
-                .collect();
-            let records = observed.separate_with_commas();
-            match kept {
-                Some(_) => log::info!(
-                    "--trim-adapters kit=auto: found {} adapters in the first {records} records",
-                    kits.join(", ")
-                ),
-                None => log::info!(
-                    "--trim-adapters kit=auto: too few adapters in the first {records} records to \
-                     tell the kit; looking for every kit"
-                ),
-            }
-            self.search.adapters = adapters(self.spec, &kits, true)?;
+    /// Add one record to the tally of each search.
+    pub fn observe(&self, reads: &[TemplateRead], tallies: &mut [LearningTally; 2]) {
+        for (search, tally) in self.searches.iter().zip(tallies) {
+            search.find(reads, Some(tally));
         }
-        self.search.learn(&mut self.settings, tally, observed);
+    }
+
+    /// Set the read order, insert size, and kits from the `tallies` of `observed` records.
+    pub fn learn(&mut self, tallies: &[LearningTally; 2], observed: u64) -> Result<()> {
+        let [first, second] = tallies.map(|tally| tally.kit_votes.total());
+        let best = usize::from(second > first);
+        let tally = &tallies[best];
+        self.searches.swap(0, best);
+        self.searches.truncate(1);
+        let search = &mut self.searches[0];
+        if self.spec.kits == TrimKits::Auto {
+            let kits = found_kits(&tally.kit_votes, observed, self.given.is_empty());
+            search.inserts.adapters = adapters(&self.given, &kits, search.order, true)?;
+        }
+        search.inserts.learn(&mut search.settings, tally, observed);
         Ok(())
     }
 
-    /// Where to cut each read, if anywhere. A UMI or spacer ahead of the mate's template is cut too.
-    pub fn find(&self, reads: &[TemplateRead]) -> Trim {
-        let found = self.find_adapters(reads, None);
+    /// Where to cut each of `reads`, given all of the record's `segments`.
+    pub fn find(&self, reads: &[TemplateRead], segments: &[Segment]) -> Trim {
+        let found = self.searches[0].find(reads, None);
         let cuts = reads.iter().enumerate().map(|(index, read)| {
             let mate_start = reads.get(1 - index).map_or(0, |mate| mate.start);
             let adapter = found.ends[index];
@@ -146,50 +194,137 @@ impl<'a> Trimmer<'a> {
                 cut: adapter.map(|adapter| adapter.saturating_sub(mate_start)),
             }
         });
+        let ends_in_other_read = match (reads, found.ends[0]) {
+            ([read], Some(adapter)) => segments.iter().enumerate().any(|(file, other)| {
+                file != read.file && ends_in_start(read.segment.bases, adapter, other.bases)
+            }),
+            _ => false,
+        };
         Trim {
             by_overlap: found.overlap.inferred_insert.is_some(),
             reads: cuts.collect(),
             bases: 0,
+            ends_in_other_read,
         }
-    }
-
-    /// Where the adapter starts in each read.
-    fn find_adapters(
-        &self,
-        reads: &[TemplateRead],
-        tally: Option<&mut LearningTally>,
-    ) -> InsertEnds {
-        let mut mates: [&[u8]; 2] = [&[]; 2];
-        let mut q20_of_total = [(0, 0); 2];
-        let mut starts = [0; 2];
-        for (index, read) in reads.iter().enumerate() {
-            mates[index] = read.segment.bases;
-            starts[index] = read.start;
-            if let Some(quals) = read.segment.quals {
-                let q20 = quals.iter().filter(|&&qual| qual >= 20).count();
-                q20_of_total[index] = (q20 as u64, quals.len() as u64);
-            }
-        }
-        SCRATCH.with_borrow_mut(|scratch| {
-            let mates = &mates[..reads.len()];
-            self.search
-                .find(mates, q20_of_total, starts, &self.settings, tally, scratch)
-        })
     }
 }
 
-/// The adapters to look for in each mate. A read without a mate is searched for both.
-fn adapters(spec: &TrimAdapters, kits: &[String], paired: bool) -> Result<AdapterSet> {
-    let mut adapters = build_adapter_set(&[], &spec.fasta, kits, 2)?;
-    let given = |seq: &Option<String>| {
-        seq.iter()
-            .map(|seq| Adapter::new(seq.to_ascii_uppercase().into_bytes()))
-            .collect::<Vec<_>>()
+/// Whether the bases of `read` before `end` are the reverse complement of the start of `other`.
+fn ends_in_start(read: &[u8], end: usize, other: &[u8]) -> bool {
+    let (Some(before), Some(start)) = (read.get(..end), other.get(..READ_START_LENGTH)) else {
+        return false;
     };
-    adapters.r1.extend(given(&spec.adapters[0]));
-    adapters.r2.extend(given(&spec.adapters[1]));
+    let start = start.iter().rev().map(|&base| complement(base));
+    before.len() >= READ_START_LENGTH && start.eq(before[end - READ_START_LENGTH..].iter().copied())
+}
+
+/// The kits `kit=auto` found, or all of them if it can't tell.
+fn found_kits(votes: &KitVotes, observed: u64, has_no_other_adapters: bool) -> Vec<String> {
+    let names = |kits: &mut dyn Iterator<Item = &str>| kits.collect::<Vec<_>>().join(", ");
+    let records = observed.separate_with_commas();
+    let Some(kept) = votes.kept_kits() else {
+        if votes.total() == 0 && has_no_other_adapters {
+            log::warn!(
+                "--trim-adapters kit=auto: found no known adapters in the first {records} \
+                 records; if the reads may run into another adapter, set it"
+            );
+        } else {
+            log::info!(
+                "--trim-adapters kit=auto: too few adapters in the first {records} records to \
+                 tell the kit; looking for every kit"
+            );
+        }
+        return ALL_KITS.iter().map(|kit| kit.name.to_string()).collect();
+    };
+    let counts = || {
+        ALL_KITS
+            .iter()
+            .map(|kit| kit.name)
+            .zip(votes.by_kit())
+            .zip(kept)
+    };
+    let found = counts().filter(|&(_, kept)| kept).map(|((kit, _), _)| kit);
+    log::info!(
+        "--trim-adapters kit=auto: found {} adapters in the first {records} records",
+        names(&mut found.clone())
+    );
+    let left_out: Vec<_> = counts()
+        .filter(|&((_, votes), kept)| !kept && votes >= LEFT_OUT_MIN_RECORDS)
+        .map(|((kit, votes), _)| {
+            (
+                kit,
+                format!("{kit} ({} records)", votes.separate_with_commas()),
+            )
+        })
+        .collect();
+    if !left_out.is_empty() {
+        let every: Vec<_> = found
+            .clone()
+            .chain(left_out.iter().map(|&(kit, _)| kit))
+            .collect();
+        log::warn!(
+            "--trim-adapters kit=auto: left out {}, under 1% of the adapters found; to look for \
+             every kit found, set kit={}",
+            names(&mut left_out.iter().map(|(_, count)| count.as_str())),
+            every.join("+")
+        );
+    }
+    found.map(str::to_string).collect()
+}
+
+/// The adapters given by sequence: those for the first template, then those for the second.
+fn given_adapters(spec: &TrimAdapters) -> Result<AdapterSet> {
+    let mut adapters = AdapterSet::default();
+    if let Some(path) = &spec.fasta {
+        let option = || format!("--trim-adapters fasta={}", path.display());
+        adapters = build_adapter_set(&[], &spec.fasta, &[], 2).with_context(option)?;
+        ensure!(
+            !adapters.is_empty(),
+            "{}: no adapters in the file",
+            option()
+        );
+        for adapter in &adapters.r1 {
+            let bases = String::from_utf8_lossy(&adapter.bytes);
+            check_adapter_length(&bases).with_context(option)?;
+        }
+    }
+    for (adapters, given) in [&mut adapters.r1, &mut adapters.r2]
+        .into_iter()
+        .zip(&spec.adapters)
+    {
+        let given = given
+            .iter()
+            .map(|seq| seq.to_ascii_uppercase().into_bytes());
+        adapters.extend(given.map(Adapter::new));
+    }
+    Ok(adapters)
+}
+
+/// Refuse an adapter that is too short to be found.
+pub(crate) fn check_adapter_length(bases: &str) -> Result<()> {
+    let known = bases.bytes().filter(|base| !b"Nn".contains(base)).count();
+    ensure!(
+        known >= ADAPTER_MIN_LENGTH,
+        "{bases}: an adapter needs at least {ADAPTER_MIN_LENGTH} bases other than N"
+    );
+    Ok(())
+}
+
+/// The adapters to look for in the kits' read 1 and read 2, or all of them in a lone read.
+fn adapters(
+    given: &AdapterSet,
+    kits: &[String],
+    order: [usize; 2],
+    paired: bool,
+) -> Result<AdapterSet> {
+    let mut adapters = build_adapter_set(&[], &None, kits, 2)?;
+    let given = order.map(|template| [&given.r1, &given.r2][template]);
+    adapters.r1.extend_from_slice(given[0]);
+    adapters.r2.extend_from_slice(given[1]);
     if !paired {
         adapters.r1.append(&mut adapters.r2);
+        adapters.r1.sort_by(|a, b| a.bytes.cmp(&b.bytes));
+        adapters.r1.dedup_by(|a, b| a.bytes == b.bytes);
     }
     Ok(adapters)
 }

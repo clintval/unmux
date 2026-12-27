@@ -1452,9 +1452,14 @@ fn parse_trim_adapters(specs: &[String], templates: &[Template]) -> Result<Optio
                 .collect::<Result<_>>()?,
         ),
     };
-    let fasta = values.remove("fasta").map(PathBuf::from);
+    let fasta = match values.remove("fasta") {
+        Some(path) => Some(PathBuf::from(decode_percent(path)?)),
+        None => None,
+    };
     let mut count = |key: &str, default| match values.remove(key) {
-        Some(value) => parse_usize(value, key),
+        Some(value) => value.parse::<usize>().ok().with_context(|| {
+            format!("invalid --trim-adapters `{key}` value {value:?} (expected a whole number)")
+        }),
         None => Ok(default),
     };
     let (min_overlap, min_length) = (count("minOverlap", 30)?, count("minLength", 15)?);
@@ -1496,6 +1501,8 @@ fn parse_trim_adapters(specs: &[String], templates: &[Template]) -> Result<Optio
         };
         validate_adapter_bases(seq.as_bytes())
             .map_err(|error| anyhow::anyhow!("--trim-adapters {key}={seq}: {error}"))?;
+        crate::trim::check_adapter_length(seq)
+            .map_err(|error| anyhow::anyhow!("--trim-adapters {key}={error}"))?;
         if let Some(adapter) = adapters.get_mut(index) {
             *adapter = Some(seq.to_string());
         }
@@ -1588,11 +1595,11 @@ fn validate_trim_adapters(plan: &DemuxPlan) -> Result<()> {
 
 /// The error for `kit=auto` with one template.
 pub(crate) const SINGLE_AUTO_KIT: &str =
-    "--trim-adapters kit=auto needs two templates, since it detects the kit from overlapping mates; \
-     set the kit or adapter instead";
+    "--trim-adapters kit=auto needs a pair of reads to trim, or two templates with --template, \
+     since it detects the kit from how they overlap; set the kit or adapter instead";
 
 /// The input file a template comes from, if the plan fixes it.
-fn template_file(plan: &DemuxPlan, body: &SpanBody) -> Option<FileIndex> {
+pub(crate) fn template_file(plan: &DemuxPlan, body: &SpanBody) -> Option<FileIndex> {
     if let SpanBody::File { file, .. } = body {
         return Some(*file);
     }
@@ -5036,15 +5043,15 @@ mod tests {
         };
         assert_eq!(trim_specs(&["kit=auto"]).unwrap(), Some(auto.clone()));
         let every = trim_specs(&[
-            "kit=truseq+nextera, gdna=TTNNTT,cdna=ACGTAC",
-            "fasta=a.fa,minOverlap=20,maxMismatch=0.2,fpr=0.01,minLength=0",
+            "kit=truseq+nextera, gdna=TTNNTTAC,cdna=ACGTAC",
+            "fasta=a%2Cb.fa,minOverlap=20,maxMismatch=0.2,fpr=0.01,minLength=0",
         ]);
         assert_eq!(
             every.unwrap(),
             Some(TrimAdapters {
                 kits: TrimKits::Listed(vec!["truseq".to_string(), "nextera".to_string()]),
-                adapters: [Some("ACGTAC".to_string()), Some("TTNNTT".to_string())],
-                fasta: Some(PathBuf::from("a.fa")),
+                adapters: [Some("ACGTAC".to_string()), Some("TTNNTTAC".to_string())],
+                fasta: Some(PathBuf::from("a,b.fa")),
                 min_overlap: 20,
                 max_mismatch: 0.2,
                 fpr: 0.01,
@@ -5067,6 +5074,7 @@ mod tests {
                 vec!["cdna=ACGTA"],
                 "--trim-adapters cdna=ACGTA: an adapter needs at least 6 bases",
             ),
+            (vec!["cdna=NNNNNNNNACG"], "at least 6 bases other than N"),
             (
                 vec!["r1=ACGT"],
                 "`r1` is neither a setting nor a template (expected cdna or gdna)",
@@ -5095,8 +5103,8 @@ mod tests {
     #[test]
     fn test_trim_adapters_by_read_number_without_templates() {
         let trim = |spec: &str| parse_trim_adapters(&[spec.to_string()], &[]);
-        let adapters = trim("1=TTNNTT").unwrap().unwrap().adapters;
-        assert_eq!(adapters, [None, Some("TTNNTT".to_string())]);
+        let adapters = trim("1=TTNNTTAC").unwrap().unwrap().adapters;
+        assert_eq!(adapters, [None, Some("TTNNTTAC".to_string())]);
         let error = trim("2=ACGT").unwrap_err().to_string();
         assert!(
             error.contains("nor a read number (expected 0 or 1)"),
@@ -5137,7 +5145,12 @@ mod tests {
         ];
         let same = ["g=g.tsv", "g::loc=1:0:8"];
         for (groups, extracts, templates, message) in [
-            (&[][..], &[a, b][..], &["a"][..], "needs two templates"),
+            (
+                &[][..],
+                &[a, b][..],
+                &["a"][..],
+                "or two templates with --template",
+            ),
             (
                 &[],
                 &[a, b, "c=0:0:4"],

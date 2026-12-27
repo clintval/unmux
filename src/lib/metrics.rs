@@ -53,9 +53,7 @@ impl From<&Unassigned> for UnassignedReason {
             Unassigned::MissingStream(stream) => Self::MissingStream(stream.clone()),
             Unassigned::ShortStream { stream, .. } => Self::ShortStream(stream.clone()),
             Unassigned::NoSample => Self::NoSample,
-            Unassigned::ShortTemplate { stream, .. } => {
-                Self::ShortTemplate(stream.clone().unwrap_or_default())
-            }
+            Unassigned::ShortTemplate { stream, .. } => Self::ShortTemplate(stream.clone()),
         }
     }
 }
@@ -121,6 +119,8 @@ pub struct Metrics {
     /// Whether to write the trimming columns.
     trims: bool,
     trimmed: Trimmed,
+    /// Trimmed records whose lone template ends with the start of another read.
+    ends_in_other_read: u64,
     /// Per-input-file (segment-index) record-length sum and count, for the mean
     /// record length QC column.
     input_len_sums: Vec<u64>,
@@ -145,6 +145,7 @@ impl Metrics {
             retained_unextracted_bases: 0,
             trims: false,
             trimmed: Trimmed::default(),
+            ends_in_other_read: 0,
             input_len_sums: Vec::new(),
             input_len_counts: Vec::new(),
         }
@@ -167,6 +168,7 @@ impl Metrics {
             tally.trimmed.add(more.trimmed);
         }
         self.trimmed.add(batch.trimmed);
+        self.ends_in_other_read += batch.ends_in_other_read;
         self.total += batch.total;
         self.pass_through += batch.pass_through;
         self.unassigned += batch.unassigned;
@@ -258,6 +260,7 @@ impl Metrics {
             self.per_target[target].trimmed.add(trimmed);
         }
         self.trimmed.add(trimmed);
+        self.ends_in_other_read += u64::from(cut && trim.ends_in_other_read);
     }
 
     /// Log the trimming totals, if the run trims.
@@ -271,6 +274,14 @@ impl Metrics {
             (self.assigned() + self.pass_through).separate_with_commas(),
             self.trimmed.bases.separate_with_commas()
         );
+        if self.ends_in_other_read > 0 {
+            log::warn!(
+                "{} of {} trimmed templates end with the start of another read; if that is a UMI \
+                 or barcode, add that read's template to --template to cut it too",
+                self.ends_in_other_read.separate_with_commas(),
+                self.trimmed.reads().separate_with_commas()
+            );
+        }
     }
 
     /// Count a record that matched no sample, and why.

@@ -41,9 +41,9 @@ use crate::fanout::{
     RemoveTarget, Route, Routing, SheetColumn, SheetColumns, Target,
 };
 use crate::grammar::{
-    column_tag_qualities, default_qual_tag, Anchor, DemuxPlan, Endpoint, GroupSource, MatchMode,
-    OutputPattern, Placeholder, QualTag, SampleSpec, SpanBody, TagBinding, Template, TrimKits,
-    SINGLE_AUTO_KIT,
+    column_tag_qualities, default_qual_tag, template_file, Anchor, DemuxPlan, Endpoint,
+    GroupSource, MatchMode, OutputPattern, Placeholder, QualTag, SampleSpec, SpanBody, TagBinding,
+    Template, TrimKits, SINGLE_AUTO_KIT,
 };
 use crate::input::{
     Alignment, ChunkFragments, Fragment, FragmentReader, InputRecord, PendingFragment,
@@ -2525,9 +2525,10 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         );
     }
     if !dropped.is_empty() {
-        let option = match plan.templates.is_empty() {
-            true => "--trim-adapters",
-            false => "--template",
+        let option = match (plan.templates.is_empty(), &plan.trim_adapters) {
+            (true, _) => "--trim-adapters",
+            (false, None) => "--template",
+            (false, Some(_)) => "--template or --trim-adapters",
         };
         log::warn!("{option} left out per-base tags from {dropped}");
     }
@@ -2571,7 +2572,13 @@ fn trimmer(plan: &DemuxPlan, width: usize, keeps_alignments: bool) -> Result<Opt
     if templates == 1 && spec.kits == TrimKits::Auto {
         bail!("{SINGLE_AUTO_KIT}");
     }
-    Trimmer::new(spec, templates == 2).map(Some)
+    let files = plan.templates.iter().map(|template| {
+        let stream = template.streams.first()?;
+        let extract = plan.extracts.iter().find(|spec| spec.name == stream.name)?;
+        template_file(plan, &extract.span.body)
+    });
+    let reversed = !files.is_sorted();
+    Trimmer::new(spec, templates == 2, reversed).map(Some)
 }
 
 /// Learn the insert size and adapter kits from the first records, which `reader` buffers.
@@ -2598,11 +2605,13 @@ fn learn_adapters(
             })
             .collect::<Result<Vec<_>>>()
     })?;
-    let mut tally = LearningTally::default();
-    for more in tallies {
-        tally.add(more);
+    let mut total = [LearningTally::default(); 2];
+    for tallies in tallies {
+        for (total, tally) in total.iter_mut().zip(tallies) {
+            total.add(tally);
+        }
     }
-    trimmer.learn(&tally, fragments.len() as u64)
+    trimmer.learn(&total, fragments.len() as u64)
 }
 
 /// Count the inserts and adapter kits found in `fragments`.
@@ -2610,8 +2619,8 @@ fn observe_adapters(
     engine: &Engine,
     trimmer: &Trimmer,
     fragments: &[PendingFragment],
-) -> Result<LearningTally> {
-    let mut tally = LearningTally::default();
+) -> Result<[LearningTally; 2]> {
+    let mut tallies = [LearningTally::default(); 2];
     let mut scratch = Scratch::new();
     let mut record = RecordBuf::default();
     for pending in fragments {
@@ -2623,10 +2632,10 @@ fn observe_adapters(
         let segments = segments_of(&fragment);
         let reads = template_reads(engine, &segments, &hits)?;
         if let Some(reads) = &reads {
-            trimmer.observe(reads, &mut tally);
+            trimmer.observe(reads, &mut tallies);
         }
     }
-    Ok(tally)
+    Ok(tallies)
 }
 
 /// The read each template comes from, or every read without `--template`.
@@ -2651,8 +2660,12 @@ fn template_reads<'a>(
             Some(spec) => span_range(&spec.span, segments, hits, engine.group_index)?,
             None => None,
         };
-        let Some((file, start, _)) = range else {
-            return Ok(None);
+        let (file, start) = match range {
+            Some((file, start, _)) => (file, start),
+            None => match extract.and_then(|spec| template_file(plan, &spec.span.body)) {
+                Some(file) => (file, 0),
+                None => return Ok(None),
+            },
         };
         reads.push(TemplateRead {
             file,
@@ -3933,7 +3946,7 @@ fn prepare_body(
 
     let mut trim = match engine.trimmer {
         Some(trimmer) => template_reads(engine, segments, hits)?
-            .map_or_else(Trim::default, |reads| trimmer.find(&reads)),
+            .map_or_else(Trim::default, |reads| trimmer.find(&reads, segments)),
         None => Trim::default(),
     };
     let (bodies, dropped) = match assemble_bodies(
@@ -4077,7 +4090,7 @@ fn short_template(engine: &Engine, bodies: &[Body], trim: &Trim) -> Option<Unass
     Some(Unassigned::ShortTemplate {
         stream: template
             .and_then(|template| template.streams.first())
-            .map(|stream| stream.name.clone()),
+            .map_or_else(|| short.to_string(), |stream| stream.name.clone()),
         length,
         found: bodies[short].bases.len(),
         trim: trim.clone(),

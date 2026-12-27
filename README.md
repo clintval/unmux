@@ -398,41 +398,51 @@ Options:
           complement comes before the adapter and is cut too, whatever its
           length.
           
-          An overlap counts only if the bases after it match an adapter, from a
-          built-in kit or your own. If the other read's UMI or barcode is there
-          too, a few adapter bases are enough. An insert shorter than
-          minOverlap, or a read without a mate, is cut where the adapter
-          sequence is found.
+          An overlap counts only if the bases after it match an adapter: your
+          own, or one from any kit the library uses, even if kit= leaves it
+          out. If the other read's UMI or barcode is there too, few or no
+          adapter bases are needed. An insert shorter than minOverlap, or a
+          read without a mate, is cut where an adapter you chose is found.
           
           Only templates are trimmed. --group, --extract, and --tag see the
           full reads. There can be one template or two, each from its own read.
           Without --template, the full reads are trimmed.
           
-          For pairs, unmux buffers the first 65,536 to learn the insert size
-          and, with kit=auto, the adapter kits.
+          With one template, unmux looks only for the adapter. The other read's
+          UMI or barcode is not cut, and unmux warns if it sees one there. Add
+          that read's template to cut it.
           
-          If a template is shorter than minLength after trimming, the record
-          is unassigned (short_template) and --unassigned gets the untrimmed
-          reads.
+          For pairs, unmux buffers the first 65,536 to learn the insert size,
+          which read comes first, and, with kit=auto, the adapter kits. It
+          keeps each kit that has at least 1% of the adapters found. To find a
+          rarer one, list the kits yourself. kit=all looks for every kit, but
+          misses more reads that end just inside an adapter.
+          
+          If a template is shorter than minLength, even one that was not
+          trimmed, the record is unassigned (short_template) and
+          --unassigned gets the full reads.
           
           The per-sample and summary metrics count trimmed reads and bases.
           With --qc-tag, a trimmed record lists where the adapter starts and
-          where the template was cut, as positions in the raw reads.
+          where the template was cut, as positions in the raw reads. The adapter
+          can start past the end of a read.
           
           Trimming uses https://github.com/fulcrumgenomics/chelae.
           
             kit=auto             detect the kits from the first pairs
             kit=truseq           or nextera, small-rna, aviti, mgi, all
             kit=truseq+nextera   look for more than one kit
-            r1=ACGT,r2=TTGC      adapters for templates r1 and r2 (IUPAC ok)
-            0=ACGT,1=TTGC        adapters by read number, without --template
-            fasta=adapters.fa    adapters to look for in both reads
+            r1=AGATCGGAAGAGC     adapter for template r1 (6 bases or more,
+                                 besides any N; IUPAC ok)
+            1=AGATCGGAAGAGC      adapter for read 1, without --template
+            fasta=adapters.fa    adapters to look for in both reads (%2C=comma)
             minLength=15         shortest template to output (default: 15)
             minOverlap=30        shortest overlap to accept (default: 30)
             maxMismatch=0.1      highest mismatch rate in the overlap
                                  (default: 0.1)
             fpr=0.0001           false positive rate for calling the bases after
-                                 the overlap adapter (default: 0.0001)
+                                 the overlap adapter (default: 0.0001; 1 accepts
+                                 any overlap)
 
       --tag <SPEC>
           SAM tag binding or attributes (repeatable; accumulates).
@@ -878,8 +888,8 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --unassigned sampleA.short.bam
 ```
 
-- This detects the adapter kit from the first 65,536 pairs. To pick one yourself, use `--trim-adapters "kit=truseq"`.
-- If either template is under 15 bp after trimming, the pair goes to `--unassigned`. Change that with `minLength`.
+- This detects the adapter kits from the first 65,536 pairs, and warns if it leaves out a rare one. To choose them yourself, use `--trim-adapters "kit=truseq+nextera"`.
+- If either template is under 15 bp, even if it was not trimmed, the pair goes to `--unassigned`. Change that with `minLength`.
 - Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae).
 
 For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
