@@ -926,6 +926,18 @@ fn read_fastq<R: BufRead>(
             String::from_utf8_lossy(&first_token(record.name()))
         );
     }
+    let quality = record.quality_scores();
+    let invalid = |q: &u8| !q.is_ascii_graphic();
+    // A fold with no early exit vectorizes.
+    if quality.iter().fold(false, |found, q| found | invalid(q)) {
+        let at = quality.iter().position(invalid).unwrap_or_default();
+        bail!(
+            "malformed FASTQ record `{}`: quality character {} is `{}`, not one from `!` to `~`",
+            String::from_utf8_lossy(&first_token(record.name())),
+            at + 1,
+            quality[at].escape_ascii()
+        );
+    }
     let name = first_token(record.name());
     let tags = parse_comment_tags(record.description()).with_context(|| {
         format!(
@@ -940,7 +952,7 @@ fn read_fastq<R: BufRead>(
             record
                 .quality_scores()
                 .iter()
-                .map(|&q| q.saturating_sub(PHRED_OFFSET))
+                .map(|&q| q - PHRED_OFFSET)
                 .collect(),
         ),
         tags,
@@ -2424,6 +2436,29 @@ mod tests {
                 Some(bytes.to_vec())
             }
             _ => None,
+        }
+    }
+
+    #[test]
+    fn test_read_fastq_takes_only_printable_quality_characters() {
+        for quality in 0..=u8::MAX {
+            if quality == b'\n' {
+                continue;
+            }
+            let fastq = [b"@r1\nACG\n+\nI", &[quality][..], b"I\n"].concat();
+            let mut reader = fastq::io::Reader::new(&fastq[..]);
+            let read = read_fastq(&mut reader, &mut fastq::Record::default());
+            if (b'!'..=b'~').contains(&quality) {
+                let quals = read.unwrap().unwrap().quals.unwrap();
+                assert_eq!(quals, [40, quality - b'!', 40]);
+            } else {
+                let error = read.unwrap_err().to_string();
+                let expected = format!(
+                    "malformed FASTQ record `r1`: quality character 2 is `{}`, not one from `!` to `~`",
+                    quality.escape_ascii()
+                );
+                assert_eq!(error, expected);
+            }
         }
     }
 

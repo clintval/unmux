@@ -171,7 +171,7 @@ fn write_inputs(dir: &Path) {
         let umi = rng.bases(6);
         let one = format!("{}{umi}{}", rng.barcode(), rng.bases(long));
         let quals = match i % 500 {
-            3 => " ~!".repeat(one.len())[..one.len()].to_string(),
+            3 => "!~!".repeat(one.len())[..one.len()].to_string(),
             _ => rng.quals(one.len()),
         };
         r1 += &fastq(&name, comment, &one, &quals);
@@ -231,24 +231,22 @@ fn write_inputs(dir: &Path) {
         fasta += &format!(">{name}{comment}\n{}\n{}\n", &one[..10], &one[10..]);
 
         let letters: String = one.to_uppercase().replace('R', "N");
-        let letter_quals = quals.replace(' ', "!");
         let flag = if i % 5 == 1 { 16 } else { 4 };
         let group = ["\tRG:Z:a", "\tRG:Z:b", ""][i % 3];
         flat += &format!(
-            "{name}\t{flag}\t*\t0\t0\t*\t*\t0\t0\t{letters}\t{letter_quals}\t\
+            "{name}\t{flag}\t*\t0\t0\t*\t*\t0\t0\t{letters}\t{quals}\t\
              CB:Z:old\tCY:Z:III\tXB:B:s,1,-2,{}\tAS:i:{}{group}\n",
             i % 300,
             i % 90
         );
-        mates += &format!("{name}\t4\t*\t0\t0\t*\t*\t0\t0\t{letters}\t{letter_quals}\n");
+        mates += &format!("{name}\t4\t*\t0\t0\t*\t*\t0\t0\t{letters}\t{quals}\n");
         let (second, second_quals) = match two.is_empty() {
             true => ("ACGTN", "IIII#"),
             false => (two.as_str(), two_quals.as_str()),
         };
         let mate =
             format!("{name}\t141\t*\t0\t0\t*\t*\t0\t0\t{second}\t{second_quals}\tXM:i:2{group}\n");
-        let first =
-            format!("{name}\t77\t*\t0\t0\t*\t*\t0\t0\t{letters}\t{letter_quals}\tXM:i:1{group}\n");
+        let first = format!("{name}\t77\t*\t0\t0\t*\t*\t0\t0\t{letters}\t{quals}\tXM:i:1{group}\n");
         pairs += &if i % 4 == 0 {
             mate + &first
         } else {
@@ -256,7 +254,7 @@ fn write_inputs(dir: &Path) {
         };
         let flag = [0, 16, 256, 2048, 4, 1024][i % 6];
         aligned += &format!(
-            "{name}\t{flag}\tchr1\t{}\t{}\t{}M\t*\t0\t0\t{letters}\t{letter_quals}\t\
+            "{name}\t{flag}\tchr1\t{}\t{}\t{}M\t*\t0\t0\t{letters}\t{quals}\t\
              NM:i:{}\tXQ:Z:q{group}\n",
             1 + i * 7,
             i % 61,

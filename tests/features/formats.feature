@@ -69,6 +69,18 @@ Feature: Input and output format handling
     And stderr contains "FASTQ"
     And stderr contains "quality"
 
+  Scenario: A FASTQ record with a space in its quality string is a clean error
+    Given a file "bad.fq" containing:
+      """
+      @r1
+      ACGTA
+      +
+      II II
+      """
+    When I run `unmux bad.fq`
+    Then the exit code is 1
+    And stderr contains "malformed FASTQ record `r1`: quality character 3 is ` `"
+
   Scenario: SAM input is auto-detected and stdout mirrors the input format
     Given a file "unmapped.sam" containing:
       """
