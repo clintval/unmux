@@ -1491,7 +1491,7 @@ fn parse_trim_adapters(specs: &[String], templates: &[Template]) -> Result<Optio
     for (key, seq) in values {
         let Some(index) = names.iter().position(|name| name == key) else {
             let kind = match templates {
-                [] => "read number",
+                [] => "file number",
                 _ => "template",
             };
             bail!(
@@ -5107,7 +5107,7 @@ mod tests {
         assert_eq!(adapters, [None, Some("TTNNTTAC".to_string())]);
         let error = trim("2=ACGT").unwrap_err().to_string();
         assert!(
-            error.contains("nor a read number (expected 0 or 1)"),
+            error.contains("nor a file number (expected 0 or 1)"),
             "{error}"
         );
     }

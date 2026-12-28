@@ -16,7 +16,7 @@ use crate::grammar::{TrimAdapters, TrimKits};
 use crate::iupac::complement;
 
 /// How many records to buffer to learn the insert size and adapter kits.
-pub(crate) const LEARNING_FRAGMENTS: usize = 65_536;
+pub const LEARNING_FRAGMENTS: usize = 65_536;
 
 /// Most bases to compare when testing an overlap.
 const OVERLAP_DIAGNOSTIC_LENGTH: usize = 64;

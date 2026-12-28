@@ -405,60 +405,73 @@ struct DemuxCmd {
     #[arg(long = "template", value_name = "SPEC", num_args = 1.., verbatim_doc_comment)]
     templates: Vec<String>,
 
-    /// Trim 3' adapters from the templates (repeatable; accumulates).
+    /// Cut 3' adapters off the templates (repeatable; accumulates).
     ///
-    /// When an insert is shorter than the read, the read runs through it
-    /// into the adapter. unmux finds the end of the insert from the overlap
-    /// between the two reads, and cuts each template there. If the other
-    /// read has a UMI, spacer, or barcode ahead of its template, its reverse
-    /// complement comes before the adapter and is cut too, whatever its
-    /// length.
+    /// Off by default. For read pairs, use `kit=auto`. If the reads are
+    /// single-end, or only one read of a pair has a template, set the kit,
+    /// such as `kit=truseq`, or use `kit=all` if you don't know it. Join
+    /// settings with commas:
     ///
-    /// An overlap counts only if the bases after it match an adapter: your
-    /// own, or one from any kit the library uses, even if `kit=` leaves it
-    /// out. If the other read's UMI or barcode is there too, few or no
-    /// adapter bases are needed. An insert shorter than `minOverlap`, or a
-    /// read without a mate, is cut where an adapter you chose is found.
+    ///   --trim-adapters kit=auto,minLength=20
     ///
-    /// Only templates are trimmed. `--group`, `--extract`, and `--tag` see the
-    /// full reads. There can be one template or two, each from its own read.
-    /// Without `--template`, the full reads are trimmed.
+    /// If the insert is shorter than the read, the read continues into the
+    /// other read's technical sequences, if it has any, and then into the
+    /// adapter. With a template from each read, all of that is cut off, even
+    /// where the read ends before the adapter:
     ///
-    /// With one template, unmux looks only for the adapter. The other read's
-    /// UMI or barcode is not cut, and unmux warns if it sees one there. Add
-    /// that read's template to cut it.
+    ///     read 1: technical 1 |------ insert ------| technical 2 | adapter
+    ///                         |<--- template r1 -->|<------ cut off ----->
+    ///
+    /// How unmux finds the adapter depends on how many reads it can use:
+    ///
+    ///     templates from:         both reads           one read
+    ///     finds the adapter:      by lining them up    by its sequence
+    ///     adapter it needs:       1 base or more       6 bases or more
+    ///     technical sequences:    cut off              left on
+    ///     `kit=auto`:               yes                  no, set the kit
+    ///
+    /// Without `--template`, the reads themselves are cut at the adapter. They
+    /// keep the technical sequences, as unmux can't tell where those are.
+    /// There can be two templates at most, each from a different read, and
+    /// `--group`, `--extract`, and `--tag` still see the uncut reads. If either
+    /// template is shorter than `minLength`, cut or not, the whole record is
+    /// unassigned (`short_template`), and `--unassigned` gets the uncut reads.
     ///
     /// For pairs, unmux buffers the first 65,536 to learn the insert size,
-    /// which read comes first, and, with `kit=auto`, the adapter kits. It
-    /// keeps each kit that has at least 1% of the adapters found. To find a
-    /// rarer one, list the kits yourself. `kit=all` looks for every kit, but
-    /// misses more reads that end just inside an adapter.
+    /// which read comes first, and which kits were used. `kit=auto` cuts each
+    /// kit that has at least 1% of the adapters found there, and logs which.
+    /// To cut a rarer one too, list them, as in `kit=truseq+nextera`.
+    /// `kit=all` cuts every kit, but misses more pairs with only 1 to 3 bases
+    /// of adapter. If your adapter is not from one of the kits below, give
+    /// its sequence, or it stays on.
     ///
-    /// If a template is shorter than `minLength`, even one that was not
-    /// trimmed, the record is unassigned (`short_template`) and
-    /// `--unassigned` gets the full reads.
+    /// `--metrics-summary` and `--metrics-per-sample` count the reads and bases
+    /// cut, and `--qc-tag` gives the position of each cut.
     ///
-    /// The per-sample and summary metrics count trimmed reads and bases.
-    /// With `--qc-tag`, a trimmed record lists where the adapter starts and
-    /// where the template was cut, as positions in the raw reads. The adapter
-    /// can start past the end of a read.
+    ///   kit=auto             the kits found in the first pairs
+    ///   kit=truseq           or `nextera`, `small-rna`, `aviti`, `mgi`, `all`
+    ///   kit=truseq+nextera   more than one kit
+    ///   r1=CATTGCATGACCG     your own adapter for one template (here `r1`), as
+    ///                        it appears in the read; use at least 12 bases,
+    ///                        with no `N` or other IUPAC code in the first 16
+    ///   0=CATTGCATGACCG      the same for file 0, if there is no `--template`
+    ///   fasta=adapters.fa    your own adapters for any read
+    ///   minLength=15         shortest template to keep (default: 15)
+    ///   minOverlap=30        shortest insert to find by lining up the reads,
+    ///                        technical sequences included (default: 30); in
+    ///                        shorter ones, unmux looks for the adapter by
+    ///                        its sequence
+    ///   maxMismatch=0.1      mismatch rate allowed between lined-up reads
+    ///                        (default: 0.1); some pairs above it, up to
+    ///                        0.3, still pass if enough adapter follows
+    ///   fpr=0.0001           how often other bases may pass as adapter by
+    ///                        chance (default: 0.0001); higher cuts more
+    ///                        reads, some of them wrongly, and 1 cuts
+    ///                        without checking for an adapter
     ///
-    /// Trimming uses https://github.com/fulcrumgenomics/chelae.
+    /// The adapter search is from chelae:
     ///
-    ///   kit=auto             detect the kits from the first pairs
-    ///   kit=truseq           or nextera, small-rna, aviti, mgi, all
-    ///   kit=truseq+nextera   look for more than one kit
-    ///   r1=AGATCGGAAGAGC     adapter for template `r1` (6 bases or more,
-    ///                        besides any N; IUPAC ok)
-    ///   1=AGATCGGAAGAGC      adapter for read 1, without `--template`
-    ///   fasta=adapters.fa    adapters to look for in both reads (`%2C`=comma)
-    ///   minLength=15         shortest template to output (default: 15)
-    ///   minOverlap=30        shortest overlap to accept (default: 30)
-    ///   maxMismatch=0.1      highest mismatch rate in the overlap
-    ///                        (default: 0.1)
-    ///   fpr=0.0001           false positive rate for calling the bases after
-    ///                        the overlap adapter (default: 0.0001; 1 accepts
-    ///                        any overlap)
+    ///   https://github.com/fulcrumgenomics/chelae
     #[arg(long = "trim-adapters", value_name = "ATTRS", verbatim_doc_comment)]
     trim_adapters: Vec<String>,
 
@@ -518,6 +531,12 @@ struct DemuxCmd {
     /// Bare `--qc-tag` uses tag `ZS`; `--qc-tag=TAG` names another 2-char tag which
     /// must start with X/Y/Z or contain a lowercase char. QC is available for
     /// assigned, unassigned, and removed records.
+    ///
+    /// If `--trim-adapters` cut a record, `trim` holds where the adapter starts
+    /// in each read and where the template was cut, as `file:position` in the
+    /// uncut read, counting from 0. An adapter position past the end of the
+    /// read means that the read ended inside the other read's technical
+    /// sequences.
     ///
     ///   ...           no `--qc-tag` means no QC is written
     ///   --qc-tag      JSON in tag `ZS` (the default)
@@ -1032,6 +1051,8 @@ fn demux_args(cmd: DemuxCmd, command_line: Option<String>) -> DemuxArgs {
 mod tests {
     use std::collections::{BTreeSet, HashSet};
 
+    use thousands::Separable;
+
     use super::*;
 
     /// An example row of the help, with the option whose help holds it and its arguments.
@@ -1058,6 +1079,7 @@ mod tests {
             helps.push((name, arg.get_long(), help.to_string()));
         }
         let is_command = |row: &str| row == "unmux" || row.starts_with("unmux ");
+        let is_setting = |row: &str| row.contains('=') && !row.contains(' ');
         let mut examples = Vec::new();
         for (help, long, text) in helps {
             let rows: Vec<&str> = text
@@ -1087,7 +1109,7 @@ mod tests {
                     args
                 } else if row.starts_with("--") {
                     row.split_whitespace().map(str::to_string).collect()
-                } else if let (false, Some(long)) = (has_flag_rows, long) {
+                } else if let Some(long) = long.filter(|_| !has_flag_rows || is_setting(row)) {
                     vec![format!("--{long}"), row.to_string()]
                 } else {
                     continue;
@@ -1205,6 +1227,39 @@ mod tests {
             }
         }
         Err("it references more names than the check declares".to_string())
+    }
+
+    #[test]
+    fn test_the_trimming_help_holds_the_real_defaults() {
+        let args = ["unmux", "--out", "o.bam", "--trim-adapters", "kit=truseq"];
+        let cli = Cli::try_parse_from(args).unwrap();
+        let plan = unmux::parse_demux(&demux_args(cli.demux, None)).unwrap();
+        let trim = plan.trim_adapters.unwrap();
+        let cmd = decorate_help(Cli::command(), false);
+        let help = cmd
+            .get_arguments()
+            .find(|arg| arg.get_long() == Some("trim-adapters"))
+            .and_then(|arg| arg.get_long_help())
+            .unwrap()
+            .to_string();
+        let first = unmux::LEARNING_FRAGMENTS.separate_with_commas();
+        assert!(help.contains(&format!("buffers the first {first} ")));
+        let defaults = [
+            ("minLength", trim.min_length.to_string()),
+            ("minOverlap", trim.min_overlap.to_string()),
+            ("maxMismatch", trim.max_mismatch.to_string()),
+            ("fpr", trim.fpr.to_string()),
+        ];
+        for (key, value) in defaults {
+            let (_, row) = help
+                .split_once(&format!("  {key}={value} "))
+                .unwrap_or_else(|| panic!("the help has no row for {key}={value}"));
+            let (_, default) = row.split_once("(default: ").unwrap();
+            assert!(
+                default.starts_with(&format!("{value})")),
+                "{key}: {default}"
+            );
+        }
     }
 
     #[test]

@@ -276,8 +276,8 @@ impl Metrics {
         );
         if self.ends_in_other_read > 0 {
             log::warn!(
-                "{} of {} trimmed templates end with the start of another read; if that is a UMI \
-                 or barcode, add that read's template to --template to cut it too",
+                "{} of {} trimmed templates end with the start of another read; if that is a \
+                 technical sequence, add that read's template to --template to cut it too",
                 self.ends_in_other_read.separate_with_commas(),
                 self.trimmed.reads().separate_with_commas()
             );
