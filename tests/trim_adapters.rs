@@ -249,7 +249,10 @@ fn a_lone_read_is_trimmed_by_sequence() {
     }
     let error = failure(dir.path(), "r1.fq --trim-adapters kit=auto --out out.sam");
     assert!(error.contains("needs a pair of reads"), "{error}");
-    let error = failure(dir.path(), "r1.fq --trim-adapters 1=ACGTACGT --out out.sam");
+    let error = failure(
+        dir.path(),
+        "r1.fq --trim-adapters 1=ACGTACGTACGT --out out.sam",
+    );
     assert!(error.contains("only read 0"), "{error}");
 }
 
@@ -547,31 +550,167 @@ fn a_lone_template_warns_when_it_ends_in_the_other_reads_start() {
 }
 
 #[test]
-fn adapters_too_short_to_match_are_refused() {
+fn adapters_that_would_match_by_chance_or_never_are_refused() {
     let dir = directory(&[pair("", &bases(3, 40), "")]);
     let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
     write("empty.fa", "");
     write("short.fa", ">long\nAGATCGGAAGAGC\n>short\nAGATC\n");
+    write("codes.fa", ">codes\nNNNNAGATCGGAAGAGC\n");
     write("bad.fa", ">bad\nAGATCZZ\n");
+    let (short, codes, share) = (
+        "an adapter needs at least 12 bases",
+        "the first 16 bases of an adapter can only be A, C, G, or T",
+        "at most a quarter of an adapter can be N or another IUPAC code",
+    );
+    let sixteen = "AGATCGGAAGAGCACA";
     for (adapter, message) in [
-        ("0=AGATC", "0=AGATC: an adapter needs at least 6 bases"),
-        ("fasta=short.fa", "AGATC: an adapter needs at least 6 bases"),
-        ("fasta=empty.fa", "fasta=empty.fa: no adapters"),
-        ("fasta=bad.fa", "(sequence AGATCZZ)"),
-        ("fasta=none.fa", "--trim-adapters fasta=none.fa"),
+        (
+            "0=AGATCGGAAGA".to_string(),
+            format!("0=AGATCGGAAGA: {short}"),
+        ),
+        ("0=NNNNAGATCGGAAGAGC".to_string(), codes.to_string()),
+        ("0=AGATCGGNNNNNNNNNNNNN".to_string(), codes.to_string()),
+        ("0=CATTRCATGACCGTAAGC".to_string(), codes.to_string()),
+        (format!("0={sixteen}NNNNNN"), share.to_string()),
+        ("fasta=short.fa".to_string(), format!("AGATC: {short}")),
+        (
+            "fasta=codes.fa".to_string(),
+            format!("NNNNAGATCGGAAGAGC: {codes}"),
+        ),
+        (
+            "fasta=empty.fa".to_string(),
+            "fasta=empty.fa: no adapters".to_string(),
+        ),
+        ("fasta=bad.fa".to_string(), "(sequence AGATCZZ)".to_string()),
+        (
+            "fasta=none.fa".to_string(),
+            "--trim-adapters fasta=none.fa".to_string(),
+        ),
     ] {
         for inputs in ["r1.fq", "r1.fq r2.fq"] {
             let args = format!("{inputs} --trim-adapters {adapter} --out out.sam");
             let error = failure(dir.path(), &args);
-            assert!(error.contains(message), "{adapter}: {error}");
+            assert!(error.contains(&message), "{adapter}: {error}");
             assert!(error.contains("--trim-adapters "), "{adapter}: {error}");
         }
     }
-    unmux(dir.path(), "r1.fq --trim-adapters 0=AGATCG --out out.sam").success();
-    assert_eq!(lengths(dir.path(), "out.sam"), [40]);
+    for adapter in ["AGATCGGAAGAG", "AGATCGGAAGAGCACANNNNN"] {
+        let args = format!("r1.fq --trim-adapters 0={adapter} --out out.sam");
+        unmux(dir.path(), &args).success();
+        assert_eq!(lengths(dir.path(), "out.sam"), [40], "{adapter}");
+    }
 }
 
-#[cfg(unix)]
+/// Pairs whose read 1 is only a 28 bp barcode and UMI, with a cDNA of each length in read 2.
+fn barcoded(lengths: &[usize]) -> Vec<(String, String)> {
+    let barcoded = |(seed, &len)| {
+        let (mut r1, r2) = pair(&bases(seed, 28), &bases(seed + 1000, len), "");
+        r1.truncate(28);
+        (r1, r2)
+    };
+    (1..).zip(lengths).map(barcoded).collect()
+}
+
+#[test]
+fn a_read_too_short_to_line_up_leaves_its_mate_trimmed() {
+    let dir = directory(&barcoded(&[1, 20, 40, 66, 200]));
+    let templates = "--extract bc=0:0:28 --extract rest=0:28:end --extract cdna=1:0:end \
+                     --template rest cdna --tag CB=bc";
+    for kit in ["truseq", "auto", "all"] {
+        let trim = format!("--trim-adapters kit={kit},minLength=0 --out out.sam");
+        unmux(dir.path(), &format!("r1.fq r2.fq {trim}")).success();
+        let found = lengths(dir.path(), "out.sam");
+        assert_eq!(found, [28, 29, 28, 48, 28, 68, 28, 94, 28, 100], "{kit}");
+        unmux(dir.path(), &format!("r1.fq r2.fq {templates} {trim}")).success();
+        let found = lengths(dir.path(), "out.sam");
+        assert_eq!(found, [0, 1, 0, 20, 0, 40, 0, 66, 0, 100], "{kit}");
+    }
+}
+
+#[test]
+fn the_kit_is_found_in_pairs_too_short_to_line_up() {
+    let pairs = [barcoded(&[40; 120]), vec![pair("", &bases(3, 200), ""); 30]].concat();
+    let dir = directory(&pairs);
+    let trim = "--trim-adapters kit=auto --out out.sam";
+    let log = success(dir.path(), &format!("r1.fq r2.fq {trim}"));
+    assert!(
+        log.contains("kit=auto: found truseq adapters in the first 150 records"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_lone_template_warning_gives_settings_that_work() {
+    let dir = directory(&barcoded(&[40, 50]));
+    let args = "r1.fq r2.fq --extract cdna=1:0:end --template cdna --trim-adapters kit=truseq";
+    let log = success(dir.path(), &format!("{args} --out out.sam"));
+    let advice = "add a --template for the bases after it, with minLength=0 if there may be none";
+    assert!(log.contains(advice), "{log}");
+}
+
+#[test]
+fn kit_adapters_are_matched_in_any_order_when_every_insert_is_short() {
+    for adapters in [[TRUSEQ_R1, TRUSEQ_R2], MGI, NEXTERA] {
+        let pairs: Vec<_> = (1..=120)
+            .map(|seed| pair_of(adapters, "", &bases(seed, 20), ""))
+            .collect();
+        let dir = directory(&pairs);
+        for inputs in ["r1.fq r2.fq", "r2.fq r1.fq"] {
+            for kit in ["auto", "all", "truseq+mgi+nextera"] {
+                let trim = format!("--trim-adapters kit={kit} --out out.sam");
+                unmux(dir.path(), &format!("{inputs} {trim}")).success();
+                let found = lengths(dir.path(), "out.sam");
+                assert_eq!(found, vec![20; 240], "{kit}: {inputs}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_template_on_a_file_that_was_not_given_is_refused() {
+    let dir = directory(&[pair("", &bases(3, 40), "")]);
+    let args = "r1.fq --group g={ACGTACGT} --group g::loc=1:0:8,minFindsPerGroup=0 \
+                --extract t=@g+0:end --template t --trim-adapters kit=truseq --out out.sam";
+    let error = failure(dir.path(), args);
+    let message = "--template t comes from input file 1, which has no read";
+    assert!(error.contains(message), "{error}");
+}
+
+#[test]
+fn a_kit_that_is_not_set_is_reported() {
+    let truseq = |seed| pair("", &bases(seed, 40), "");
+    let dir = directory(&(1..=20).map(truseq).collect::<Vec<_>>());
+    let trim = |adapter: &str| {
+        let args = format!("r1.fq r2.fq --trim-adapters {adapter} --out out.sam");
+        success(dir.path(), &args)
+    };
+    for (adapter, advice) in [
+        ("kit=nextera", "kit=nextera+truseq"),
+        ("kit=mgi+nextera", "kit=mgi+nextera+truseq"),
+        ("0=CATTGCATGACCG,1=GGTACCTTAGACG", "kit=truseq"),
+    ] {
+        let warning = format!(
+            "the first 20 records have adapters from other kits: truseq (20 records); to cut \
+             those too, set {advice}"
+        );
+        let log = trim(adapter);
+        assert!(log.contains(&warning), "{adapter}: {log}");
+    }
+    for adapter in [
+        "kit=truseq",
+        "kit=TruSeq",
+        "kit=all",
+        "kit=auto",
+        "0=AGATCGGAAGAGC",
+    ] {
+        let log = trim(adapter);
+        assert!(!log.contains("from other kits"), "{adapter}: {log}");
+    }
+    let few = directory(&(1..=9).map(truseq).collect::<Vec<_>>());
+    let args = "r1.fq r2.fq --trim-adapters kit=nextera --out out.sam";
+    assert!(!success(few.path(), args).contains("from other kits"));
+}
+
 #[test]
 fn an_adapter_fasta_can_be_a_pipe() {
     let adapter = "CATTGCATGACCGTAAGCTTCCA";

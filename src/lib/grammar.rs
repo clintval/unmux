@@ -5043,14 +5043,14 @@ mod tests {
         };
         assert_eq!(trim_specs(&["kit=auto"]).unwrap(), Some(auto.clone()));
         let every = trim_specs(&[
-            "kit=truseq+nextera, gdna=TTNNTTAC,cdna=ACGTAC",
+            "kit=truseq+nextera, gdna=TTGGTTACTTGG,cdna=ACGTACGTACGT",
             "fasta=a%2Cb.fa,minOverlap=20,maxMismatch=0.2,fpr=0.01,minLength=0",
         ]);
         assert_eq!(
             every.unwrap(),
             Some(TrimAdapters {
                 kits: TrimKits::Listed(vec!["truseq".to_string(), "nextera".to_string()]),
-                adapters: [Some("ACGTAC".to_string()), Some("TTNNTTAC".to_string())],
+                adapters: ["ACGTACGTACGT", "TTGGTTACTTGG"].map(|seq| Some(seq.to_string())),
                 fasta: Some(PathBuf::from("a,b.fa")),
                 min_overlap: 20,
                 max_mismatch: 0.2,
@@ -5071,10 +5071,10 @@ mod tests {
             (vec!["kit=auto", "kit=auto"], "`kit` is set more than once"),
             (vec!["cdna=ACGZACGT"], "cdna=ACGZACGT"),
             (
-                vec!["cdna=ACGTA"],
-                "--trim-adapters cdna=ACGTA: an adapter needs at least 6 bases",
+                vec!["cdna=ACGTACGTACG"],
+                "--trim-adapters cdna=ACGTACGTACG: an adapter needs at least 12 bases",
             ),
-            (vec!["cdna=NNNNNNNNACG"], "at least 6 bases other than N"),
+            (vec!["cdna=ACGTACNTACGT"], "can only be A, C, G, or T"),
             (
                 vec!["r1=ACGT"],
                 "`r1` is neither a setting nor a template (expected cdna or gdna)",
@@ -5103,8 +5103,8 @@ mod tests {
     #[test]
     fn test_trim_adapters_by_read_number_without_templates() {
         let trim = |spec: &str| parse_trim_adapters(&[spec.to_string()], &[]);
-        let adapters = trim("1=TTNNTTAC").unwrap().unwrap().adapters;
-        assert_eq!(adapters, [None, Some("TTNNTTAC".to_string())]);
+        let adapters = trim("1=TTGGTTACTTGG").unwrap().unwrap().adapters;
+        assert_eq!(adapters, [None, Some("TTGGTTACTTGG".to_string())]);
         let error = trim("2=ACGT").unwrap_err().to_string();
         assert!(
             error.contains("nor a file number (expected 0 or 1)"),

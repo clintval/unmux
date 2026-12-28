@@ -328,3 +328,63 @@ fn adapters(
     }
     Ok(adapters)
 }
+
+#[cfg(test)]
+mod tests {
+    use chelae_lib::adapter_db::{MGI, TRUSEQ};
+
+    use super::*;
+
+    /// Where the adapter is found in each read of a 20 bp and a 60 bp insert, given in the
+    /// order `files`, after learning from records without adapters.
+    fn found_after_learning_nothing(kit: &str, files: [usize; 2]) -> Vec<Vec<Option<usize>>> {
+        let spec = TrimAdapters {
+            kits: match kit {
+                "auto" => TrimKits::Auto,
+                kit => TrimKits::Listed(vec![kit.to_string()]),
+            },
+            adapters: [None, None],
+            fasta: None,
+            min_overlap: 30,
+            max_mismatch: 0.1,
+            fpr: 1e-4,
+            min_length: 0,
+        };
+        let mut trimmer = Trimmer::new(&spec, true, false).unwrap();
+        trimmer.learn(&[LearningTally::default(); 2], 1000).unwrap();
+        let insert = b"GATTCAGGCATTACGGTCCATGATTGCAACGTACCGGTTTAGCATCAGGACTTGCATACG";
+        let inserts = [&insert[..20], &insert[..]].into_iter();
+        let found = inserts.flat_map(|insert| {
+            [TRUSEQ, MGI].map(|kit| {
+                let reverse: Vec<u8> = insert.iter().rev().map(|&base| complement(base)).collect();
+                let pair = [
+                    [insert, kit.seq_r1].concat(),
+                    [&reverse, kit.seq_r2.unwrap()].concat(),
+                ];
+                let segments = files.map(|read| Segment {
+                    bases: &pair[read],
+                    quals: None,
+                });
+                let read = |file: usize| TemplateRead {
+                    file,
+                    segment: segments[file],
+                    start: 0,
+                };
+                let trim = trimmer.find(&[read(0), read(1)], &segments);
+                trim.reads.iter().map(|read| read.adapter).collect()
+            })
+        });
+        found.collect()
+    }
+
+    #[test]
+    fn test_adapters_are_found_in_any_read_order_when_none_were_seen_while_learning() {
+        for kit in ["auto", "all"] {
+            for files in [[0, 1], [1, 0]] {
+                let found = found_after_learning_nothing(kit, files);
+                let expected = [20, 20, 60, 60].map(|end| vec![Some(end); 2]);
+                assert_eq!(found, expected, "{kit}: {files:?}");
+            }
+        }
+    }
+}
