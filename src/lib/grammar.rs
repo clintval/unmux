@@ -5185,4 +5185,21 @@ mod tests {
             assert!(error.to_string().contains(message), "{message}: {error}");
         }
     }
+
+    #[test]
+    fn test_the_help_lists_every_default_quality_tag() {
+        let help = include_str!("../../README.md");
+        let (_, listed) = help
+            .split_once("Default qual tags pre-exist for: ")
+            .expect("the help lists the default quality tags");
+        let (listed, _) = listed.split_once(".\n").unwrap();
+        let listed: std::collections::BTreeSet<String> =
+            listed.split_whitespace().map(str::to_string).collect();
+        let characters = || ('0'..='9').chain('A'..='Z').chain('a'..='z');
+        let tags = characters().flat_map(|a| characters().map(move |b| format!("{a}{b}")));
+        let defaults = tags
+            .filter_map(|tag| default_qual_tag(&tag).map(|qual| format!("{tag}/{qual}")))
+            .collect();
+        assert_eq!(listed, defaults);
+    }
 }

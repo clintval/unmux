@@ -8058,4 +8058,12 @@ mod tests {
         assert_eq!(merged(&["CB", "CR", "CY"], &[], cr), "CB CY");
         assert_eq!(merged(&["CR", "CB", "CY"], &[], &[("CB", None)]), "CR CY");
     }
+
+    #[test]
+    fn test_the_help_gives_the_share_of_reads_that_warns_of_a_wide_window() {
+        let help = include_str!("../../README.md").split_whitespace();
+        let help = help.collect::<Vec<_>>().join(" ");
+        let percent = WIDE_WINDOW_SHARE * 100.0;
+        assert!(help.contains(&format!("this for over {percent}% of reads with an error")));
+    }
 }
