@@ -1501,7 +1501,7 @@ fn parse_trim_adapters(specs: &[String], templates: &[Template]) -> Result<Optio
         };
         validate_adapter_bases(seq.as_bytes())
             .map_err(|error| anyhow::anyhow!("--trim-adapters {key}={seq}: {error}"))?;
-        crate::trim::check_adapter_length(seq)
+        crate::trim::check_adapter(seq)
             .map_err(|error| anyhow::anyhow!("--trim-adapters {key}={error}"))?;
         if let Some(adapter) = adapters.get_mut(index) {
             *adapter = Some(seq.to_string());

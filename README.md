@@ -436,15 +436,15 @@ Options:
             kit=truseq           or nextera, small-rna, aviti, mgi, all
             kit=truseq+nextera   more than one kit
             r1=CATTGCATGACCG     your own adapter for one template (here r1), as
-                                 it appears in the read; use at least 12 bases,
-                                 with no N or other IUPAC code in the first 16
+                                 it appears in the read: 12 bases or more, with
+                                 only A, C, G, and T in the first 16
             0=CATTGCATGACCG      the same for file 0, if there is no --template
             fasta=adapters.fa    your own adapters for any read
             minLength=15         shortest template to keep (default: 15)
             minOverlap=30        shortest insert to find by lining up the reads,
-                                 technical sequences included (default: 30); in
-                                 shorter ones, unmux looks for the adapter by
-                                 its sequence
+                                 technical sequences included (default: 30); if
+                                 the insert or either read is shorter, unmux
+                                 looks for the adapter by its sequence
             maxMismatch=0.1      mismatch rate allowed between lined-up reads
                                  (default: 0.1); some pairs above it, up to
                                  0.3, still pass if enough adapter follows

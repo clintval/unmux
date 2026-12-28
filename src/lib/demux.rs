@@ -2572,11 +2572,18 @@ fn trimmer(plan: &DemuxPlan, width: usize, keeps_alignments: bool) -> Result<Opt
     if templates == 1 && spec.kits == TrimKits::Auto {
         bail!("{SINGLE_AUTO_KIT}");
     }
-    let files = plan.templates.iter().map(|template| {
-        let stream = template.streams.first()?;
-        let extract = plan.extracts.iter().find(|spec| spec.name == stream.name)?;
-        template_file(plan, &extract.span.body)
-    });
+    let mut files = Vec::new();
+    for stream in plan.templates.iter().flat_map(|template| &template.streams) {
+        let extract = plan.extracts.iter().find(|spec| spec.name == stream.name);
+        let file = extract.and_then(|spec| template_file(plan, &spec.span.body));
+        if let Some(file) = file.filter(|&file| file >= width) {
+            bail!(
+                "--trim-adapters: --template {} comes from input file {file}, which has no read",
+                stream.name
+            );
+        }
+        files.push(file);
+    }
     let reversed = !files.is_sorted();
     Trimmer::new(spec, templates == 2, reversed).map(Some)
 }

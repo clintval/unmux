@@ -277,7 +277,8 @@ impl Metrics {
         if self.ends_in_other_read > 0 {
             log::warn!(
                 "{} of {} trimmed templates end with the start of another read; if that is a \
-                 technical sequence, add that read's template to --template to cut it too",
+                 technical sequence, cut it too: for that read, add a --template for the bases \
+                 after it, with minLength=0 if there may be none",
                 self.ends_in_other_read.separate_with_commas(),
                 self.trimmed.reads().separate_with_commas()
             );
