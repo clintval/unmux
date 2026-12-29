@@ -35,7 +35,7 @@ impl Profile for TagBases {
     #[inline(always)]
     fn encode_ref(&self, read: &[u8; 64], out: &mut Self::B) {
         self.iupac.encode_ref(read, out);
-        if let Some(any) = self.any {
+        if let Some(any) = self.any.filter(|_| read.contains(&NO_CALL)) {
             for (at, &base) in read.iter().enumerate() {
                 out[any] |= u64::from(base == NO_CALL) << at;
             }
