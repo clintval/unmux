@@ -20,8 +20,7 @@
 //! carries `"trim":{"by":<"overlap" or "sequence">,"adapter":[<file>:<position>,..],
 //! "cut":[<file>:<position>,..]}`, with one entry per template: where the adapter
 //! starts in the raw read, which can be past its end, and where the template was
-//! cut. A position is `null`
-//! if the adapter was not found or nothing was cut.
+//! cut. A position is `null` if the adapter was not found or nothing was cut.
 //! Unassigned also carries a `reason`: `find_constraint` adds the offending
 //! `group`, the failed `constraint`, and the observed `found` vs the `limit`;
 //! `nearest_tie` adds the `group` whose `mode=nearest` tie failed its find

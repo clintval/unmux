@@ -682,10 +682,10 @@ Options:
           nearest_tie, or, for a match= group, on a short stream it joins
           (short_stream); then no_sample; then an absent --template stream
           (missing_stream); then a --template or --tag stream the record
-          is too short for (short_stream); then a template shorter
-          than minLength after --trim-adapters (short_template). The group
-          or stream column tells which. A --remove rule that fires removes
-          the record instead.
+          is too short for (short_stream); then a template shorter than
+          minLength after --trim-adapters (short_template). The group or
+          stream column tells which. A --remove rule that fires removes the
+          record instead.
           
           Only %pool is a valid path placeholder.
           
