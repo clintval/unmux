@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="627" viewBox="0 0 880 627" role="img" aria-labelledby="title">
-  <title id="title">How to use unmux, drawn as one real command listed line by line, with what each step does to one read pair, SRR13948565.1008639, of a SPLiT-seq run. Reads: unmux pool_R1.fastq.gz pool_R2.fastq.gz reads R1 as input 0, 74 bp of cDNA, and R2 as input 1, which holds a 10 bp UMI at cycles 0 to 10 and three 8 bp barcodes, round3 at 10 to 18, round2 at 48 to 56 and round1 at 78 to 86, between linkers. Step 1, find: each group looks in a window for its tags, allowing errors, for example --group round2=round2_3.tags.txt and --group round2::loc=1:48:56,dist=1,minFindsPerGroup=1. In the window of round3 the read&#x27;s AACGCTTA matches the tag bc15, in that of round2 CCGAGAGA matches bc38, CCGTGAGA, with its fourth base miscalled as A and corrected to T, and in that of round1 TCGTTTCG matches bc63. Step 2, extract: --extract bc1=@round1, --extract bc2=@round2, --extract bc3=@round3, --extract umi=1:0:10 and --extract cdna=0:0:end make the streams TCGTTTCG, CCGTGAGA, AACGCTTA, ACGTTACACT and the 74 bases of R1. Step 3, build: --template cdna sets the record&#x27;s SEQ, --tag CB=bc1+bc2+bc3 writes CB:Z:TCGTTTCG-CCGTGAGA-AACGCTTA with CY:Z:EEEEEE6A EAE/EEEE EEEEEEEE, and --tag RX=umi writes RX:Z:ACGTTACACT with QX:Z:6AAAAEAEEE. Step 4, route: --sample-sheet samples.tsv has 96 rows, one per round1 tag, and the row pairing the sample sampleA with bc63 gives the record RG:Z:sampleA. Step 5, write: --out %sample.bam writes sampleA.bam, which receives this record, and sampleB.bam, and --unassigned unassigned.bam takes the read pairs that missed a round.</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="644" viewBox="0 0 880 644" role="img" aria-labelledby="title">
+  <title id="title">How to use unmux, drawn as one real command listed line by line, with what each step does to one read pair, SRR13948565.1008639, of a SPLiT-seq run. Reads: unmux pool_R1.fastq.gz pool_R2.fastq.gz reads R1 as input 0, 74 bp of cDNA, and R2 as input 1, which holds a 10 bp UMI at cycles 0 to 10 and three 8 bp barcodes, round3 at 10 to 18, round2 at 48 to 56 and round1 at 78 to 86, between linkers. Step 1, find: each group looks in a window for its tags, allowing errors, for example --group round2=round2_3.tags.txt and --group round2::loc=1:48:56,dist=1,minFindsPerGroup=1. In the window of round3 the read&#x27;s AACGCTTA matches the tag bc15, in that of round2 CCGAGAGA matches bc38, CCGTGAGA, with its fourth base miscalled as A and corrected to T, and in that of round1 TCGTTTCG matches bc63. Step 2, extract: --extract bc1=@round1, --extract bc2=@round2, --extract bc3=@round3, --extract umi=1:0:10 and --extract cdna=0:0:end make the streams TCGTTTCG, CCGTGAGA, AACGCTTA, ACGTTACACT and the 74 bases of R1. Step 3, build: --template cdna sets the record&#x27;s SEQ, --trim-adapters kit=truseq finds no adapter in this read, so it keeps all 74 bases, --tag CB=bc1+bc2+bc3 writes CB:Z:TCGTTTCG-CCGTGAGA-AACGCTTA with CY:Z:EEEEEE6A EAE/EEEE EEEEEEEE, and --tag RX=umi writes RX:Z:ACGTTACACT with QX:Z:6AAAAEAEEE. Step 4, route: --sample-sheet samples.tsv has 96 rows, one per round1 tag, and the row pairing the sample sampleA with bc63 gives the record RG:Z:sampleA. Step 5, write: --out %sample.bam writes sampleA.bam, which receives this record, and sampleB.bam, and --unassigned unassigned.bam takes the read pairs that missed a round.</title>
   <style>
     text { font-family: Helvetica, Arial, sans-serif; }
     .head { fill: #57606a; font-size: 13px; font-weight: 700; }
@@ -152,59 +152,62 @@
   <path class="dots" d="M192.4 361.5 H389"/>
   <rect class="cdna" x="396" y="353.5" width="250.2" height="16" rx="3"/>
   <text class="code" x="401" y="365" xml:space="preserve"><tspan class="cdna-text strong">cdna </tspan><tspan class="cdna-text">CAACGCAGAGTGAATG</tspan><tspan class="dim">…</tspan><tspan class="cdna-text">CCCTAAAACAAGCAAT</tspan></text>
-  <rect class="band" x="8" y="383" width="864" height="86" rx="6"/>
+  <rect class="band" x="8" y="383" width="864" height="103" rx="6"/>
   <circle class="badge" cx="24" cy="397.5" r="8"/>
   <text class="num" x="24" y="401.1" text-anchor="middle">3</text>
   <text class="head" x="37" y="402">Build</text>
-  <text class="cap" x="77.9" y="402" xml:space="preserve"><tspan class="code">--template</tspan> sets the record&#x27;s bases, and each <tspan class="code">--tag</tspan> a SAM tag with its quality tag</text>
+  <text class="cap" x="77.9" y="402" xml:space="preserve"><tspan class="code">--template</tspan> sets the record&#x27;s bases, <tspan class="code">--trim-adapters</tspan> cuts adapters off them, and each <tspan class="code">--tag</tspan> sets a SAM tag and its quality tag</text>
   <text class="code" x="20" y="423" xml:space="preserve">  --template <tspan class="cdna-text strong">cdna</tspan><tspan class="dim"> \</tspan></text>
   <path class="dots" d="M148.1 419.5 H389"/>
   <rect class="cdna" x="396" y="411.5" width="250.2" height="16" rx="3"/>
   <text class="code" x="401" y="423" xml:space="preserve"><tspan class="strong">SEQ  </tspan><tspan class="cdna-text">CAACGCAGAGTGAATG</tspan><tspan class="dim">…</tspan><tspan class="cdna-text">CCCTAAAACAAGCAAT</tspan></text>
-  <text class="code" x="20" y="440" xml:space="preserve">  --tag <tspan class="strong">CB</tspan>=<tspan class="bc-text strong">bc1</tspan>+<tspan class="bc-text strong">bc2</tspan>+<tspan class="bc-text strong">bc3</tspan><tspan class="dim"> \</tspan></text>
-  <path class="dots" d="M179.7 436.5 H389"/>
-  <rect class="bc" x="396" y="428.5" width="206" height="16" rx="3"/>
-  <text class="code" x="401" y="440" xml:space="preserve"><tspan class="strong">CB:Z:</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">-</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="fix">T</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">-</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan></text>
-  <text class="code dim" x="612" y="440">CY:Z:EEEEEE6A EAE/EEEE EEEEEEEE</text>
-  <text class="code" x="20" y="457" xml:space="preserve">  --tag <tspan class="strong">RX</tspan>=<tspan class="umi-text strong">umi</tspan><tspan class="dim"> \</tspan></text>
-  <path class="dots" d="M129.2 453.5 H389"/>
-  <rect class="umi" x="396" y="445.5" width="104.8" height="16" rx="3"/>
-  <text class="code" x="401" y="457" xml:space="preserve"><tspan class="strong">RX:Z:</tspan><tspan class="umi-text">ACGTTACACT</tspan></text>
-  <text class="code dim" x="510.8" y="457">QX:Z:6AAAAEAEEE</text>
-  <rect class="band" x="8" y="475" width="864" height="69" rx="6"/>
-  <circle class="badge" cx="24" cy="489.5" r="8"/>
-  <text class="num" x="24" y="493.1" text-anchor="middle">4</text>
-  <text class="head" x="37" y="494">Route</text>
-  <text class="cap" x="84.1" y="494" xml:space="preserve">a sample sheet row pairs a sample with the tags its reads must match</text>
-  <text class="code" x="20" y="532" xml:space="preserve">  --sample-sheet samples.tsv<tspan class="dim"> \</tspan></text>
-  <path class="dots" d="M217.7 528.5 H389"/>
-  <rect class="other" x="396" y="503.5" width="117.5" height="33" rx="3"/>
-  <rect class="bc" x="398" y="521.5" width="113.5" height="14" rx="2"/>
-  <text class="code dim" x="401" y="515">sample</text>
-  <text class="code dim" x="470.5" y="515">round1</text>
-  <text class="code strong" x="401" y="532">sampleA</text>
-  <text class="code bc-text strong" x="470.5" y="532">bc63</text>
-  <path class="lead" d="M519.5 528.5 H533.5"/>
-  <path class="tip" d="M532.5 525.5 L537.5 528.5 L532.5 531.5 Z"/>
-  <rect class="other" x="543.5" y="520.5" width="85.9" height="16" rx="3"/>
-  <text class="code" x="548.5" y="532" xml:space="preserve"><tspan class="strong">RG:Z:</tspan>sampleA</text>
-  <text class="note dim" x="639.3" y="532">one of 96 rows, one per round1 tag</text>
-  <rect class="band" x="8" y="550" width="864" height="69" rx="6"/>
-  <circle class="badge" cx="24" cy="564.5" r="8"/>
-  <text class="num" x="24" y="568.1" text-anchor="middle">5</text>
-  <text class="head" x="37" y="569">Write</text>
-  <text class="cap" x="79.5" y="569" xml:space="preserve">one file per sample, and one for the unassigned reads</text>
-  <text class="code" x="20" y="590" xml:space="preserve">  --out <tspan class="strong">%sample</tspan>.bam<tspan class="dim"> \</tspan></text>
-  <path class="dots" d="M160.8 586.5 H389"/>
-  <rect class="bc" x="396" y="578.5" width="79.5" height="16" rx="3"/>
-  <text class="code" x="401" y="590" xml:space="preserve"><tspan class="strong">sampleA.bam</tspan></text>
-  <path class="lead" d="M435.8 536.5 V574.5"/>
-  <path class="tip" d="M432.8 573.5 L435.8 578.5 L438.8 573.5 Z"/>
-  <rect class="other" x="481.5" y="578.5" width="79.5" height="16" rx="3"/>
-  <text class="code" x="486.5" y="590" xml:space="preserve">sampleB.bam</text>
-  <text class="code" x="20" y="607" xml:space="preserve">  --unassigned unassigned.bam</text>
-  <path class="dots" d="M211.3 603.5 H389"/>
-  <rect class="other" x="396" y="595.5" width="98.5" height="16" rx="3"/>
-  <text class="code" x="401" y="607" xml:space="preserve">unassigned.bam</text>
-  <text class="note dim" x="504.5" y="607">read pairs that missed a round</text>
+  <text class="code" x="20" y="440" xml:space="preserve">  --trim-adapters kit=truseq<tspan class="dim"> \</tspan></text>
+  <path class="dots" d="M217.7 436.5 H389"/>
+  <text class="note dim" x="401" y="440">no adapter in this read, so it keeps all 74 bases</text>
+  <text class="code" x="20" y="457" xml:space="preserve">  --tag <tspan class="strong">CB</tspan>=<tspan class="bc-text strong">bc1</tspan>+<tspan class="bc-text strong">bc2</tspan>+<tspan class="bc-text strong">bc3</tspan><tspan class="dim"> \</tspan></text>
+  <path class="dots" d="M179.7 453.5 H389"/>
+  <rect class="bc" x="396" y="445.5" width="206" height="16" rx="3"/>
+  <text class="code" x="401" y="457" xml:space="preserve"><tspan class="strong">CB:Z:</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">-</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="fix">T</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">-</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">A</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">G</tspan><tspan class="bc-text">C</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">T</tspan><tspan class="bc-text">A</tspan></text>
+  <text class="code dim" x="612" y="457">CY:Z:EEEEEE6A EAE/EEEE EEEEEEEE</text>
+  <text class="code" x="20" y="474" xml:space="preserve">  --tag <tspan class="strong">RX</tspan>=<tspan class="umi-text strong">umi</tspan><tspan class="dim"> \</tspan></text>
+  <path class="dots" d="M129.2 470.5 H389"/>
+  <rect class="umi" x="396" y="462.5" width="104.8" height="16" rx="3"/>
+  <text class="code" x="401" y="474" xml:space="preserve"><tspan class="strong">RX:Z:</tspan><tspan class="umi-text">ACGTTACACT</tspan></text>
+  <text class="code dim" x="510.8" y="474">QX:Z:6AAAAEAEEE</text>
+  <rect class="band" x="8" y="492" width="864" height="69" rx="6"/>
+  <circle class="badge" cx="24" cy="506.5" r="8"/>
+  <text class="num" x="24" y="510.1" text-anchor="middle">4</text>
+  <text class="head" x="37" y="511">Route</text>
+  <text class="cap" x="84.1" y="511" xml:space="preserve">a sample sheet row pairs a sample with the tags its reads must match</text>
+  <text class="code" x="20" y="549" xml:space="preserve">  --sample-sheet samples.tsv<tspan class="dim"> \</tspan></text>
+  <path class="dots" d="M217.7 545.5 H389"/>
+  <rect class="other" x="396" y="520.5" width="117.5" height="33" rx="3"/>
+  <rect class="bc" x="398" y="538.5" width="113.5" height="14" rx="2"/>
+  <text class="code dim" x="401" y="532">sample</text>
+  <text class="code dim" x="470.5" y="532">round1</text>
+  <text class="code strong" x="401" y="549">sampleA</text>
+  <text class="code bc-text strong" x="470.5" y="549">bc63</text>
+  <path class="lead" d="M519.5 545.5 H533.5"/>
+  <path class="tip" d="M532.5 542.5 L537.5 545.5 L532.5 548.5 Z"/>
+  <rect class="other" x="543.5" y="537.5" width="85.9" height="16" rx="3"/>
+  <text class="code" x="548.5" y="549" xml:space="preserve"><tspan class="strong">RG:Z:</tspan>sampleA</text>
+  <text class="note dim" x="639.3" y="549">one of 96 rows, one per round1 tag</text>
+  <rect class="band" x="8" y="567" width="864" height="69" rx="6"/>
+  <circle class="badge" cx="24" cy="581.5" r="8"/>
+  <text class="num" x="24" y="585.1" text-anchor="middle">5</text>
+  <text class="head" x="37" y="586">Write</text>
+  <text class="cap" x="79.5" y="586" xml:space="preserve">one file per sample, and one for the unassigned reads</text>
+  <text class="code" x="20" y="607" xml:space="preserve">  --out <tspan class="strong">%sample</tspan>.bam<tspan class="dim"> \</tspan></text>
+  <path class="dots" d="M160.8 603.5 H389"/>
+  <rect class="bc" x="396" y="595.5" width="79.5" height="16" rx="3"/>
+  <text class="code" x="401" y="607" xml:space="preserve"><tspan class="strong">sampleA.bam</tspan></text>
+  <path class="lead" d="M435.8 553.5 V591.5"/>
+  <path class="tip" d="M432.8 590.5 L435.8 595.5 L438.8 590.5 Z"/>
+  <rect class="other" x="481.5" y="595.5" width="79.5" height="16" rx="3"/>
+  <text class="code" x="486.5" y="607" xml:space="preserve">sampleB.bam</text>
+  <text class="code" x="20" y="624" xml:space="preserve">  --unassigned unassigned.bam</text>
+  <path class="dots" d="M211.3 620.5 H389"/>
+  <rect class="other" x="396" y="612.5" width="98.5" height="16" rx="3"/>
+  <text class="code" x="401" y="624" xml:space="preserve">unassigned.bam</text>
+  <text class="note dim" x="504.5" y="624">read pairs that missed a round</text>
 </svg>

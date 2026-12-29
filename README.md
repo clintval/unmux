@@ -853,6 +853,36 @@ samtools view -h sampleA.unmapped.bam \
 
 This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keeps it as read.
 
+## Adapter Trimming
+
+When an insert is shorter than the read, the read continues into the adapter. Cut it off with `--trim-adapters`:
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --trim-adapters \
+  --out sampleA.unmapped.bam
+```
+
+- This detects the adapter kits from the first pairs, and warns if it leaves out a rare one.
+- To choose the kits yourself, use `--trim-adapters kit=truseq+nextera`.
+- Where a pair lines up, adapters from other known kits are still cut.
+- For single-end reads, set the kit, as in `--trim-adapters kit=truseq`.
+- Every pair is kept, even if nothing is left of its insert.
+- To send pairs with a short insert to `--unassigned`, use `--trim-adapters kit=auto,minLength=20`.
+- Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae).
+
+If the reads start with UMIs, give each read a `--template` to cut off the other read's UMI too:
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
+  --extract "r1=0:11:end" --extract "r2=1:11:end" \
+  --template r1 r2 \
+  --tag "RX=umi1+umi2" \
+  --trim-adapters \
+  --out sampleA.unmapped.bam
+```
+
 ## CITE-seq
 
 Find each antibody barcode in R2, correct it, and tag the record with the antibody's name.
@@ -917,24 +947,7 @@ squint --tags -n 1 sampleA.unmapped.bam
 
 <img src=".github/img/squint-duplex.svg" width="100%" alt="squint's card for read pair SRR6109255.184: both reads with their quality strips, each with the joined UMIs CGCCATACAA-TAATGCTCCC in RX and their qualities in QX.">
 
-For inserts shorter than the read, `--trim-adapters` cuts off the other read's UMI and the adapter:
-
-```bash
-unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
-  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
-  --extract "r1=0:11:end" --extract "r2=1:11:end" \
-  --template r1 r2 \
-  --tag "RX=umi1+umi2" \
-  --trim-adapters \
-  --out sampleA.unmapped.bam
-```
-
-- This detects the adapter kits from the first pairs, and warns if it leaves out a rare one.
-- To choose the kits yourself, use `--trim-adapters kit=truseq+nextera`.
-- Where a pair lines up, adapters from other known kits are still cut.
-- Every pair is kept, even if nothing is left of its insert.
-- To send pairs with a short template to `--unassigned`, use `--trim-adapters kit=auto,minLength=20`.
-- Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae).
+If an insert can be shorter than the read, [trim the adapters](#adapter-trimming) too.
 
 For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
 
@@ -974,7 +987,7 @@ samtools view -h sampleA.unmapped.bam \
 - A pair whose UMIs are not both on the list gets neither `RX` nor `OX`.
 - Add `--metrics-per-tag` to count how often each UMI on the list was read, exactly and with edits.
 
-In some kits, a T follows each UMI except for those that already end in T, so the insert starts at one of two positions. Put an `N` in the list where that T goes, and start each insert where its match ends. Only `--trim-adapters` cuts off what comes after the insert:
+In some kits, a T follows each UMI except for those that already end in T, so the insert starts at one of two positions. Put an `N` in the list where that T goes, and start each insert where its match ends:
 
 <img src=".github/img/duplex-umis-trimmed.svg" width="100%" alt="A duplex read pair with a short insert. Each read runs through the insert into the other read's UMI and the adapter, and --trim-adapters cuts both off.">
 
@@ -1005,6 +1018,7 @@ TTCCAAGG	TTCCAAGGN
 - The stream `@umi1+0:end` starts right after the match, whether it's 8 or 9 bases long.
 - The stream `@umi1::id` is the UMI's `id` in the list, which leaves out the `N`.
 - A pair with a UMI that isn't on the list has no insert to write, so it goes to `--unassigned`.
+- Only [`--trim-adapters`](#adapter-trimming) cuts off what comes after the insert.
 
 ## Explaining Assignments
 
