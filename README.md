@@ -16,17 +16,17 @@ Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
 - [Quick Start](#quick-start)
 - [Examples](#examples)
   - [10x Genomics Chromium Single Cell 3′](#10x-genomics-chromium-single-cell-3)
-  - [Adapter Trimming](#adapter-trimming)
   - [CITE-seq](#cite-seq)
   - [Duplex Sequencing UMIs](#duplex-sequencing-umis)
-  - [Explaining Assignments](#explaining-assignments)
   - [FASTQ to Unmapped BAM](#fastq-to-unmapped-bam)
   - [Illumina Dual-Index Demultiplexing](#illumina-dual-index-demultiplexing)
   - [inDrop Variable-Length Barcodes](#indrop-variable-length-barcodes)
   - [Oxford Nanopore Native Barcoding](#oxford-nanopore-native-barcoding)
   - [RAD-seq Inline Barcodes](#rad-seq-inline-barcodes)
-  - [Read Group Splits](#read-group-splits)
   - [SPLiT-seq Combinatorial Barcodes](#split-seq-combinatorial-barcodes)
+  - [Adapter Trimming](#adapter-trimming)
+  - [Explaining Assignments](#explaining-assignments)
+  - [Read Group Splits](#read-group-splits)
 - [Development and Testing](#development-and-testing)
 
 # Introduction
@@ -854,32 +854,6 @@ samtools view -h sampleA.unmapped.bam \
 
 This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keeps it as read.
 
-## Adapter Trimming
-
-Cut off the adapter where an insert is shorter than the read:
-
-```bash
-unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
-  --trim-adapters \
-  --out sampleA.unmapped.bam
-```
-
-- Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae), and detects the adapter kits from the first pairs.
-- For single-end reads, set the kit, as in `--trim-adapters kit=truseq`.
-- To send short inserts to `--unassigned`, use `--trim-adapters kit=auto,minLength=20`.
-
-If the reads start with UMIs, set each `--template` to cut off the other read's UMI too:
-
-```bash
-unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
-  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
-  --extract "r1=0:11:end" --extract "r2=1:11:end" \
-  --template r1 r2 \
-  --tag "RX=umi1+umi2" \
-  --trim-adapters \
-  --out sampleA.unmapped.bam
-```
-
 ## CITE-seq
 
 Find each antibody barcode in R2, correct it, and tag the record with the antibody's name.
@@ -1016,95 +990,6 @@ TTCCAAGG	TTCCAAGGN
 - The stream `@umi1::id` is the UMI's `id` in the list, which leaves out the `N`.
 - A pair with a UMI that isn't on the list has no insert to write, so it goes to `--unassigned`.
 - Only [`--trim-adapters`](#adapter-trimming) cuts off what comes after the insert.
-
-## Explaining Assignments
-
-Add `--qc-tag` to record in a `ZS` tag how each read was routed.
-
-<img src=".github/img/qc-tag.svg" width="100%" alt="A read's two index reads against the tags they matched, one with a miscalled base, and the ZS fields that describe the match.">
-
-```bash
-unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
-  --pool lane1 \
-  --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
-  --group "i5=i5.tsv" --group "i5::loc=3:0:8,dist=1" \
-  --group "phix=phix.tsv" --group "phix::loc=0:0:end,dist=1,bothStrands=true" \
-  --extract "r1=0:0:end" --extract "r2=1:0:end" \
-  --template r1 r2 \
-  --sample-sheet samples.tsv \
-  --out "fastq/%sample.R%ordinal.fastq.gz" \
-  --remove "phix=removed/PhiX.%source.fastq.gz" \
-  --unassigned "fastq/Undetermined.%source.fastq.gz" \
-  --qc-tag
-```
-
-The first rows of `i7.tsv`:
-
-```tsv
-id	seq
-N701	ATTCCGCT
-N702	GCATGATC
-…
-```
-
-The file `i5.tsv`:
-
-```tsv
-id	seq
-N504	AGAGTAGA
-```
-
-The first rows of `phix.tsv`:
-
-```tsv
-id	seq
-phix_1	GAGTTTTATCGCTTCCATGACGCA
-phix_13	TTCCATGACGCAGAAGTTAACACT
-…
-```
-
-The first rows of `samples.tsv`:
-
-```tsv
-i7	i5	sample
-N701	N504	N701_N504
-N702	N504	N702_N504
-…
-```
-
-```console
-❯ gzip -dc fastq/N702_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:18659:2306 ' | sed 's/.*ZS:Z://' | jq .
-```
-
-```json
-{
-  "v": 1,
-  "outcome": "assigned",
-  "sample": "N702_N504",
-  "sub_sample": null,
-  "groups": [
-    {
-      "g": "i7",
-      "tag": "GCATGATC",
-      "loc": "2:0:8",
-      "obs": "GCATGATC",
-      "sub": 0,
-      "ind": 0
-    },
-    {
-      "g": "i5",
-      "tag": "AGAGTAGA",
-      "loc": "3:0:8",
-      "obs": "AGAATAGA",
-      "sub": 1,
-      "ind": 0
-    }
-  ]
-}
-```
-
-- This read was assigned with one substitution in its i5 index and none in its i7.
-- An unassigned read gives its `reason`, and a removed read the rule that took it.
 
 ## FASTQ to Unmapped BAM
 
@@ -1331,33 +1216,6 @@ squint --tags -n 1 bam/CR01.unmapped.bam
 - The site group requires the PstI remnant `TGCAG` after the barcode; the insert keeps it.
 - This read's barcode AAGAA is one substitution from CR01's AAAAA; `BC` keeps it as read.
 
-## Read Group Splits
-
-Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
-
-<img src=".github/img/read-group-split.svg" width="100%" alt="Aligned records fanning out by their read group into one BAM per read group, with records of no known read group in unknown.bam.">
-
-```bash
-unmux sampleA.sam \
-  --group "rg=@RG" \
-  --sample-from-group rg \
-  --out "by_rg/%sample.bam" \
-  --unassigned by_rg/unknown.bam
-```
-
-```console
-❯ samtools view -H by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
-@HD	VN:1.4	SO:coordinate
-@SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
-@SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
-@SQ	SN:ref3_unused	LN:70	M5:5fdd18c2c6ecac4838996d029bf395b5
-@RG	ID:grp1	DS:Group 1	LB:Library 1	SM:Sample
-```
-
-- Each file keeps the input's header and records, with only its own `@RG` line.
-- Records with no read group, or one the header lacks, go to `unknown.bam`.
-- With `--group "rg=@RG::SM"` the files are per sample instead.
-
 ## SPLiT-seq Combinatorial Barcodes
 
 Correct SPLiT-seq's three cell barcodes on R2, join them in `CB`, and tag each read's UMI.
@@ -1421,6 +1279,148 @@ samtools view -h sampleA.unmapped.bam \
 
 - A read that misses a round fails `minFindsPerGroup=1` and is dropped.
 - The barcodes in `CB` are joined with `-`, and their qualities in `CY` with a space (`%20`).
+
+## Adapter Trimming
+
+Cut off the adapter where an insert is shorter than the read:
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --trim-adapters \
+  --out sampleA.unmapped.bam
+```
+
+- Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae), and detects the adapter kits from the first pairs.
+- For single-end reads, set the kit, as in `--trim-adapters kit=truseq`.
+- To send short inserts to `--unassigned`, use `--trim-adapters kit=auto,minLength=20`.
+
+If the reads start with UMIs, set each `--template` to cut off the other read's UMI too:
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
+  --extract "r1=0:11:end" --extract "r2=1:11:end" \
+  --template r1 r2 \
+  --tag "RX=umi1+umi2" \
+  --trim-adapters \
+  --out sampleA.unmapped.bam
+```
+
+## Explaining Assignments
+
+Add `--qc-tag` to record in a `ZS` tag how each read was routed.
+
+<img src=".github/img/qc-tag.svg" width="100%" alt="A read's two index reads against the tags they matched, one with a miscalled base, and the ZS fields that describe the match.">
+
+```bash
+unmux R1.fastq.gz R2.fastq.gz I1.fastq.gz I2.fastq.gz \
+  --pool lane1 \
+  --group "i7=i7.tsv" --group "i7::loc=2:0:8,dist=1" \
+  --group "i5=i5.tsv" --group "i5::loc=3:0:8,dist=1" \
+  --group "phix=phix.tsv" --group "phix::loc=0:0:end,dist=1,bothStrands=true" \
+  --extract "r1=0:0:end" --extract "r2=1:0:end" \
+  --template r1 r2 \
+  --sample-sheet samples.tsv \
+  --out "fastq/%sample.R%ordinal.fastq.gz" \
+  --remove "phix=removed/PhiX.%source.fastq.gz" \
+  --unassigned "fastq/Undetermined.%source.fastq.gz" \
+  --qc-tag
+```
+
+The first rows of `i7.tsv`:
+
+```tsv
+id	seq
+N701	ATTCCGCT
+N702	GCATGATC
+…
+```
+
+The file `i5.tsv`:
+
+```tsv
+id	seq
+N504	AGAGTAGA
+```
+
+The first rows of `phix.tsv`:
+
+```tsv
+id	seq
+phix_1	GAGTTTTATCGCTTCCATGACGCA
+phix_13	TTCCATGACGCAGAAGTTAACACT
+…
+```
+
+The first rows of `samples.tsv`:
+
+```tsv
+i7	i5	sample
+N701	N504	N701_N504
+N702	N504	N702_N504
+…
+```
+
+```console
+❯ gzip -dc fastq/N702_N504.R1.fastq.gz | grep -m 1 '^@M03958:36:000000000-B85D5:1:1101:18659:2306 ' | sed 's/.*ZS:Z://' | jq .
+```
+
+```json
+{
+  "v": 1,
+  "outcome": "assigned",
+  "sample": "N702_N504",
+  "sub_sample": null,
+  "groups": [
+    {
+      "g": "i7",
+      "tag": "GCATGATC",
+      "loc": "2:0:8",
+      "obs": "GCATGATC",
+      "sub": 0,
+      "ind": 0
+    },
+    {
+      "g": "i5",
+      "tag": "AGAGTAGA",
+      "loc": "3:0:8",
+      "obs": "AGAATAGA",
+      "sub": 1,
+      "ind": 0
+    }
+  ]
+}
+```
+
+- This read was assigned with one substitution in its i5 index and none in its i7.
+- An unassigned read gives its `reason`, and a removed read the rule that took it.
+
+## Read Group Splits
+
+Write each read group of an aligned SAM or BAM to its own file, keeping every alignment.
+
+<img src=".github/img/read-group-split.svg" width="100%" alt="Aligned records fanning out by their read group into one BAM per read group, with records of no known read group in unknown.bam.">
+
+```bash
+unmux sampleA.sam \
+  --group "rg=@RG" \
+  --sample-from-group rg \
+  --out "by_rg/%sample.bam" \
+  --unassigned by_rg/unknown.bam
+```
+
+```console
+❯ samtools view -H by_rg/grp1.bam | grep -v -e '^@CO' -e '^@PG'
+@HD	VN:1.4	SO:coordinate
+@SQ	SN:ref1	LN:56	M5:08c04d512d4797d9ba2a156c1daba468
+@SQ	SN:ref2	LN:60	M5:7c35feac7036c1cdef3bee0cc4b21437
+@SQ	SN:ref3_unused	LN:70	M5:5fdd18c2c6ecac4838996d029bf395b5
+@RG	ID:grp1	DS:Group 1	LB:Library 1	SM:Sample
+```
+
+- Each file keeps the input's header and records, with only its own `@RG` line.
+- Records with no read group, or one the header lacks, go to `unknown.bam`.
+- With `--group "rg=@RG::SM"` the files are per sample instead.
 
 # Development and Testing
 
