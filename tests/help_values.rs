@@ -5,8 +5,8 @@ use std::fs;
 use std::path::Path;
 
 use assert_cmd::Command;
-use chelae_lib::adapter_db::{NEXTERA, TRUSEQ};
 use tempfile::TempDir;
+use unmux::chelae::adapter_db::{NEXTERA, TRUSEQ};
 
 /// A 100 bp insert.
 const INSERT: &str = "GATTCAGGCATTACGGTCCATGATTGCAACGTACCGGTTTAGCATCAGGACTTGCATACGGTTACCATTGCGAATCTGGACACTTGTCAGCCATAGTGCA";
@@ -159,7 +159,9 @@ fn the_adapters_to_accept() {
 fn the_kits_to_look_for() {
     let row = value(" kit=truseq or ", " kit=truseq+nextera ");
     let listed: BTreeSet<&str> = row.split(", ").chain(["truseq"]).collect();
-    let kits = chelae_lib::adapter_db::ALL_KITS.iter().map(|kit| kit.name);
+    let kits = unmux::chelae::adapter_db::ALL_KITS
+        .iter()
+        .map(|kit| kit.name);
     assert_eq!(listed, kits.chain(["all"]).collect());
     let error = unmux(Path::new("."), "r1.fq --trim-adapters kit=x").failure();
     let error = String::from_utf8(error.get_output().stderr.clone()).unwrap();

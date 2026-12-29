@@ -328,17 +328,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
-name = "chelae"
-version = "0.3.0"
-source = "git+https://github.com/fulcrumgenomics/chelae?branch=cv_library_overlap#1d71de7ce324f2674dc7f461a5e85c2a81739ea4"
-dependencies = [
- "anyhow",
- "flate2",
- "log",
- "wide",
-]
-
-[[package]]
 name = "clap"
 version = "4.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2171,7 +2160,6 @@ dependencies = [
  "assert_cmd",
  "bgzf",
  "bolero",
- "chelae",
  "clap",
  "crossbeam-channel",
  "csv",
@@ -2196,6 +2184,7 @@ dependencies = [
  "smallvec",
  "tempfile",
  "thousands",
+ "wide",
 ]
 
 [[package]]

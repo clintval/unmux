@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use crate::chelae::overlap::LearningTally;
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use chelae_lib::overlap::LearningTally;
 use noodles::sam::Header;
 use noodles::sam::alignment::RecordBuf;
 use noodles::sam::alignment::record::data::field::Tag;

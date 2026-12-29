@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use chelae_lib::adapter_db::expand_kit_name;
-use chelae_lib::overlap::validate_adapter_bases;
+use crate::chelae::adapter_db::expand_kit_name;
+use crate::chelae::overlap::validate_adapter_bases;
 
 use crate::demux::DemuxArgs;
 

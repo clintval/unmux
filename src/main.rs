@@ -985,7 +985,7 @@ fn main() -> Result<(), Error> {
     // empty, suppress every ANSI color, both ours and clap's and the logger's.
     let color = std::env::var_os("NO_COLOR").is_none();
 
-    let env = Env::default().default_filter_or("info,chelae_lib=warn");
+    let env = Env::default().default_filter_or("info,unmux::chelae=warn");
     let write_style = if color {
         env_logger::WriteStyle::Auto
     } else {

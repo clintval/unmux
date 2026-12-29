@@ -2,12 +2,12 @@
 
 use std::cell::RefCell;
 
-use anyhow::{Result, ensure};
-use chelae_lib::adapter_db::{ALL_KITS, KitAdapter, expand_kit_name};
-use chelae_lib::overlap::{
+use crate::chelae::adapter_db::{ALL_KITS, KitAdapter, expand_kit_name};
+use crate::chelae::overlap::{
     Adapter, AdapterSet, InsertEnds, InsertSearch, KitVotes, LearningTally, OverlapEvidence,
     OverlapScratch, OverlapSettings, build_adapter_set,
 };
+use anyhow::{Result, ensure};
 use smallvec::SmallVec;
 use thousands::Separable;
 
@@ -402,7 +402,7 @@ fn adapters(
 
 #[cfg(test)]
 mod tests {
-    use chelae_lib::adapter_db::{MGI, TRUSEQ};
+    use crate::chelae::adapter_db::{MGI, TRUSEQ};
 
     use super::*;
 
