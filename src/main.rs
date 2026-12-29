@@ -204,9 +204,10 @@ struct DemuxCmd {
     ///
     /// `NAME=SOURCE` is the UMI/barcode/adapter set; `NAME::ATTRS` constrains
     /// matching. Tags may use IUPAC codes, and a U in a read or a tag matches
-    /// as T. A matched `@grp` span is error-corrected by default. Each tag in a
-    /// set needs its own ID; pool several tags into one sample with
-    /// `--sample NAME=GROUP::ID1,ID2`.
+    /// as T. An N in a tag matches any read base, even an N; against any
+    /// other tag base, an N in the read is a mismatch. A matched `@grp` span
+    /// is error-corrected by default. Each tag in a set needs its own ID;
+    /// pool several tags into one sample with `--sample NAME=GROUP::ID1,ID2`.
     ///
     /// A set is checked for two tags that one read can match at one place
     /// within `dist`, counting a shorter tag inside a longer one and, with

@@ -1,6 +1,6 @@
 //! IUPAC degeneracy validation for tag groups: a combinatorial-explosion guard
 //! (warn plus a hard cap) and a mode-aware check for two tags that one read can
-//! match together. Matching itself uses sassy's native `Iupac` profile with no
+//! match together. Matching itself uses sassy's native `Iupac` alphabet with no
 //! expansion; this module reads the degenerate codes as base sets only to
 //! validate the tag set up front, so a barcode that explodes combinatorially or
 //! two barcodes that one read can match are caught before a run rather than
