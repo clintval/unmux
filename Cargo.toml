@@ -58,22 +58,14 @@ debug = 0
 incremental = false
 strip = true
 
-# AVX-512 distribution. `cargo multivers --profile dist` builds one slice per CPU tier and
-# packs them behind a CPUID dispatcher chosen at startup, so a single shipped binary runs natively on
-# both AVX2-only and AVX-512 hosts. Mirrors sassy's own config verbatim: v3 is the AVX2 floor, v4 is
-# AVX-512. Both slices run sassy's 4-lane matcher; the v4 slice just gets AVX-512-aware codegen for
-# it. The wider 8-lane path (sassy's `avx512` feature) is NOT enabled: it fails to compile in sassy
-# 0.2.3 (search.rs hardcodes `wide::u64x4` while the feature widens the lane type to `u64x8`), and is
-# blocked on an upstream fix. See CONTRIBUTING. TODO: raise issue with upstream.
+# `cargo multivers --profile dist` builds one slice per CPU tier (v3 is AVX2, v4 is AVX-512) and
+# packs them behind a CPUID dispatcher chosen at startup.
 [package.metadata.multivers.x86_64]
 cpus = ["x86-64-v3", "x86-64-v4"]
 
 # Default build requires SIMD (AVX2/NEON, via sassy + `RUSTFLAGS=-C target-cpu=native`; see
 # CONTRIBUTING). `scalar` forwards to sassy's scalar backend so the tool builds and runs on hosts
-# without AVX2/NEON, at reduced throughput. The AVX-512 distribution path ships
-# per-CPU codegen slices via `cargo multivers` (see `[package.metadata.multivers.x86_64]`), not a
-# force-on feature, so a non-AVX-512 host never runs AVX-512 codegen. sassy's wider 8-lane `avx512`
-# feature is intentionally not forwarded: it does not compile in sassy 0.2.3. TODO: see above.
+# without AVX2/NEON, at reduced throughput.
 [features]
 scalar = ["sassy/scalar"]
 
@@ -103,7 +95,7 @@ noodles = { version = "0.122", features = ["bam", "bgzf", "core", "cram", "fasta
 noodles-bgzf = { version = "0.55", features = ["libdeflate"] }
 pa-types = "1.5"
 rayon = "1"
-sassy = { version = "0.2", default-features = false }
+sassy = { version = "0.3.1", default-features = false }
 smallvec = "1"
 serde = { version = "1", features = ["derive"] }
 signal-hook = "0.4"

@@ -558,7 +558,7 @@ const CELLS: &str = "--group b1={in}/bc.tsv --group b1::loc=0:0:13 --group b1::d
     --sample-from-group bc --out %sample.fq --unassigned un.fq {METRICS}"
 )]
 #[case::few_tags_anywhere(
-    "836f2eb48aecdfa40fcda2ed8cc0c7b2",
+    "8923e1ea60400fd956bbe58d7ca04751",
     "{in}/any.fq \
     --group x={a=AACCGGTT,b=ACGTNCGT,c=TTGGCCAAG} --group x::dist=2 --group x::bothStrands=true \
     --group x::mode=nearest --extract r=0:0:end --extract s=@x --template r --tag CB=s \

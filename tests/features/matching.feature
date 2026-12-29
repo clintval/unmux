@@ -456,6 +456,30 @@ Feature: Tag matching with distance tolerance and error handling
     And stdout contains "BC:Z:TGGGTGCC"
     And stdout contains "BC:Z:TGGGTGTA"
 
+  Scenario Outline: An N in a tag matches an N in the read, and no other tag base does
+    Given a file "reads.fq" containing:
+      """
+      @in_the_tags_n
+      ACGTACTNGGGG
+      +
+      IIIIIIII#III
+      @in_a_plain_base
+      ACGNACTTGGGG
+      +
+      III#IIIIIIII
+      """
+    When I run `unmux reads.fq --group umi={u1=ACGTACTN} --group umi::<where>,dist=<dist>,minFindsPerGroup=1 --extract rest=@umi+0:end --template rest --out out.fq --unassigned rest.fq`
+    Then the exit code is 0
+    And the file "out.fq" contains "in_the_tags_n"
+    And the file "<plain>" contains "in_a_plain_base"
+
+    Examples:
+      | where               | dist | plain   |
+      | loc=0:0:8,anchor=5p | 0    | rest.fq |
+      | loc=0:0:8,anchor=5p | 1    | out.fq  |
+      | loc=0:0:12          | 0    | rest.fq |
+      | loc=0:0:12          | 1    | out.fq  |
+
   Scenario: A from-end window selects the 3-prime occurrence so the anchored extract changes
     Given a file "reads.fq" containing:
       """
