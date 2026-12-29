@@ -970,6 +970,38 @@ samtools view -h sampleA.unmapped.bam \
 - A pair whose UMIs are not both on the list gets neither `RX` nor `OX`.
 - Add `--metrics-per-tag` to count how often each UMI on the list was read, exactly and with edits.
 
+In some kits, a T follows each UMI except for those that already end in T, so the insert starts at one of two positions. Put an `N` in the list where that T goes, and start each insert where its match ends:
+
+<img src=".github/img/duplex-umis-trimmed.svg" width="100%" alt="A duplex read pair with a short insert. Each read runs through the insert into the other read's UMI and the adapter, and both are cut off.">
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --group "umi1=umis.tsv" --group "umi1::loc=0:0:9,anchor=5p,dist=1" \
+  --group "umi2=umis.tsv" --group "umi2::loc=1:0:9,anchor=5p,dist=1" \
+  --extract "fixed1=@umi1::id" --extract "fixed2=@umi2::id" \
+  --extract "seen1=0:0:8" --extract "seen2=1:0:8" \
+  --extract "r1=@umi1+0:end" --extract "r2=@umi2+0:end" \
+  --template r1 r2 \
+  --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
+  --tag "OX=seen1+seen2" \
+  --trim-adapters \
+  --out sampleA.unmapped.bam
+```
+
+The first rows of `umis.tsv`:
+
+```tsv
+id	seq
+GAGACGAT	GAGACGAT
+TTCCAAGG	TTCCAAGGN
+…
+```
+
+- An `N` matches any base, so an error in that T doesn't count toward `dist`.
+- The stream `@umi1+0:end` starts right after the match, whether it's 8 or 9 bases long.
+- The stream `@umi1::id` is the UMI's `id` in the list, which leaves out the `N`.
+- A pair with a UMI that isn't on the list has no insert to write, so it goes to `--unassigned`.
+
 ## Explaining Assignments
 
 Add `--qc-tag` to record in a `ZS` tag how each read was routed.
