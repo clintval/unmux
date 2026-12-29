@@ -1,4 +1,5 @@
 //! Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process;
 
@@ -406,6 +407,86 @@ struct DemuxCmd {
     #[arg(long = "template", value_name = "SPEC", num_args = 1.., verbatim_doc_comment)]
     templates: Vec<String>,
 
+    /// Cut 3' adapters off the templates (repeatable; accumulates).
+    ///
+    /// Off by default. With no settings it means `kit=auto`, which is for read
+    /// pairs. If the reads are single-end, or only one read of a pair has a
+    /// template, set the kit, such as `kit=truseq`, or use `kit=all` if you
+    /// don't know it. Join settings with commas:
+    ///
+    ///   --trim-adapters
+    ///   --trim-adapters kit=auto,minLength=20
+    ///
+    /// If the insert is shorter than the read, the read continues into the
+    /// other read's technical sequences, if it has any, and then into the
+    /// adapter. With a template from each read, all of that is cut off, even
+    /// where the read ends before the adapter:
+    ///
+    ///     read 1: technical 1 |------ insert ------| technical 2 | adapter
+    ///                         |<--- template r1 -->|<------ cut off ----->
+    ///
+    /// How unmux finds the adapter depends on how many reads it can use:
+    ///
+    ///     templates from:         both reads           one read
+    ///     finds the adapter:      by lining them up    by its sequence
+    ///     adapter it needs:       1 base or more       6 bases or more
+    ///     technical sequences:    cut off              left on
+    ///     kit=auto:               yes                  no, set the kit
+    ///
+    /// Without `--template`, the reads themselves are cut at the adapter. They
+    /// keep the technical sequences, as unmux can't tell where those are.
+    /// There can be two templates at most, each from a different read, and
+    /// `--group`, `--extract`, and `--tag` still see the uncut reads.
+    ///
+    /// A template can end up with no bases. Set `minLength` to leave out short
+    /// ones: if either template is shorter, cut or not, the whole record is
+    /// unassigned (`short_template`), and `--unassigned` gets the uncut reads.
+    ///
+    /// For pairs, unmux buffers the first 65,536 to learn the insert size,
+    /// which read comes first, and which kits were used. `kit=auto` cuts each
+    /// kit that has at least 1% of the adapters found there, and logs which.
+    /// To cut a rarer one too, list them, as in `kit=truseq+nextera`. Where a
+    /// pair lines up, adapters from other kits below are still cut.
+    /// `kit=all` cuts every kit, but misses more pairs with only 1 to 3 bases
+    /// of adapter. If your adapter is not from one of the kits below, give
+    /// its sequence, or it stays on.
+    ///
+    /// `--metrics-summary` and `--metrics-per-sample` count the reads and bases
+    /// cut, and `--qc-tag` gives the position of each cut.
+    ///
+    ///   kit=auto             the kits found in the first pairs
+    ///   kit=truseq           or `nextera`, `small-rna`, `aviti`, `mgi`, `all`
+    ///   kit=truseq+nextera   more than one kit
+    ///   r1=CATTGCATGACCG     your own adapter for one template (here `r1`), as
+    ///                        it appears in the read: 12 bases or more, with
+    ///                        only A, C, G, and T in the first 16
+    ///   0=CATTGCATGACCG      the same for file 0, if there is no `--template`
+    ///   minLength=0          shortest template to keep (default: 0); 0 also
+    ///                        keeps templates with no bases left
+    ///   minOverlap=30        shortest insert to find by lining up the reads,
+    ///                        technical sequences included (default: 30); if
+    ///                        the insert or either read is shorter, unmux
+    ///                        looks for the adapter by its sequence
+    ///   maxMismatch=0.1      mismatch rate allowed between lined-up reads
+    ///                        (default: 0.1); some pairs above it, up to
+    ///                        0.3, still pass if enough adapter follows
+    ///   fpr=0.0001           how often other bases may pass as adapter by
+    ///                        chance (default: 0.0001); higher cuts more
+    ///                        reads, some of them wrongly, and 1 cuts
+    ///                        without checking for an adapter
+    ///
+    /// The adapter search is from chelae:
+    ///
+    ///   https://github.com/fulcrumgenomics/chelae
+    #[arg(
+        long = "trim-adapters",
+        value_name = "ATTRS",
+        num_args = 0..=1,
+        default_missing_value = "kit=auto",
+        verbatim_doc_comment
+    )]
+    trim_adapters: Vec<String>,
+
     /// SAM tag binding or attributes (repeatable; accumulates).
     ///
     /// `TAG=STREAM[+STREAM]` concats record bases (join with '`+`'); `TAG::ATTRS`
@@ -462,6 +543,12 @@ struct DemuxCmd {
     /// Bare `--qc-tag` uses tag `ZS`; `--qc-tag=TAG` names another 2-char tag which
     /// must start with X/Y/Z or contain a lowercase char. QC is available for
     /// assigned, unassigned, and removed records.
+    ///
+    /// If `--trim-adapters` cut a record, `trim` holds where the adapter starts
+    /// in each read and where the template was cut, as `file:position` in the
+    /// uncut read, counting from 0. An adapter position past the end of the
+    /// read means that the read ended inside the other read's technical
+    /// sequences.
     ///
     ///   ...           no `--qc-tag` means no QC is written
     ///   --qc-tag      JSON in tag `ZS` (the default)
@@ -651,8 +738,10 @@ struct DemuxCmd {
     /// `nearest_tie`, or, for a `match=` group, on a short stream it joins
     /// (`short_stream`); then `no_sample`; then an absent `--template` stream
     /// (`missing_stream`); then a `--template` or `--tag` stream the record
-    /// is too short for (`short_stream`). The `group` or `stream` column
-    /// tells which. A `--remove` rule that fires removes the record instead.
+    /// is too short for (`short_stream`); then a template shorter than
+    /// `minLength` after `--trim-adapters` (`short_template`). The `group` or
+    /// `stream` column tells which. A `--remove` rule that fires removes the
+    /// record instead.
     ///
     /// Only `%pool` is a valid path placeholder.
     ///
@@ -899,7 +988,7 @@ fn main() -> Result<(), Error> {
     // empty, suppress every ANSI color, both ours and clap's and the logger's.
     let color = std::env::var_os("NO_COLOR").is_none();
 
-    let env = Env::default().default_filter_or("info");
+    let env = Env::default().default_filter_or("info,unmux::chelae=warn");
     let write_style = if color {
         env_logger::WriteStyle::Auto
     } else {
@@ -919,7 +1008,7 @@ fn main() -> Result<(), Error> {
     // visible width and mis-wrap the styled lines, so we disable it and let the
     // authored line breaks stand as the wrapping.
     let cmd = decorate_help(Cli::command().term_width(usize::MAX), color);
-    let matches = cmd.get_matches();
+    let matches = cmd.get_matches_from(with_default_kit(std::env::args_os()));
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
 
     // `unmux` is the demux command: the flattened top-level args are the demux
@@ -933,6 +1022,24 @@ fn main() -> Result<(), Error> {
             process::exit(1);
         }
     }
+}
+
+/// Adds `kit=auto` after each `--trim-adapters` that no `key=value` setting follows.
+fn with_default_kit(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+    let mut args = args.into_iter().peekable();
+    let mut with_kits = Vec::new();
+    while let Some(arg) = args.next() {
+        let is_trim = arg == "--trim-adapters";
+        with_kits.push(arg);
+        if is_trim && !args.peek().is_some_and(is_setting) {
+            with_kits.push("kit=auto".into());
+        }
+    }
+    with_kits
+}
+
+fn is_setting(arg: &OsString) -> bool {
+    arg.to_string_lossy().contains('=')
 }
 
 /// Run a parsed `demux` invocation, recording its command line for the `@PG` header.
@@ -967,6 +1074,7 @@ fn demux_args(cmd: DemuxCmd, command_line: Option<String>) -> DemuxArgs {
         groups: cmd.groups,
         extracts: cmd.extracts,
         templates: cmd.templates,
+        trim_adapters: cmd.trim_adapters,
         tags: cmd.tags,
         rg_tags: cmd.rg_tags,
         samples: cmd.samples,
@@ -995,6 +1103,8 @@ fn demux_args(cmd: DemuxCmd, command_line: Option<String>) -> DemuxArgs {
 mod tests {
     use std::collections::{BTreeSet, HashSet};
 
+    use thousands::Separable;
+
     use super::*;
 
     /// An example row of the help, with the option whose help holds it and its arguments.
@@ -1021,6 +1131,7 @@ mod tests {
             helps.push((name, arg.get_long(), help.to_string()));
         }
         let is_command = |row: &str| row == "unmux" || row.starts_with("unmux ");
+        let is_setting = |row: &str| row.contains('=') && !row.contains(' ');
         let mut examples = Vec::new();
         for (help, long, text) in helps {
             let rows: Vec<&str> = text
@@ -1050,7 +1161,7 @@ mod tests {
                     args
                 } else if row.starts_with("--") {
                     row.split_whitespace().map(str::to_string).collect()
-                } else if let (false, Some(long)) = (has_flag_rows, long) {
+                } else if let Some(long) = long.filter(|_| !has_flag_rows || is_setting(row)) {
                     vec![format!("--{long}"), row.to_string()]
                 } else {
                     continue;
@@ -1093,6 +1204,21 @@ mod tests {
             for name in names(true).difference(&names(false)) {
                 context.extend([flag.to_string(), format!("{name}={source}")]);
             }
+        }
+        let settings = ["minLength", "minOverlap", "maxMismatch", "fpr"];
+        let trims: Vec<&str> = values("--trim-adapters")
+            .flat_map(|value| value.split(','))
+            .map(|field| field.split_once('=').map_or(field, |(key, _)| key))
+            .collect();
+        if !trims.is_empty() && trims.iter().all(|key| settings.contains(key)) {
+            context.extend(["--trim-adapters".to_string(), "kit=truseq".to_string()]);
+        }
+        let templates = trims
+            .iter()
+            .filter(|key| !settings.contains(key) && !["kit", "fasta", "0", "1"].contains(key));
+        for (read, name) in templates.enumerate() {
+            context.extend(["--template".to_string(), name.to_string()]);
+            context.extend(["--extract".to_string(), format!("{name}={read}:0:end")]);
         }
         let anchored: BTreeSet<&str> = values("--group")
             .filter(|value| value.contains("anchor="))
@@ -1153,6 +1279,39 @@ mod tests {
             }
         }
         Err("it references more names than the check declares".to_string())
+    }
+
+    #[test]
+    fn test_the_trimming_help_holds_the_real_defaults() {
+        let args = ["unmux", "--out", "o.bam", "--trim-adapters", "kit=truseq"];
+        let cli = Cli::try_parse_from(args).unwrap();
+        let plan = unmux::parse_demux(&demux_args(cli.demux, None)).unwrap();
+        let trim = plan.trim_adapters.unwrap();
+        let cmd = decorate_help(Cli::command(), false);
+        let help = cmd
+            .get_arguments()
+            .find(|arg| arg.get_long() == Some("trim-adapters"))
+            .and_then(|arg| arg.get_long_help())
+            .unwrap()
+            .to_string();
+        let first = unmux::LEARNING_FRAGMENTS.separate_with_commas();
+        assert!(help.contains(&format!("buffers the first {first} ")));
+        let defaults = [
+            ("minLength", trim.min_length.to_string()),
+            ("minOverlap", trim.min_overlap.to_string()),
+            ("maxMismatch", trim.max_mismatch.to_string()),
+            ("fpr", trim.fpr.to_string()),
+        ];
+        for (key, value) in defaults {
+            let (_, row) = help
+                .split_once(&format!("  {key}={value} "))
+                .unwrap_or_else(|| panic!("the help has no row for {key}={value}"));
+            let (_, default) = row.split_once("(default: ").unwrap();
+            assert!(
+                default.starts_with(&format!("{value})")),
+                "{key}: {default}"
+            );
+        }
     }
 
     #[test]

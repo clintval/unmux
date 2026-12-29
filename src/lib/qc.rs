@@ -16,18 +16,26 @@
 //! `raw=true` stream of the same span is in the tag's orientation; both are
 //! absent for a `match=` group (a synthetic joined value, not a record span).
 //! `str` is present only for a reverse-complement match.
+//! A record trimmed by `--trim-adapters`, or unassigned as `short_template`, also
+//! carries `"trim":{"by":<"overlap" or "sequence">,"adapter":[<file>:<position>,..],
+//! "cut":[<file>:<position>,..]}`, with one entry per template: where the adapter
+//! starts in the raw read, which can be past its end, and where the template was
+//! cut. A position is `null` if the adapter was not found or nothing was cut.
 //! Unassigned also carries a `reason`: `find_constraint` adds the offending
 //! `group`, the failed `constraint`, and the observed `found` vs the `limit`;
 //! `nearest_tie` adds the `group` whose `mode=nearest` tie failed its find
 //! bounds; `missing_stream` adds the `stream`; `short_stream` adds the `stream`,
 //! the `length` its fixed-length span asks for, and the bases `found` in the
-//! read, fewer than that `length`. Removed carries `rule` (the `--remove`
+//! read, fewer than that `length`; `short_template` adds the template's `stream`,
+//! or the read's number without `--template`, the `minLength` as `length`, and
+//! the bases left after trimming as `found`. Removed carries `rule` (the `--remove`
 //! selector verbatim, e.g. `grp::C` or a bare `grp`), the resolved `group`, and
 //! the triggering `tag` (canonical bases; omitted for a bare-group rule). JSON
 //! is built directly (no serde dependency); all string values are escaped.
 
 use crate::extract::GroupHits;
 use crate::matcher::{CompiledGroup, FindFailure};
+use crate::trim::{ReadTrim, Trim};
 
 /// Why a record was not assigned to a sample, for the unassigned slug.
 pub enum Unassigned {
@@ -55,6 +63,17 @@ pub enum Unassigned {
         length: usize,
         /// The bases the read gives.
         found: usize,
+    },
+    /// A template shorter than `minLength` after `--trim-adapters`.
+    ShortTemplate {
+        /// The template's stream, or the read's number without `--template`.
+        stream: String,
+        /// The `minLength` setting.
+        length: usize,
+        /// The bases left after trimming.
+        found: usize,
+        /// How the record was trimmed.
+        trim: Trim,
     },
 }
 
@@ -138,6 +157,34 @@ fn push_groups(out: &mut String, groups: &[CompiledGroup], hits: &GroupHits, seg
     out.push(']');
 }
 
+/// The `trim` object, if any bases were removed.
+fn push_trim(out: &mut String, trim: &Trim) {
+    if trim.bases == 0 {
+        return;
+    }
+    let positions = |position: fn(&ReadTrim) -> Option<usize>| {
+        let positions: Vec<String> = trim
+            .reads
+            .iter()
+            .map(|read| match position(read) {
+                Some(position) => format!("\"{}:{position}\"", read.file),
+                None => "null".to_string(),
+            })
+            .collect();
+        positions.join(",")
+    };
+    out.push_str(&format!(
+        ",\"trim\":{{\"by\":\"{}\",\"adapter\":[{}],\"cut\":[{}]}}",
+        if trim.by_overlap {
+            "overlap"
+        } else {
+            "sequence"
+        },
+        positions(|read| read.adapter),
+        positions(|read| read.cut)
+    ));
+}
+
 /// The slug for a record routed to a sample (`outcome:"assigned"`) or passed
 /// through with no sample fan-out (`outcome:"pass_through"`, `sample` omitted).
 pub fn routed_slug(
@@ -146,6 +193,7 @@ pub fn routed_slug(
     segments: &[&[u8]],
     sample: Option<&str>,
     sub_sample: Option<&str>,
+    trim: &Trim,
 ) -> String {
     let mut out = String::from("{\"v\":1,");
     match sample {
@@ -164,6 +212,7 @@ pub fn routed_slug(
         }
         None => push_member_str(&mut out, "outcome", "pass_through"),
     }
+    push_trim(&mut out, trim);
     push_groups(&mut out, groups, hits, segments);
     out.push('}');
     out
@@ -234,6 +283,18 @@ pub fn unassigned_slug(
             out.push_str(",\"found\":");
             out.push_str(&found.to_string());
         }
+        Unassigned::ShortTemplate {
+            stream,
+            length,
+            found,
+            trim,
+        } => {
+            push_member_str(&mut out, "reason", "short_template");
+            out.push(',');
+            push_member_str(&mut out, "stream", stream);
+            out.push_str(&format!(",\"length\":{length},\"found\":{found}"));
+            push_trim(&mut out, trim);
+        }
     }
     // The groups that DID match before the read failed (empty for a read whose
     // first required group found nothing): for a no_sample failure this shows
@@ -302,7 +363,14 @@ mod tests {
             revcomp: false,
         })];
         let segments: [&[u8]; 1] = [b"GAAGGGTTTT"]; // observed GAAGGG, corrected to GAAGAG
-        let slug = routed_slug(&groups, &hits, &segments, Some("dna01"), Some("sub01"));
+        let slug = routed_slug(
+            &groups,
+            &hits,
+            &segments,
+            Some("dna01"),
+            Some("sub01"),
+            &Trim::default(),
+        );
         assert_eq!(
             slug,
             r#"{"v":1,"outcome":"assigned","sample":"dna01","sub_sample":"sub01","groups":[{"g":"grp","tag":"GAAGAG","loc":"0:0:6","obs":"GAAGGG","sub":1,"ind":0}]}"#
@@ -326,7 +394,7 @@ mod tests {
             revcomp: false,
         })];
         let segments: [&[u8]; 1] = [b"ACGTACGT"];
-        let slug = routed_slug(&groups, &hits, &segments, None, None);
+        let slug = routed_slug(&groups, &hits, &segments, None, None, &Trim::default());
         assert_eq!(
             slug,
             r#"{"v":1,"outcome":"pass_through","groups":[{"g":"grp","tag":"ACGT","loc":"0:0:4","obs":"ACGT","sub":0,"ind":0}]}"#
@@ -346,10 +414,33 @@ mod tests {
             indels: 1,
             revcomp: true,
         })];
-        let slug = routed_slug(&groups, &hits, &[], Some("s1"), None);
+        let slug = routed_slug(&groups, &hits, &[], Some("s1"), None, &Trim::default());
         assert_eq!(
             slug,
             r#"{"v":1,"outcome":"assigned","sample":"s1","sub_sample":null,"groups":[{"g":"idx","tag":"AACC","sub":0,"ind":1,"str":"-"}]}"#
+        );
+    }
+
+    #[test]
+    fn test_routed_slug_has_null_for_a_read_that_was_not_cut() {
+        let read = |file, adapter, cut| ReadTrim { file, adapter, cut };
+        let mut trim = Trim {
+            by_overlap: true,
+            reads: [read(0, Some(130), None), read(1, Some(130), Some(121))]
+                .into_iter()
+                .collect(),
+            bases: 24,
+            ends_in_other_read: false,
+        };
+        let slug = |trim: &Trim| routed_slug(&[], &[], &[], None, None, trim);
+        assert_eq!(
+            slug(&trim),
+            r#"{"v":1,"outcome":"pass_through","trim":{"by":"overlap","adapter":["0:130","1:130"],"cut":[null,"1:121"]},"groups":[]}"#
+        );
+        trim.bases = 0;
+        assert_eq!(
+            slug(&trim),
+            r#"{"v":1,"outcome":"pass_through","groups":[]}"#
         );
     }
 

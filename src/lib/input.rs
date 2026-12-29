@@ -33,7 +33,7 @@ use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use noodles::sam::alignment::RecordBuf;
@@ -485,7 +485,7 @@ fn raw_bam_name(raw: &[u8]) -> &[u8] {
 
 /// One input record as read, before decoding. A BAM record stays raw so its
 /// decode runs on the workers that match it, in parallel, not as it is read.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)] // boxing would add an allocation per FASTX record
 pub enum PendingRecord {
     /// A record its reader already decoded (FASTX, SAM, CRAM).
@@ -526,7 +526,7 @@ impl PendingRecord {
 
 /// A logical record as read, before its BAM records are decoded: one
 /// [`PendingRecord`] per segment, in the order [`Fragment::records`] holds them.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PendingFragment {
     /// The per-segment records.
     pub records: SmallVec<[PendingRecord; 2]>,
@@ -1429,6 +1429,8 @@ pub struct FragmentReader {
     buffered: Vec<InputRecord>,
     /// A read error from pair detection, held so the checks before streaming report first.
     probe_error: Option<anyhow::Error>,
+    /// Buffered fragments, returned first, and the error that ended buffering, if any.
+    ahead: (VecDeque<PendingFragment>, Option<anyhow::Error>),
     /// What each SAM/BAM/CRAM record keeps of its alignment.
     alignments: Alignments,
     /// The BAM inflate and CRAM decode workers started across all inputs.
@@ -1657,6 +1659,7 @@ impl FragmentReader {
             paired,
             buffered,
             probe_error,
+            ahead: (VecDeque::new(), None),
             alignments: Alignments::Dropped,
             decode_threads: shares.iter().sum(),
         })
@@ -1712,7 +1715,9 @@ impl FragmentReader {
         }
         let mut fragments = Vec::new();
         let mut error = None;
-        while !self.buffered.is_empty() && error.is_none() {
+        while error.is_none()
+            && (!self.buffered.is_empty() || !self.ahead.0.is_empty() || self.ahead.1.is_some())
+        {
             match self.next_pending_fragment() {
                 Ok(Some(fragment)) => fragments.push(fragment),
                 Ok(None) => break,
@@ -1807,6 +1812,14 @@ impl FragmentReader {
         }
     }
 
+    /// Whether this is a single input, probed for pairs, that holds no records.
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_some()
+            && self.readers.len() == 1
+            && self.buffered.is_empty()
+            && self.probe_error.is_none()
+    }
+
     /// Read the next logical record. A single interleaved or paired input
     /// yields a two-mate fragment; a single plain input yields a one-record
     /// fragment; multiple inputs are zipped one record each. Returns `None`
@@ -1825,6 +1838,29 @@ impl FragmentReader {
     /// [`Self::next_fragment`], leaving BAM records raw so the caller can decode
     /// them on another thread with [`PendingFragment::decode`].
     pub fn next_pending_fragment(&mut self) -> Result<Option<PendingFragment>> {
+        if let Some(fragment) = self.ahead.0.pop_front() {
+            return Ok(Some(fragment));
+        }
+        if let Some(error) = self.ahead.1.take() {
+            return Err(error);
+        }
+        self.read_fragment()
+    }
+
+    /// Buffer up to `count` fragments. [`Self::next_pending_fragment`] still returns them.
+    pub(crate) fn buffer(&mut self, count: usize) -> &[PendingFragment] {
+        while self.ahead.0.len() < count && self.ahead.1.is_none() {
+            match self.read_fragment() {
+                Ok(Some(fragment)) => self.ahead.0.push_back(fragment),
+                Ok(None) => break,
+                Err(error) => self.ahead.1 = Some(error),
+            }
+        }
+        self.ahead.0.make_contiguous()
+    }
+
+    /// Read the next fragment from the inputs.
+    fn read_fragment(&mut self) -> Result<Option<PendingFragment>> {
         if let Some(error) = self.probe_error.take() {
             return Err(error);
         }
@@ -3217,6 +3253,24 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn test_buffered_fragments_and_errors_are_still_returned() {
+        let good = b"@x/1\nAA\n+\nII\n@x/2\nCC\n+\nII\n@y/1\nGG\n+\nII\n@y/2\nTT\n+\nII\n";
+        let bad = [good, &b"@z/1\nAA\n+\nI\n"[..]].concat();
+        for (bytes, fails) in [(&good[..], false), (&bad, true)] {
+            for count in [0, 1, 2, 9] {
+                let file = temp_with(bytes);
+                let mut reader = FragmentReader::open(&[file.path().to_path_buf()], false).unwrap();
+                assert_eq!(reader.buffer(count).len(), count.min(2));
+                for bases in [b"AA", b"GG"] {
+                    let fragment = reader.next_fragment().unwrap().unwrap();
+                    assert_eq!(fragment.records[0].bases, bases);
+                }
+                assert_eq!(reader.next_fragment().is_err(), fails, "count {count}");
+            }
+        }
     }
 
     const PAIRED_SAM: &[u8] = b"@HD\tVN:1.6\n\

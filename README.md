@@ -389,6 +389,79 @@ Options:
             --template cb::raw=true       observed bases of a corrected stream
             --template ~r1                reverse-complement the stream
 
+      --trim-adapters [<ATTRS>]
+          Cut 3' adapters off the templates (repeatable; accumulates).
+          
+          Off by default. With no settings it means kit=auto, which is for read
+          pairs. If the reads are single-end, or only one read of a pair has a
+          template, set the kit, such as kit=truseq, or use kit=all if you
+          don't know it. Join settings with commas:
+          
+            --trim-adapters
+            --trim-adapters kit=auto,minLength=20
+          
+          If the insert is shorter than the read, the read continues into the
+          other read's technical sequences, if it has any, and then into the
+          adapter. With a template from each read, all of that is cut off, even
+          where the read ends before the adapter:
+          
+              read 1: technical 1 |------ insert ------| technical 2 | adapter
+                                  |<--- template r1 -->|<------ cut off ----->
+          
+          How unmux finds the adapter depends on how many reads it can use:
+          
+              templates from:         both reads           one read
+              finds the adapter:      by lining them up    by its sequence
+              adapter it needs:       1 base or more       6 bases or more
+              technical sequences:    cut off              left on
+              kit=auto:               yes                  no, set the kit
+          
+          Without --template, the reads themselves are cut at the adapter. They
+          keep the technical sequences, as unmux can't tell where those are.
+          There can be two templates at most, each from a different read, and
+          --group, --extract, and --tag still see the uncut reads.
+          
+          A template can end up with no bases. Set minLength to leave out short
+          ones: if either template is shorter, cut or not, the whole record is
+          unassigned (short_template), and --unassigned gets the uncut reads.
+          
+          For pairs, unmux buffers the first 65,536 to learn the insert size,
+          which read comes first, and which kits were used. kit=auto cuts each
+          kit that has at least 1% of the adapters found there, and logs which.
+          To cut a rarer one too, list them, as in kit=truseq+nextera. Where a
+          pair lines up, adapters from other kits below are still cut.
+          kit=all cuts every kit, but misses more pairs with only 1 to 3 bases
+          of adapter. If your adapter is not from one of the kits below, give
+          its sequence, or it stays on.
+          
+          --metrics-summary and --metrics-per-sample count the reads and bases
+          cut, and --qc-tag gives the position of each cut.
+          
+            kit=auto             the kits found in the first pairs
+            kit=truseq           or nextera, small-rna, aviti, mgi, all
+            kit=truseq+nextera   more than one kit
+            r1=CATTGCATGACCG     your own adapter for one template (here r1), as
+                                 it appears in the read: 12 bases or more, with
+                                 only A, C, G, and T in the first 16
+            0=CATTGCATGACCG      the same for file 0, if there is no --template
+            minLength=0          shortest template to keep (default: 0); 0 also
+                                 keeps templates with no bases left
+            minOverlap=30        shortest insert to find by lining up the reads,
+                                 technical sequences included (default: 30); if
+                                 the insert or either read is shorter, unmux
+                                 looks for the adapter by its sequence
+            maxMismatch=0.1      mismatch rate allowed between lined-up reads
+                                 (default: 0.1); some pairs above it, up to
+                                 0.3, still pass if enough adapter follows
+            fpr=0.0001           how often other bases may pass as adapter by
+                                 chance (default: 0.0001); higher cuts more
+                                 reads, some of them wrongly, and 1 cuts
+                                 without checking for an adapter
+          
+          The adapter search is from chelae:
+          
+            https://github.com/fulcrumgenomics/chelae
+
       --tag <SPEC>
           SAM tag binding or attributes (repeatable; accumulates).
           
@@ -444,6 +517,12 @@ Options:
           Bare --qc-tag uses tag ZS; --qc-tag=TAG names another 2-char tag which
           must start with X/Y/Z or contain a lowercase char. QC is available for
           assigned, unassigned, and removed records.
+          
+          If --trim-adapters cut a record, trim holds where the adapter starts
+          in each read and where the template was cut, as file:position in the
+          uncut read, counting from 0. An adapter position past the end of the
+          read means that the read ended inside the other read's technical
+          sequences.
           
             ...           no --qc-tag means no QC is written
             --qc-tag      JSON in tag ZS (the default)
@@ -604,8 +683,10 @@ Options:
           nearest_tie, or, for a match= group, on a short stream it joins
           (short_stream); then no_sample; then an absent --template stream
           (missing_stream); then a --template or --tag stream the record
-          is too short for (short_stream). The group or stream column
-          tells which. A --remove rule that fires removes the record instead.
+          is too short for (short_stream); then a template shorter than
+          minLength after --trim-adapters (short_template). The group or
+          stream column tells which. A --remove rule that fires removes the
+          record instead.
           
           Only %pool is a valid path placeholder.
           
@@ -836,7 +917,21 @@ squint --tags -n 1 sampleA.unmapped.bam
 
 <img src=".github/img/squint-duplex.svg" width="100%" alt="squint's card for read pair SRR6109255.184: both reads with their quality strips, each with the joined UMIs CGCCATACAA-TAATGCTCCC in RX and their qualities in QX.">
 
-Keep R1's UMI first: fgbio tells a molecule's two strands apart by the order of its UMIs.
+For inserts shorter than the read, `--trim-adapters` cuts off the other read's UMI and the adapter:
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --extract "umi1=0:0:10" --extract "umi2=1:0:10" \
+  --extract "r1=0:11:end" --extract "r2=1:11:end" \
+  --template r1 r2 \
+  --tag "RX=umi1+umi2" \
+  --trim-adapters \
+  --out sampleA.unmapped.bam
+```
+
+- This detects the adapter kits from the first pairs, and warns if it leaves out a rare one. To choose them yourself, use `--trim-adapters "kit=truseq+nextera"`. Where a pair lines up, adapters from other known kits are still cut.
+- Every pair is kept, even if nothing is left of its insert. To send pairs with a short template to `--unassigned`, set `minLength`, as in `--trim-adapters kit=auto,minLength=20`.
+- Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae).
 
 For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
 
@@ -875,6 +970,38 @@ samtools view -h sampleA.unmapped.bam \
 - The attribute `OX::raw=true` writes the same UMIs as read, before correction.
 - A pair whose UMIs are not both on the list gets neither `RX` nor `OX`.
 - Add `--metrics-per-tag` to count how often each UMI on the list was read, exactly and with edits.
+
+In some kits, a T follows each UMI except for those that already end in T, so the insert starts at one of two positions. Put an `N` in the list where that T goes, and start each insert where its match ends. Only `--trim-adapters` cuts off what comes after the insert:
+
+<img src=".github/img/duplex-umis-trimmed.svg" width="100%" alt="A duplex read pair with a short insert. Each read runs through the insert into the other read's UMI and the adapter, and --trim-adapters cuts both off.">
+
+```bash
+unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
+  --group "umi1=umis.tsv" --group "umi1::loc=0:0:9,anchor=5p,dist=1" \
+  --group "umi2=umis.tsv" --group "umi2::loc=1:0:9,anchor=5p,dist=1" \
+  --extract "fixed1=@umi1::id" --extract "fixed2=@umi2::id" \
+  --extract "seen1=0:0:8" --extract "seen2=1:0:8" \
+  --extract "r1=@umi1+0:end" --extract "r2=@umi2+0:end" \
+  --template r1 r2 \
+  --tag "RX=fixed1+fixed2" --tag "RX::qual=none" \
+  --tag "OX=seen1+seen2" \
+  --trim-adapters \
+  --out sampleA.unmapped.bam
+```
+
+The first rows of `umis.tsv`:
+
+```tsv
+id	seq
+GAGACGAT	GAGACGAT
+TTCCAAGG	TTCCAAGGN
+…
+```
+
+- An `N` matches any base, so an error in that T doesn't count toward `dist`.
+- The stream `@umi1+0:end` starts right after the match, whether it's 8 or 9 bases long.
+- The stream `@umi1::id` is the UMI's `id` in the list, which leaves out the `N`.
+- A pair with a UMI that isn't on the list has no insert to write, so it goes to `--unassigned`.
 
 ## Explaining Assignments
 

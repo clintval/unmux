@@ -4,7 +4,7 @@
 //! match counts of each tag of each group (`--metrics-per-tag`),
 //! and unassigned record counts by reason (`--metrics-unassigned`): a find bound
 //! or `nearest_tie` with its group, `missing_stream` or `short_stream` with its
-//! stream, or `no_sample`.
+//! stream, `no_sample`, or `short_template` with its stream.
 //!
 //! `frac_bases_unextracted` is the fraction of bases in retained records not
 //! routed into a `--template` or `--tag` stream, pooled as `sum(unextracted) /
@@ -27,6 +27,7 @@ use crate::fanout::Target;
 use crate::matcher::{CompiledGroup, FindFailure, FindKind};
 use crate::qc::Unassigned;
 use crate::tags::{TagEntry, TagSet};
+use crate::trim::Trim;
 
 /// One `--metrics-unassigned` row's reason; the derived order is the row order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -36,6 +37,7 @@ enum UnassignedReason {
     MissingStream(String),
     ShortStream(String),
     NoSample,
+    ShortTemplate(String),
 }
 
 impl From<&Unassigned> for UnassignedReason {
@@ -55,6 +57,7 @@ impl From<&Unassigned> for UnassignedReason {
             Unassigned::MissingStream(stream) => Self::MissingStream(stream.clone()),
             Unassigned::ShortStream { stream, .. } => Self::ShortStream(stream.clone()),
             Unassigned::NoSample => Self::NoSample,
+            Unassigned::ShortTemplate { stream, .. } => Self::ShortTemplate(stream.clone()),
         }
     }
 }
@@ -69,6 +72,7 @@ impl UnassignedReason {
             Self::MissingStream(stream) => ("missing_stream", "", stream.as_str()),
             Self::ShortStream(stream) => ("short_stream", "", stream.as_str()),
             Self::NoSample => ("no_sample", "", ""),
+            Self::ShortTemplate(stream) => ("short_template", "", stream.as_str()),
         }
     }
 }
@@ -80,6 +84,27 @@ struct TargetTally {
     reads: u64,
     denominator_bases: u64,
     unextracted_bases: u64,
+    trimmed: Trimmed,
+}
+
+/// Records and bases trimmed by `--trim-adapters`.
+#[derive(Default, Clone, Copy)]
+struct Trimmed {
+    reads_by_overlap: u64,
+    reads_by_sequence: u64,
+    bases: u64,
+}
+
+impl Trimmed {
+    fn add(&mut self, more: Self) {
+        self.reads_by_overlap += more.reads_by_overlap;
+        self.reads_by_sequence += more.reads_by_sequence;
+        self.bases += more.bases;
+    }
+
+    fn reads(&self) -> u64 {
+        self.reads_by_overlap + self.reads_by_sequence
+    }
 }
 
 /// A tag that a group matched in one record.
@@ -110,6 +135,11 @@ pub struct Metrics {
     non_primary: u64,
     retained_denominator_bases: u64,
     retained_unextracted_bases: u64,
+    /// Whether to write the trimming columns.
+    trims: bool,
+    trimmed: Trimmed,
+    /// Trimmed records whose lone template ends with the start of another read.
+    ends_in_other_read: u64,
     /// Per-input-file (segment-index) record-length sum and count, for the mean
     /// record length QC column.
     input_len_sums: Vec<u64>,
@@ -133,6 +163,9 @@ impl Metrics {
             non_primary: 0,
             retained_denominator_bases: 0,
             retained_unextracted_bases: 0,
+            trims: false,
+            trimmed: Trimmed::default(),
+            ends_in_other_read: 0,
             input_len_sums: Vec::new(),
             input_len_counts: Vec::new(),
         }
@@ -152,7 +185,10 @@ impl Metrics {
             tally.reads += more.reads;
             tally.denominator_bases += more.denominator_bases;
             tally.unextracted_bases += more.unextracted_bases;
+            tally.trimmed.add(more.trimmed);
         }
+        self.trimmed.add(batch.trimmed);
+        self.ends_in_other_read += batch.ends_in_other_read;
         self.total += batch.total;
         self.pass_through += batch.pass_through;
         self.unassigned += batch.unassigned;
@@ -230,6 +266,48 @@ impl Metrics {
         self.retain_bases(denominator, unextracted);
     }
 
+    /// Add the trimming columns to the TSVs.
+    pub fn report_trimmed(&mut self) {
+        self.trims = true;
+    }
+
+    /// Count the bases trimmed from one record, for its `target` if it has one.
+    pub fn record_trimmed(&mut self, target: Option<usize>, trim: &Trim) {
+        let cut = trim.bases > 0;
+        let trimmed = Trimmed {
+            reads_by_overlap: u64::from(cut && trim.by_overlap),
+            reads_by_sequence: u64::from(cut && !trim.by_overlap),
+            bases: trim.bases,
+        };
+        if let Some(target) = target {
+            self.per_target[target].trimmed.add(trimmed);
+        }
+        self.trimmed.add(trimmed);
+        self.ends_in_other_read += u64::from(cut && trim.ends_in_other_read);
+    }
+
+    /// Log the trimming totals, if the run trims.
+    pub fn log_trimmed(&self) {
+        if !self.trims {
+            return;
+        }
+        log::info!(
+            "trimmed adapters from {} of {} reads ({} bases)",
+            self.trimmed.reads().separate_with_commas(),
+            (self.assigned() + self.pass_through).separate_with_commas(),
+            self.trimmed.bases.separate_with_commas()
+        );
+        if self.ends_in_other_read > 0 {
+            log::warn!(
+                "{} of {} trimmed templates end with the start of another read; if that is a \
+                 technical sequence, cut it too: for that read, add a --template for the bases \
+                 after it",
+                self.ends_in_other_read.separate_with_commas(),
+                self.trimmed.reads().separate_with_commas()
+            );
+        }
+    }
+
     /// Count a record that matched no sample, and why.
     pub fn record_unassigned(&mut self, reason: &Unassigned) {
         self.unassigned += 1;
@@ -291,6 +369,12 @@ impl Metrics {
                     reads: tally.reads,
                     frac_of_pool: frac(tally.reads, self.total),
                     frac_bases_unextracted: frac(tally.unextracted_bases, tally.denominator_bases),
+                    reads_trimmed: self.trims.then_some(tally.trimmed.reads()),
+                    reads_trimmed_by_overlap: self.trims.then_some(tally.trimmed.reads_by_overlap),
+                    reads_trimmed_by_sequence: self
+                        .trims
+                        .then_some(tally.trimmed.reads_by_sequence),
+                    bases_trimmed: self.trims.then_some(tally.trimmed.bases),
                 })
                 .context("failed to write a per-sample metrics row")?;
         }
@@ -356,6 +440,10 @@ impl Metrics {
                     self.retained_denominator_bases,
                 ),
                 mean_read_len_by_input: self.mean_read_len_by_input(),
+                reads_trimmed: self.trims.then_some(self.trimmed.reads()),
+                reads_trimmed_by_overlap: self.trims.then_some(self.trimmed.reads_by_overlap),
+                reads_trimmed_by_sequence: self.trims.then_some(self.trimmed.reads_by_sequence),
+                bases_trimmed: self.trims.then_some(self.trimmed.bases),
             })
             .context("failed to write the summary metrics row")?;
         writer.flush().context("failed to flush metrics")
@@ -490,6 +578,14 @@ struct PerSampleRow<'a> {
     frac_of_pool: f64,
     #[serde(serialize_with = "six_dp")]
     frac_bases_unextracted: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_overlap: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_sequence: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bases_trimmed: Option<u64>,
 }
 
 /// One per-tag metrics row; the field names are the TSV header, in column order.
@@ -537,6 +633,14 @@ struct SummaryRow<'a> {
     #[serde(serialize_with = "six_dp")]
     frac_bases_unextracted: f64,
     mean_read_len_by_input: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_overlap: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reads_trimmed_by_sequence: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bases_trimmed: Option<u64>,
 }
 
 /// One unassigned metrics row; the field names are the TSV header, in column order.

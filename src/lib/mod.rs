@@ -7,6 +7,11 @@
 //! point, re-exported here for the binary to dispatch.
 #![warn(missing_docs)]
 
+/// The adapter search of chelae, copied from https://github.com/fulcrumgenomics/chelae/commit/1d71de7.
+#[allow(clippy::all, deprecated, missing_docs)]
+#[rustfmt::skip]
+#[doc(hidden)]
+pub mod chelae;
 mod chunks;
 mod cram_raw;
 pub mod demux;
@@ -28,6 +33,7 @@ mod reference_check;
 mod sink;
 mod tag_index;
 pub mod tags;
+mod trim;
 pub mod writer;
 
 pub use demux::{DemuxArgs, run_demux};
@@ -41,4 +47,5 @@ pub use input::{Fragment, FragmentReader, InputRecord, SniffedFormat, sniff_byte
 pub use matcher::{CompiledGroup, GroupOutcome, MatchStrand, TagMatch, match_group, next_window};
 pub use readgroup::{ResolvedReadGroup, resolve as resolve_read_group};
 pub use tags::{TagColumns, TagEntry, TagSet, load_tag_file, load_tag_file_columns};
+pub use trim::LEARNING_FRAGMENTS;
 pub use writer::{OutputFormat, OutputWriter, output_format};

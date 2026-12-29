@@ -81,6 +81,7 @@ path = "src/main.rs"
 ahash = "0.8"
 anyhow = "1"
 bgzf = "0.3"
+wide = "1.7"
 clap = { version = "4", features = ["derive", "wrap_help"] }
 crossbeam-channel = "0.5"
 csv = "1"
