@@ -16,6 +16,7 @@ Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
 - [Quick Start](#quick-start)
 - [Examples](#examples)
   - [10x Genomics Chromium Single Cell 3′](#10x-genomics-chromium-single-cell-3)
+  - [Adapter Trimming](#adapter-trimming)
   - [CITE-seq](#cite-seq)
   - [Duplex Sequencing UMIs](#duplex-sequencing-umis)
   - [Explaining Assignments](#explaining-assignments)
@@ -855,7 +856,7 @@ This read's barcode had one miscalled base, T, corrected to C in `CB`; `CR` keep
 
 ## Adapter Trimming
 
-When an insert is shorter than the read, the read continues into the adapter. Cut it off with `--trim-adapters`:
+Cut off the adapter where an insert is shorter than the read:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
@@ -863,15 +864,11 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-- This detects the adapter kits from the first pairs, and warns if it leaves out a rare one.
-- To choose the kits yourself, use `--trim-adapters kit=truseq+nextera`.
-- Where a pair lines up, adapters from other known kits are still cut.
+- Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae), and detects the adapter kits from the first pairs.
 - For single-end reads, set the kit, as in `--trim-adapters kit=truseq`.
-- Every pair is kept, even if nothing is left of its insert.
-- To send pairs with a short insert to `--unassigned`, use `--trim-adapters kit=auto,minLength=20`.
-- Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae).
+- To send short inserts to `--unassigned`, use `--trim-adapters kit=auto,minLength=20`.
 
-If the reads start with UMIs, give each read a `--template` to cut off the other read's UMI too:
+If the reads start with UMIs, set each `--template` to cut off the other read's UMI too:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
