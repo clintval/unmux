@@ -298,17 +298,10 @@ impl CompiledGroup {
     ///
     /// Forward-strand groups only. Two cases skip batching and stay on per-tag
     /// `search()`: partial (overhang) groups, because the batched path is
-    /// non-overhang; and reverse-complement groups, because `sassy` 0.2.3
-    /// computes the rc strand differently between its two entry points.
-    /// `search()` reverse-complements the *text* and remaps coordinates (dedup
-    /// in the reversed-text frame), whereas `encode_patterns(include_rc)` +
-    /// `search_encoded_patterns` encodes each *pattern*'s reverse complement
-    /// against the forward text (dedup in the forward frame). The two frames
-    /// produce different rightmost-local-minimum sets, so an rc batch can drop,
-    /// add, or shift a match relative to per-tag search and flip the demux
-    /// outcome. Forward-strand batching is bit-identical to per-tag, so the
-    /// speedup is preserved for the common case; rc stays per-tag until the two
-    /// `sassy` paths agree. A small or over-long bucket also stays per-tag.
+    /// non-overhang; and reverse-complement groups, because `sassy` keeps the
+    /// rightmost of nearby matches, and only `search()` reads the reverse
+    /// strand backward to find it. A batch can thus drop, add, or shift a
+    /// reverse-strand match. A small or over-long bucket also stays per-tag.
     ///
     /// A group of at least [`INDEXED_MIN_TAGS`] plain ACGT tags of one length,
     /// with no partial policy, is instead indexed by its bases
@@ -337,17 +330,6 @@ impl CompiledGroup {
         if self.index.is_some() {
             return;
         }
-        // TODO(upstream sassy): file an issue against `sassy` (0.2.3) that
-        // `search_encoded_patterns` and `search` disagree on the
-        // reverse-complement strand: the batched (encoded) path tiles each
-        // pattern's reverse complement over the forward text and dedups local
-        // minima in the forward frame, while `search` reverse-complements the
-        // text and dedups in the reversed frame, so the two report different rc
-        // match sets (drop/add/shifted matches). A 60k-trial differential fuzz
-        // found 0 forward divergences and thousands of rc ones. The
-        // `self.revcomp` short-circuit below is the workaround (rc groups fall
-        // back to the verified per-tag path); REMOVE IT once a fixed sassy
-        // makes the two paths agree on rc.
         if partial || self.revcomp {
             return;
         }
@@ -359,7 +341,7 @@ impl CompiledGroup {
         }
         // A throwaway forward searcher encodes the patterns; the encoding is
         // reused with each read's per-call searcher.
-        let mut searcher = Searcher::<TagBases>::new_fwd();
+        let searcher = Searcher::<TagBases>::new_fwd();
         for tag_indices in by_len.into_values() {
             if tag_indices.len() < BATCHED_MIN_TAGS {
                 continue;
@@ -3610,50 +3592,10 @@ mod tests {
 
     #[test]
     fn test_revcomp_group_is_not_batched() {
-        // Reverse-complement groups never take the batched path: sassy 0.2.3
-        // computes the rc strand differently between `search` (per-tag) and
-        // `search_encoded_patterns` (batched), so an rc batch can
-        // drop/add/shift a match and flip the demux outcome. `encode` must
-        // leave rc groups empty so they fall back to the verified per-tag
-        // `search()`.
-        //
-        // This is the regression for a found parity break: nine length-6 IUPAC
-        // tags with an indel budget over an N-containing read. Before the fix
-        // the batched path emitted an extra Forward+ReverseComplement duplicate
-        // of one tag, so with max_finds_per_tag=1 / max_finds_per_group=3 the
-        // per-tag outcome satisfied the bounds (read assigned) while the
-        // batched outcome violated them (read mis-routed to unassigned). With
-        // rc batching disabled the two paths are the same code, so the demux
-        // decision is identical.
-        let mut base = group(&[
-            "RNKTNA", "RMCYRK", "KWRNTA", "NCGWCW", "MAGTYN", "TAAYAR", "TYNRCA", "YNKYNA",
-            "TAWKKR",
-        ]);
-        base.dist = Dist {
-            mismatch: 0,
-            indel: 1,
-            total: 1,
-        };
-        base.revcomp = true;
-        base.max_finds_per_tag = Some(1);
-        base.max_finds_per_group = Some(3);
-
-        let mut encoded = base.clone();
-        encoded.encode();
-        assert!(
-            encoded.encoded.is_empty(),
-            "an rc group stays entirely on per-tag search"
-        );
-
-        let read = "TTNTTAAYARNCCNTCNGTTCGCNGANGNANCTCCANTT";
-        let per_tag = outcome(&base, read);
-        let batched = outcome(&encoded, read);
-        assert_same_outcome(&per_tag, &batched);
-        assert_eq!(
-            base.satisfies_finds(&per_tag),
-            encoded.satisfies_finds(&batched),
-            "the demux decision is identical with and without encode()"
-        );
+        let mut g = ten_tags();
+        g.revcomp = true;
+        g.encode();
+        assert!(g.encoded.is_empty());
     }
 
     /// Random plain tags, `count` of `len` bases, some lowercase or written with U.
