@@ -20,7 +20,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::demux::DemuxArgs;
 
@@ -994,7 +994,9 @@ fn parse_dist(value: &str) -> Result<Dist> {
     }
     let (mismatch, indel, mut total) = (nums[0], nums[1], nums[2]);
     if total != 0 && (mismatch + indel < total || mismatch > total || indel > total) {
-        bail!("dist is inconsistent: {value:?} (total must be >= mismatch, >= indel, and <= mismatch+indel)");
+        bail!(
+            "dist is inconsistent: {value:?} (total must be >= mismatch, >= indel, and <= mismatch+indel)"
+        );
     }
     if total == 0 {
         total = mismatch + indel;
@@ -1655,7 +1657,9 @@ fn parse_sample_spec(args: &DemuxArgs) -> Result<SampleSpec> {
     .filter(|x| *x)
     .count();
     if set > 1 {
-        bail!("--sample, --sample-sheet, and --sample-from-group are mutually exclusive; set only one");
+        bail!(
+            "--sample, --sample-sheet, and --sample-from-group are mutually exclusive; set only one"
+        );
     }
     if let Some(group) = &args.sample_from_group {
         let group = group.trim();
@@ -1848,7 +1852,9 @@ pub(crate) fn parse_output_pattern(raw: &str, allowed: &[Placeholder]) -> Result
                 i += 3;
                 continue;
             }
-            bail!("unrecognized `%` escape in pattern {raw:?} (use a known placeholder or a %XX hex escape)");
+            bail!(
+                "unrecognized `%` escape in pattern {raw:?} (use a known placeholder or a %XX hex escape)"
+            );
         }
         let c = rest.chars().next().unwrap();
         literal.push(c);
@@ -3442,9 +3448,10 @@ mod tests {
         let ids: Vec<&str> = tags.iter().map(|tag| tag.id.as_str()).collect();
         assert_eq!(ids, ["AAAA", "CCCC", "x"]);
         let err = parse_groups(&["bc={=AAAA,AAAA=CCCC}".to_string()]).unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("entry 2 repeats tag ID \"AAAA\" from entry 1"));
+        assert!(
+            err.to_string()
+                .contains("entry 2 repeats tag ID \"AAAA\" from entry 1")
+        );
     }
 
     #[test]
@@ -3894,7 +3901,9 @@ mod tests {
                 let err = parse(&attrs).unwrap_err();
                 assert_eq!(
                     err.to_string(),
-                    format!("group `g`: {bound} can never be met under mode=nearest, the default, which settles on one match per group; set mode=all to count every match")
+                    format!(
+                        "group `g`: {bound} can never be met under mode=nearest, the default, which settles on one match per group; set mode=all to count every match"
+                    )
                 );
             }
             assert!(parse(&format!("mode=all,{bound}")).is_ok(), "{bound}");
@@ -3917,10 +3926,12 @@ mod tests {
             "g={ACGT}".to_string(),
             "g::loc=0:0:4,anchor=nope".to_string(),
         ];
-        assert!(parse_demux(&bad)
-            .unwrap_err()
-            .to_string()
-            .contains("anchor must be"));
+        assert!(
+            parse_demux(&bad)
+                .unwrap_err()
+                .to_string()
+                .contains("anchor must be")
+        );
     }
 
     #[test]
@@ -3992,10 +4003,12 @@ mod tests {
             "g=meta.tsv".to_string(),
             "g::match=i7,anchor=5p".to_string(),
         ];
-        assert!(parse_demux(&m)
-            .unwrap_err()
-            .to_string()
-            .contains("anchor= with match="));
+        assert!(
+            parse_demux(&m)
+                .unwrap_err()
+                .to_string()
+                .contains("anchor= with match=")
+        );
     }
 
     #[test]
@@ -4330,9 +4343,11 @@ mod tests {
         assert_eq!(plan.tags[0].qual, QualTag::Omitted);
         assert_eq!(plan.tags[1].qual, QualTag::Omitted);
         assert_eq!(plan.tags[2].qual, QualTag::Default);
-        assert!(!plan_warnings(&plan)
-            .iter()
-            .any(|w| w.contains("nothing consumes")));
+        assert!(
+            !plan_warnings(&plan)
+                .iter()
+                .any(|w| w.contains("nothing consumes"))
+        );
     }
 
     #[test]
@@ -4738,9 +4753,11 @@ mod tests {
             "extract `v` reads sample-sheet column \"same_cell\"; with `--sample-from-group \
              bc` the row is a tag, so use `@bc::same_cell`"
         );
-        assert!(parse("a%20b", &from_group)
-            .unwrap_err()
-            .ends_with("so use `@bc::a%20b`"));
+        assert!(
+            parse("a%20b", &from_group)
+                .unwrap_err()
+                .ends_with("so use `@bc::a%20b`")
+        );
     }
 
     #[test]

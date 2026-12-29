@@ -22,48 +22,48 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
-use noodles::sam::alignment::record::data::field::Tag;
-use noodles::sam::alignment::record_buf::data::field::Value;
-use noodles::sam::alignment::record_buf::Data;
-use noodles::sam::alignment::RecordBuf;
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use noodles::sam::Header;
+use noodles::sam::alignment::RecordBuf;
+use noodles::sam::alignment::record::data::field::Tag;
+use noodles::sam::alignment::record_buf::Data;
+use noodles::sam::alignment::record_buf::data::field::Value;
 use smallvec::SmallVec;
 use thousands::Separable;
 
 use crate::chunks::{Chunk, FastqSource};
 use crate::extract::{
-    extract, fixed_len, span_range, Corrected, Extracted, GroupHit, GroupHits, MatchSpan, Segment,
+    Corrected, Extracted, GroupHit, GroupHits, MatchSpan, Segment, extract, fixed_len, span_range,
 };
 use crate::fanout::{
-    compile_routing, expand_from_group, load_sample_sheet_columns, shadowed_warnings, Disposition,
-    RemoveTarget, Route, Routing, SheetColumn, SheetColumns, Target,
+    Disposition, RemoveTarget, Route, Routing, SheetColumn, SheetColumns, Target, compile_routing,
+    expand_from_group, load_sample_sheet_columns, shadowed_warnings,
 };
 use crate::grammar::{
-    column_tag_qualities, default_qual_tag, Anchor, DemuxPlan, Endpoint, GroupSource, MatchMode,
-    OutputPattern, Placeholder, QualTag, SampleSpec, SpanBody, TagBinding, Template,
+    Anchor, DemuxPlan, Endpoint, GroupSource, MatchMode, OutputPattern, Placeholder, QualTag,
+    SampleSpec, SpanBody, TagBinding, Template, column_tag_qualities, default_qual_tag,
 };
 use crate::input::{
     Alignment, ChunkFragments, Fragment, FragmentReader, InputRecord, PendingFragment,
     PendingRecord, SniffedFormat,
 };
 use crate::matcher::{
-    match_verdict, match_verdict_after, search_patterns, CompiledGroup, GroupVerdict, MatchStrand,
-    Prereq, RelativeWindow, Scratch,
+    CompiledGroup, GroupVerdict, MatchStrand, Prereq, RelativeWindow, Scratch, match_verdict,
+    match_verdict_after, search_patterns,
 };
 use crate::metrics::{Metrics, TagFind, TagFinds};
 use crate::output::{
-    alignment_header, build_tag_data, check_output_collisions, default_read_group_header,
-    insert_string_tag, is_header_text, lacks_qualities, on_input, qual_tag_name, read_group_header,
-    resolve_metrics_path, resolve_pattern, ConstituentReadGroups, Destination, OutputOrigin,
-    PathContext,
+    ConstituentReadGroups, Destination, OutputOrigin, PathContext, alignment_header,
+    build_tag_data, check_output_collisions, default_read_group_header, insert_string_tag,
+    is_header_text, lacks_qualities, on_input, qual_tag_name, read_group_header,
+    resolve_metrics_path, resolve_pattern,
 };
-use crate::per_base::{follow, per_base, PerBase, Slice, PER_BASE_TAGS};
+use crate::per_base::{PER_BASE_TAGS, PerBase, Slice, follow, per_base};
 use crate::pool::{self, End, Readout};
-use crate::qc::{removed_slug, routed_slug, unassigned_slug, Unassigned};
+use crate::qc::{Unassigned, removed_slug, routed_slug, unassigned_slug};
 use crate::sink::{Block, BlockFile, Sinks};
-use crate::tags::{is_column_value, load_tag_file_columns, TagColumns, TagSet};
-use crate::writer::{encode_fragment, output_format, OutputFormat, OutputRead, StagedOutputs};
+use crate::tags::{TagColumns, TagSet, is_column_value, load_tag_file_columns};
+use crate::writer::{OutputFormat, OutputRead, StagedOutputs, encode_fragment, output_format};
 
 /// Resolved arguments for the `unmux` demux command.
 #[derive(Debug, Clone)]
@@ -625,7 +625,9 @@ fn wide_window_warning(
     };
     let advice = match (nearest, dist.indel > 0, narrow) {
         (false, false, Some(narrow)) => {
-            format!("remove mode=all, or {narrow}, losing reads whose barcode an indel upstream shifts")
+            format!(
+                "remove mode=all, or {narrow}, losing reads whose barcode an indel upstream shifts"
+            )
         }
         (false, true, _) if width > best => format!(
             "remove mode=all and narrow {window} to {best} bp, which measured best with an indel budget"
@@ -5632,8 +5634,10 @@ mod tests {
         });
         // A 9 nt tag in an 8-wide anchored window overruns the declared end ->
         // warn.
-        assert!(anchor5p_window_overrun_warning(&g)
-            .is_some_and(|w| w.contains("runs past the loc end")));
+        assert!(
+            anchor5p_window_overrun_warning(&g)
+                .is_some_and(|w| w.contains("runs past the loc end"))
+        );
         // Tags within the window, or no concrete end, or an unanchored window
         // -> no warning.
         g.tags = vec![vec![b'A'; 8], vec![b'A'; 6]];

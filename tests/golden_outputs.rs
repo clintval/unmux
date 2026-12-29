@@ -6,9 +6,9 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use assert_cmd::Command;
+use flate2::Compression;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
-use flate2::Compression;
 use md5::{Digest, Md5};
 use noodles::sam::alignment::io::Write as _;
 use noodles::{bam, bgzf, cram, sam};

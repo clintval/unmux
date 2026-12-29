@@ -22,14 +22,14 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::extract::{GroupHits, Unsettled};
 use crate::grammar::{
-    escape_column, GroupSelector, OutputPattern, RemoveRule, RemoveSelector, Sample, Selector,
-    SubSample,
+    GroupSelector, OutputPattern, RemoveRule, RemoveSelector, Sample, Selector, SubSample,
+    escape_column,
 };
-use crate::tags::{find_header, is_column_value, known_columns, TagSet};
+use crate::tags::{TagSet, find_header, is_column_value, known_columns};
 
 /// A resolved fan-out target: the sample (read-group `SM`) and an optional
 /// sub_sample (read-group `LB`). The fan-out key is the whole `(sample,

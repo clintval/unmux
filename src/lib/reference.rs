@@ -7,13 +7,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use noodles::core::region::Interval;
 use noodles::fasta::fai;
-use noodles::fasta::repository::{adapters, Adapter, Sequence};
+use noodles::fasta::repository::{Adapter, Sequence, adapters};
+use noodles::sam::alignment::record::MappingQuality;
 use noodles::sam::alignment::record::cigar::op::Kind;
 use noodles::sam::alignment::record::data::field::Tag;
-use noodles::sam::alignment::record::MappingQuality;
 use noodles::sam::alignment::record_buf::data::field::Value;
 use noodles::sam::alignment::{Record as _, RecordBuf};
 use noodles::{bgzf, cram, fasta, sam};
@@ -745,9 +745,11 @@ mod tests {
             .map(|record| record.name().unwrap().to_string())
             .collect();
         assert_eq!(names, ["e1", "e2"], "{path:?}");
-        assert!(records
-            .iter()
-            .all(|record| record.sequence().is_empty() && record.quality_scores().is_empty()));
+        assert!(
+            records
+                .iter()
+                .all(|record| record.sequence().is_empty() && record.quality_scores().is_empty())
+        );
     }
 
     #[test]
@@ -813,9 +815,11 @@ mod tests {
             }
             assert_eq!(records.len(), 29);
             assert!(decoder.references.held().unwrap().sequences.is_empty());
-            assert!(records
-                .iter()
-                .all(|record| !record.sequence().as_ref().contains(&0)));
+            assert!(
+                records
+                    .iter()
+                    .all(|record| !record.sequence().as_ref().contains(&0))
+            );
         }
     }
 
@@ -1168,9 +1172,11 @@ mod tests {
         let error = decoder
             .decode(&container, &header, reader.get_ref().bytes())
             .unwrap_err();
-        assert!(error
-            .to_string()
-            .starts_with("failed to decode a CRAM container of"));
+        assert!(
+            error
+                .to_string()
+                .starts_with("failed to decode a CRAM container of")
+        );
     }
 
     #[test]

@@ -3,8 +3,8 @@
 use std::convert::identity;
 
 use noodles::sam::alignment::record::data::field::Tag;
-use noodles::sam::alignment::record_buf::data::field::value::Array;
 use noodles::sam::alignment::record_buf::data::field::Value;
+use noodles::sam::alignment::record_buf::data::field::value::Array;
 
 /// The value type a per-base tag has; a same-named tag of another type is a different tag.
 #[derive(Clone, Copy)]

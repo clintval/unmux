@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use assert_cmd::Command;
 use cucumber::gherkin::Step;
-use cucumber::{given, then, when, World};
+use cucumber::{World, given, then, when};
 use noodles::{bam, sam};
 use tempfile::TempDir;
 

@@ -20,17 +20,17 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
+use noodles::sam::alignment::RecordBuf;
 use noodles::sam::alignment::io::Write as AlignmentWrite;
 use noodles::sam::alignment::record::data::field::Tag;
 use noodles::sam::alignment::record::{Flags, MappingQuality};
-use noodles::sam::alignment::record_buf::data::field::value::Array;
 use noodles::sam::alignment::record_buf::data::field::Value;
+use noodles::sam::alignment::record_buf::data::field::value::Array;
 use noodles::sam::alignment::record_buf::{Data, QualityScores, Sequence};
-use noodles::sam::alignment::RecordBuf;
 use noodles::{bam, bgzf, cram, fasta, sam};
 
-use crate::input::{Alignment, SniffedFormat, PHRED_OFFSET};
+use crate::input::{Alignment, PHRED_OFFSET, SniffedFormat};
 
 /// One output record to emit: its name, bases, raw-Phred qualities,
 /// carried/derived tags, and the fan-out read group.
@@ -132,7 +132,9 @@ fn format_from_extension(path: &Path) -> Result<Option<OutputFormat>> {
         Ok(Some(OutputFormat::Fasta { gzip }))
     } else if stem.ends_with(".sam") {
         if gzip {
-            bail!("gzipped SAM output (.sam.gz) is not supported; use .bam for compressed alignment output");
+            bail!(
+                "gzipped SAM output (.sam.gz) is not supported; use .bam for compressed alignment output"
+            );
         }
         Ok(Some(OutputFormat::Sam))
     } else if stem.ends_with(".bam") {
@@ -684,7 +686,7 @@ fn sink_writer(
 /// header map is present, so a default `sam::Header` (no `@HD`) would produce a
 /// headerless, unreadable SAM.
 pub(crate) fn default_header() -> sam::Header {
-    use noodles::sam::header::record::value::{map, Map};
+    use noodles::sam::header::record::value::{Map, map};
     sam::Header::builder()
         .set_header(Map::<map::Header>::default())
         .build()
@@ -1307,8 +1309,8 @@ mod tests {
     fn test_bam_carries_at_rg_header_and_record_rg() {
         use std::fs::File;
 
-        use noodles::sam::header::record::value::map::{read_group::tag as rg, Header, ReadGroup};
         use noodles::sam::header::record::value::Map;
+        use noodles::sam::header::record::value::map::{Header, ReadGroup, read_group::tag as rg};
 
         // A header with one @RG (id dna01.lib01, SM dna01, LB lib01) and a read
         // tagged with it.
@@ -1361,10 +1363,10 @@ mod tests {
     fn test_write_encoded_matches_write_fragment_byte_for_byte() {
         use std::fs;
 
-        use noodles::sam::header::record::value::map::{
-            read_group::tag as rg, Header as HeaderMap, ReadGroup,
-        };
         use noodles::sam::header::record::value::Map;
+        use noodles::sam::header::record::value::map::{
+            Header as HeaderMap, ReadGroup, read_group::tag as rg,
+        };
 
         let header = sam::Header::builder()
             .set_header(Map::<HeaderMap>::default())

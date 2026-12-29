@@ -16,7 +16,7 @@ use std::iter::once;
 use std::ops::Range;
 use std::sync::atomic::{self, AtomicUsize};
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use smallvec::SmallVec;
@@ -192,7 +192,9 @@ pub fn validate_group(
         count => format!("{count} tags"),
     };
     if added > GROUP_DEGEN_CAP {
-        bail!("group `{name}`: ambiguity codes add {added} sequences to its {tags}, over the {GROUP_DEGEN_CAP} cap");
+        bail!(
+            "group `{name}`: ambiguity codes add {added} sequences to its {tags}, over the {GROUP_DEGEN_CAP} cap"
+        );
     }
     if added > GROUP_DEGEN_WARN {
         warnings.push(format!(
@@ -225,7 +227,9 @@ fn expansions(name: &str, seqs: &[Vec<u8>]) -> Result<(Vec<String>, u64)> {
             );
         }
         if d > TAG_DEGEN_CAP {
-            bail!("group `{name}`: tag `{shown}` expands to {d} sequences, over the {TAG_DEGEN_CAP} cap (too degenerate to be a barcode)");
+            bail!(
+                "group `{name}`: tag `{shown}` expands to {d} sequences, over the {TAG_DEGEN_CAP} cap (too degenerate to be a barcode)"
+            );
         }
         if d > TAG_DEGEN_WARN {
             warnings.push(format!(
@@ -616,7 +620,9 @@ impl<'a> Tally<'a> {
                     if let Some((i, j, found)) = exact {
                         bail!("{}", indistinguishable(name, &seqs[i], &seqs[j], &found));
                     }
-                    bail!("{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs");
+                    bail!(
+                        "{overlap}; with mode=all this silently mis-assigns reads: separate the tags, lower dist, or remove mode=all to leave such reads unassigned, with warnings that list the colliding pairs"
+                    );
                 }
             }
         }
@@ -1465,7 +1471,9 @@ fn indistinguishable(name: &str, a: &[u8], b: &[u8], found: &Overlap) -> String 
     let (a_s, b_s) = (String::from_utf8_lossy(a), String::from_utf8_lossy(b));
     let bases = String::from_utf8_lossy(found.bases.as_deref().unwrap_or_default());
     if !found.flipped {
-        return format!("group `{name}`: tags `{a_s}` and `{b_s}` are indistinguishable (the bases `{bases}` match both with zero errors); remove one or make them distinct");
+        return format!(
+            "group `{name}`: tags `{a_s}` and `{b_s}` are indistinguishable (the bases `{bases}` match both with zero errors); remove one or make them distinct"
+        );
     }
     let plain = a.iter().chain(b).all(|&base| mask(base).count_ones() == 1);
     let relation = match (a.len().cmp(&b.len()), plain) {
@@ -1484,7 +1492,9 @@ fn indistinguishable(name: &str, a: &[u8], b: &[u8], found: &Overlap) -> String 
             format!("tag `{short}` {within} within the reverse complement of `{long}`")
         }
     };
-    format!("group `{name}`: {relation} (the bases `{bases}` match both with zero errors, one on each strand), so bothStrands=true cannot tell them apart; drop bothStrands to match each tag on the forward strand only, or remove one of them")
+    format!(
+        "group `{name}`: {relation} (the bases `{bases}` match both with zero errors, one on each strand), so bothStrands=true cannot tell them apart; drop bothStrands to match each tag on the forward strand only, or remove one of them"
+    )
 }
 
 /// The `dist` attribute as written, leaving out the fields at their defaults.
@@ -2497,9 +2507,11 @@ mod tests {
 
     #[test]
     fn test_substitution_only_budget_tells_apart_tags_differing_at_one_base() {
-        assert!(check(&["ACGTAC", "ACGTAG"], dist(0), MatchMode::All)
-            .unwrap()
-            .is_empty());
+        assert!(
+            check(&["ACGTAC", "ACGTAG"], dist(0), MatchMode::All)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -2573,9 +2585,11 @@ mod tests {
     #[test]
     fn test_both_strands_compares_each_tag_with_the_other_reverse_complemented() {
         let tags = seqs(&["ACGTACGG", "CCGTACGT"]);
-        assert!(validate_group("g", &tags, &shaped(None, false, None), 1)
-            .unwrap()
-            .is_empty());
+        assert!(
+            validate_group("g", &tags, &shaped(None, false, None), 1)
+                .unwrap()
+                .is_empty()
+        );
         let err = validate_group("g", &tags, &shaped(None, true, None), 1)
             .unwrap_err()
             .to_string();
@@ -2842,9 +2856,11 @@ mod tests {
         let tags = seqs(&["AAAAA", "AAAAC", "AAAAG", "AAAAT", "AAACA", "AAAGA"]);
         let w = validate_group("g", &tags, &search(dist(1), MatchMode::Nearest), 1).unwrap();
         assert_eq!(w.len(), 11, "ten pairs and a count: {w:?}");
-        assert!(w[..10]
-            .iter()
-            .all(|w| w.contains("can both match one read")));
+        assert!(
+            w[..10]
+                .iter()
+                .all(|w| w.contains("can both match one read"))
+        );
         assert!(
             w[10]
                 .contains("group `g`: 5 more pairs of tags can both match one read within dist=1;"),
@@ -3629,14 +3645,16 @@ mod tests {
     fn test_well_separated_pair_ok_at_dist() {
         // AAAA vs TTTT differ at all 4 positions; at dist=1, D=4 > 2 -> no
         // collision.
-        assert!(validate_group(
-            "g",
-            &seqs(&["AAAA", "TTTT"]),
-            &search(dist(1), MatchMode::All),
-            1
-        )
-        .unwrap()
-        .is_empty());
+        assert!(
+            validate_group(
+                "g",
+                &seqs(&["AAAA", "TTTT"]),
+                &search(dist(1), MatchMode::All),
+                1
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 
     #[test]
@@ -3683,13 +3701,15 @@ mod tests {
         // A tag with any non-N base is not all-N; NNNANNN (4^6 = 4096, at the
         // warn threshold, not over it) is accepted, so the all-N guard does not
         // fire on it.
-        assert!(validate_group(
-            "bc",
-            &seqs(&["NNNANNN"]),
-            &search(dist(0), MatchMode::All),
-            1
-        )
-        .is_ok());
+        assert!(
+            validate_group(
+                "bc",
+                &seqs(&["NNNANNN"]),
+                &search(dist(0), MatchMode::All),
+                1
+            )
+            .is_ok()
+        );
     }
 
     #[test]

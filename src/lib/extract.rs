@@ -396,7 +396,7 @@ fn slice(segment: Segment, file: usize, start: usize, end: usize, reverse: bool)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grammar::{parse_span, Endpoint};
+    use crate::grammar::{Endpoint, parse_span};
 
     /// Parse an extraction span for a test, panicking on a malformed span.
     fn sp(value: &str) -> Span {

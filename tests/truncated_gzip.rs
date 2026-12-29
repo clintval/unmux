@@ -6,10 +6,10 @@ use std::io::Write;
 use std::ops::Range;
 use std::path::Path;
 
-use assert_cmd::assert::Assert;
 use assert_cmd::Command;
-use flate2::write::GzEncoder;
+use assert_cmd::assert::Assert;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use noodles::bgzf;
 
 /// The text formats, by file extension.

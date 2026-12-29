@@ -409,7 +409,7 @@ mod tests {
     #[test]
     fn test_unassigned_slug_of_a_nearest_tie() {
         use crate::grammar::MatchMode;
-        use crate::matcher::{match_group, Scratch};
+        use crate::matcher::{Scratch, match_group};
 
         let mut tied = group("bc", &["AAAACCCC", "GGGGTTTT"]);
         tied.mode = MatchMode::Nearest;

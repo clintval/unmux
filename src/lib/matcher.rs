@@ -2525,10 +2525,12 @@ mod tests {
             for m in &reported {
                 let (subs, indels) = count_edits(m);
                 if subs <= g.dist.mismatch && indels <= g.dist.indel {
-                    assert!(result
-                        .accepted
-                        .iter()
-                        .any(|a| (a.start, a.end) == (m.text_start, m.text_end)));
+                    assert!(
+                        result
+                            .accepted
+                            .iter()
+                            .any(|a| (a.start, a.end) == (m.text_start, m.text_end))
+                    );
                 }
             }
         }
