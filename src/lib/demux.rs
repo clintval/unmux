@@ -2426,7 +2426,7 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     }
     let movable_streams: HashSet<&str> = stream_refs
         .iter()
-        .filter(|(_, &count)| count == 1)
+        .filter(|&(_, &count)| count == 1)
         .map(|(&name, _)| name)
         .collect();
     // Every stream any template/tag draws on (the keys of `stream_refs`): the
