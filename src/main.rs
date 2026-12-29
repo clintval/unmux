@@ -461,7 +461,8 @@ struct DemuxCmd {
     ///                        it appears in the read: 12 bases or more, with
     ///                        only A, C, G, and T in the first 16
     ///   0=CATTGCATGACCG      the same for file 0, if there is no `--template`
-    ///   minLength=0          shortest template to keep (default: 0)
+    ///   minLength=0          shortest template to keep (default: 0); 0 also
+    ///                        keeps templates with no bases left
     ///   minOverlap=30        shortest insert to find by lining up the reads,
     ///                        technical sequences included (default: 30); if
     ///                        the insert or either read is shorter, unmux
