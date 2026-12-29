@@ -1464,7 +1464,7 @@ fn parse_trim_adapters(specs: &[String], templates: &[Template]) -> Result<Optio
         }),
         None => Ok(default),
     };
-    let (min_overlap, min_length) = (count("minOverlap", 30)?, count("minLength", 0)?);
+    let (min_overlap, min_length) = (count("minOverlap", 30)?, count("minLength", 1)?);
     if min_overlap == 0 {
         bail!("--trim-adapters minOverlap must be at least 1");
     }
@@ -5054,7 +5054,7 @@ mod tests {
             min_overlap: 30,
             max_mismatch: 0.1,
             fpr: 1e-4,
-            min_length: 0,
+            min_length: 1,
         };
         assert_eq!(trim_specs(&["kit=auto"]).unwrap(), Some(auto.clone()));
         let every = trim_specs(&[
