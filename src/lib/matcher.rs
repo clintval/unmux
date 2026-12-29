@@ -2455,7 +2455,7 @@ mod tests {
                     _ => drop(planted.remove(at)),
                 }
             }
-            let (left, right) = (rng.below(20), rng.below(20));
+            let (left, right) = (rng.below(90), rng.below(20));
             let left = rng.sample(left, letters);
             let mut read = [left, planted, rng.sample(right, letters)].concat();
             let mut other_strand = read.clone();
@@ -2639,8 +2639,13 @@ mod tests {
         let others: Vec<String> = (0..BATCHED_MIN_TAGS)
             .map(|i| format!("GG{}{}GGGG", ["A", "C", "G"][i / 3], ["A", "C", "G"][i % 3]))
             .collect();
-        let mut tags = vec!["ACTTNCAT"];
-        for count in [1, BATCHED_MIN_TAGS] {
+        for (tag, count) in [
+            ("ACTTNCAT", 1),
+            ("acttncat", 1),
+            ("ACTTNCAT", BATCHED_MIN_TAGS),
+            ("acttncat", BATCHED_MIN_TAGS),
+        ] {
+            let mut tags = vec![tag];
             tags.extend(others[..count - 1].iter().map(String::as_str));
             for uncalled in ["N", "n", "R", "."] {
                 let exact = format!("ACTT{uncalled}CAT");
@@ -2654,7 +2659,7 @@ mod tests {
                     let mut g = group(&tags);
                     g.dist = dist;
                     g.encode();
-                    let context = format!("{count} tags, {uncalled}, {:?}", g.dist);
+                    let context = format!("{tag}, {count} tags, {uncalled}, {:?}", g.dist);
 
                     let sliding = outcome(&g, &format!("CC{exact}CC")).best.expect(&context);
                     assert_eq!(
@@ -2682,7 +2687,6 @@ mod tests {
                     );
                 }
             }
-            tags.truncate(1);
         }
     }
 
@@ -2693,10 +2697,19 @@ mod tests {
             indel: 1,
             total: 1,
         };
-        for tags in [vec!["ACTTCATN"], vec!["ACTTCATN"; BATCHED_MIN_TAGS]] {
+        let others = [
+            "GGAG", "GGCG", "GGGA", "GGGC", "GGAA", "GGAC", "GGCA", "GGCC",
+        ];
+        let others = others.map(|tag| format!("{tag}GGGG"));
+        let batch: Vec<&str> = std::iter::once("ACTTCATN")
+            .chain(others.iter().map(String::as_str))
+            .collect();
+        assert_eq!(batch.len(), BATCHED_MIN_TAGS);
+        for tags in [&batch[..1], &batch] {
             for left in 0..130 {
                 let read = [&"CN".repeat(left)[..left], "ACTTCAT"].concat();
-                let mut g = group(&tags);
+                let mut g = group(tags);
+                g.encode();
                 assert!(outcome(&g, &read).accepted.is_empty(), "{read}");
                 g.dist = deletion;
                 let accepted = outcome(&g, &read).accepted;
