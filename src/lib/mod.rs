@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod output;
 mod per_base;
 mod pool;
+mod profile;
 pub mod qc;
 pub mod readgroup;
 pub mod reference;

@@ -1,10 +1,10 @@
 //! Approximate matching of tag groups against records, built on the `sassy`
-//! SIMD matcher with the `Iupac` profile, so IUPAC ambiguity codes in a TAG
+//! SIMD matcher with its `Iupac` alphabet, so IUPAC ambiguity codes in a TAG
 //! (pattern side) match natively at zero cost. A record U matches as T, and any
 //! other non-ACGT record base (an `N` no-call or a record-side degenerate) is
-//! instead masked to a never-match sentinel so it is charged against the `dist`
-//! budget rather than matching any tag base for free (splitcode semantics; an
-//! all-`N` record falls to unmatched, not mis-assigned).
+//! a no-call: only an `N` in a tag matches it, and against every other tag base
+//! it is charged to the `dist` budget, so an all-`N` record is not assigned to a
+//! tag of plain bases.
 //!
 //! This is the record-window search primitive: given a [`CompiledGroup`] (its
 //! tag sequences plus the `loc`/`dist`/`bothStrands`/`mode`/`delta`
@@ -30,12 +30,12 @@ use std::cmp::{Ordering, Reverse};
 
 use ahash::{AHashMap, AHashSet};
 use pa_types::CigarOp;
-use sassy::profiles::Iupac;
 use sassy::{EncodedPatterns, Match as SassyMatch, Searcher, Strand};
 use smallvec::SmallVec;
 
 use crate::extract::MatchSpan;
 use crate::grammar::{Anchor, Dist, Endpoint, Location, MatchMode, NextLink, Partial};
+use crate::profile::{NO_CALL, TagBases, is_any};
 use crate::tag_index::TagIndex;
 
 /// The smallest equal-length tag bucket that uses the `sassy` v2 batched search
@@ -57,7 +57,9 @@ pub struct EncodedBatch {
     /// The group-local tag indices in this batch, in `pattern_idx` order.
     pub tag_indices: Vec<usize>,
     /// The encoded patterns (one per tag, all the same length).
-    pub encoded: EncodedPatterns<Iupac>,
+    pub encoded: EncodedPatterns<TagBases>,
+    /// Whether a tag in this batch has an `N`.
+    pub matches_any: bool,
 }
 
 /// A group's sequential prerequisites: every upstream group that must match
@@ -357,7 +359,7 @@ impl CompiledGroup {
         }
         // A throwaway forward searcher encodes the patterns; the encoding is
         // reused with each read's per-call searcher.
-        let mut searcher = Searcher::<Iupac>::new_fwd();
+        let mut searcher = Searcher::<TagBases>::new_fwd();
         for tag_indices in by_len.into_values() {
             if tag_indices.len() < BATCHED_MIN_TAGS {
                 continue;
@@ -367,9 +369,11 @@ impl CompiledGroup {
                 .map(|&i| self.patterns[i].clone())
                 .collect();
             let encoded = searcher.encode_patterns(&patterns);
+            let matches_any = patterns.iter().flatten().any(|&base| is_any(base));
             self.encoded.push(EncodedBatch {
                 tag_indices,
                 encoded,
+                matches_any,
             });
         }
         self.batched_tags = self
@@ -585,10 +589,10 @@ impl GroupVerdict {
 /// shared and are not part of `Scratch`.
 #[derive(Default)]
 pub struct Scratch {
-    fwd: Option<Searcher<Iupac>>,
-    rc: Option<Searcher<Iupac>>,
-    fwd_overhang: Option<Searcher<Iupac>>,
-    rc_overhang: Option<Searcher<Iupac>>,
+    fwd: Option<Searcher<TagBases>>,
+    rc: Option<Searcher<TagBases>>,
+    fwd_overhang: Option<Searcher<TagBases>>,
+    rc_overhang: Option<Searcher<TagBases>>,
     /// Per-worker verdict cache, group name -> (window key -> verdict). The
     /// same barcode window recurs across millions of records, so a hit turns
     /// the per-record `sassy` search into a hash lookup. The key holds the
@@ -689,7 +693,7 @@ impl Scratch {
     /// once and reused. A `partial` group searches with sassy's overhang mode
     /// (a tag may run off the record's 5'/3' end, the truncated bases charged
     /// at [`OVERHANG_ALPHA`] each).
-    fn searcher_for(&mut self, revcomp: bool, partial: bool) -> &mut Searcher<Iupac> {
+    fn searcher_for(&mut self, revcomp: bool, partial: bool) -> &mut Searcher<TagBases> {
         let slot = match (revcomp, partial) {
             (false, false) => &mut self.fwd,
             (true, false) => &mut self.rc,
@@ -697,10 +701,10 @@ impl Scratch {
             (true, true) => &mut self.rc_overhang,
         };
         slot.get_or_insert_with(|| match (revcomp, partial) {
-            (false, false) => Searcher::<Iupac>::new_fwd(),
-            (true, false) => Searcher::<Iupac>::new_rc(),
-            (false, true) => Searcher::<Iupac>::new_fwd_with_overhang(OVERHANG_ALPHA),
-            (true, true) => Searcher::<Iupac>::new_rc_with_overhang(OVERHANG_ALPHA),
+            (false, false) => Searcher::<TagBases>::new_fwd(),
+            (true, false) => Searcher::<TagBases>::new_rc(),
+            (false, true) => Searcher::<TagBases>::new_fwd_with_overhang(OVERHANG_ALPHA),
+            (true, true) => Searcher::<TagBases>::new_rc_with_overhang(OVERHANG_ALPHA),
         })
     }
 }
@@ -858,6 +862,7 @@ pub fn match_group_at(
         // Search a masked copy of the same length; extraction and output keep the read's bases.
         let masked: Vec<u8> = text.iter().map(|&base| mask_no_call(base)).collect();
         let text = masked.as_slice();
+        let uncalled = text.contains(&NO_CALL);
         let window_first = accepted.len();
         let mut dropped: SmallVec<[(usize, MatchStrand); 32]> = SmallVec::new();
         let mut found = Found {
@@ -886,7 +891,12 @@ pub fn match_group_at(
             }
             None => {
                 for batch in &group.encoded {
-                    found.batch(searcher, &batch.encoded, &batch.tag_indices, text);
+                    // A `sassy` batch has no code for a no-call, so an `N` in its tags would miss it.
+                    if uncalled && batch.matches_any {
+                        found.each(searcher, batch.tag_indices.iter().copied(), text);
+                    } else {
+                        found.batch(searcher, &batch.encoded, &batch.tag_indices, text);
+                    }
                 }
                 // Per-tag path for tags not in a batch: small or over-long buckets, and partial groups.
                 let alone = (0..group.patterns.len()).filter(|&tag_idx| {
@@ -927,8 +937,8 @@ impl Found<'_> {
     /// across SIMD lanes.
     fn batch(
         &mut self,
-        searcher: &mut Searcher<Iupac>,
-        batch: &EncodedPatterns<Iupac>,
+        searcher: &mut Searcher<TagBases>,
+        batch: &EncodedPatterns<TagBases>,
         tag_indices: &[usize],
         text: &[u8],
     ) {
@@ -944,7 +954,7 @@ impl Found<'_> {
     /// Search each of the tags `tag_indices` alone.
     fn each(
         &mut self,
-        searcher: &mut Searcher<Iupac>,
+        searcher: &mut Searcher<TagBases>,
         tag_indices: impl IntoIterator<Item = usize>,
         text: &[u8],
     ) {
@@ -1140,7 +1150,7 @@ fn align_ending_at(tag: &[u8], text: &[u8], end: usize, dist: &Dist) -> Option<A
     })
 }
 
-/// For each 4-bit IUPAC mask, the bit set of text positions that match it.
+/// For each 4-bit IUPAC mask, the bit set of text positions that match it; `N` matches them all.
 fn base_sites(text: &[u8]) -> Vec<u64> {
     let words = text.len() / 64 + 1;
     let mut sites = vec![0u64; 16 * words];
@@ -1154,6 +1164,7 @@ fn base_sites(text: &[u8]) -> Vec<u64> {
             let rest = mask & (mask - 1);
             sites[mask * words + w] = sites[rest * words + w] | sites[(mask ^ rest) * words + w];
         }
+        sites[crate::iupac::mask(b'N') as usize * words + w] = !0;
     }
     sites
 }
@@ -1309,12 +1320,12 @@ struct AnchoredHit {
     end: usize,
 }
 
-/// Whether an observed record base and a tag base share ACGT membership (a
-/// match). A record no-call/`N` or record-side degenerate is masked to
-/// never-match (charged as a substitution, like the `sassy` path); a tag-side
-/// IUPAC code stays a free wildcard.
+/// Whether an observed record base matches a tag base: they share ACGT
+/// membership, or the tag base is an `N`, which matches a no-call too. A no-call
+/// against any other tag base is charged as a substitution, like the `sassy` path.
 fn iupac_overlap(observed: u8, tag_base: u8) -> bool {
-    crate::iupac::mask(mask_no_call(observed)) & crate::iupac::mask(tag_base) != 0
+    is_any(tag_base)
+        || crate::iupac::mask(mask_no_call(observed)) & crate::iupac::mask(tag_base) != 0
 }
 
 /// Match an anchored group (`anchor=5p`/`3p`): each tag's anchored edge is
@@ -1520,18 +1531,15 @@ fn resolve_windows(
     windows
 }
 
-/// Map an observed record base to a never-match sentinel (`X`, which the
-/// `Iupac` profile encodes as matching nothing) unless it is a concrete
-/// A/C/G/T, reading an RNA U as T. An `N` no-call or a record-side degenerate
-/// code is thus a mismatch against a concrete tag base, matching splitcode (a
-/// tag-side IUPAC code remains a free wildcard, since only the record window is
-/// masked).
+/// Map an observed record base to [`NO_CALL`], which only an `N` in a tag
+/// matches, unless it is a concrete A/C/G/T, reading an RNA U as T. An `N` or a
+/// record-side degenerate code is thus a mismatch against a concrete tag base.
 fn mask_no_call(base: u8) -> u8 {
     match base {
         b'A' | b'C' | b'G' | b'T' | b'a' | b'c' | b'g' | b't' => base,
         b'U' => b'T',
         b'u' => b't',
-        _ => b'X',
+        _ => NO_CALL,
     }
 }
 
@@ -2506,7 +2514,7 @@ mod tests {
     #[test]
     fn test_hidden_matches_add_at_most_one_find_per_edit_cost_minimum() {
         let mut rng = Rng(0xf1d5);
-        let mut searcher = Searcher::<Iupac>::new_fwd();
+        let mut searcher = Searcher::<TagBases>::new_fwd();
         for trial in 0..400 {
             let mut g = CompiledGroup::new("g", vec![rng.sample(8, b"AC")]);
             g.dist = [
@@ -2642,6 +2650,153 @@ mod tests {
         let result = outcome(&g, "TTACGTACGTCC");
         let best = result.best.expect("a match through the N");
         assert_eq!(best.cost, 0);
+    }
+
+    #[test]
+    fn test_a_tag_n_matches_an_uncalled_base_in_every_search() {
+        let others: Vec<String> = (0..BATCHED_MIN_TAGS)
+            .map(|i| format!("GG{}{}GGGG", ["A", "C", "G"][i / 3], ["A", "C", "G"][i % 3]))
+            .collect();
+        let mut tags = vec!["ACTTNCAT"];
+        for count in [1, BATCHED_MIN_TAGS] {
+            tags.extend(others[..count - 1].iter().map(String::as_str));
+            for uncalled in ["N", "n", "R", "."] {
+                let exact = format!("ACTT{uncalled}CAT");
+                let flipped = format!("ATG{uncalled}AAGT");
+                let one_indel = Dist {
+                    mismatch: 0,
+                    indel: 1,
+                    total: 1,
+                };
+                for dist in [substitutions(0), one_indel] {
+                    let mut g = group(&tags);
+                    g.dist = dist;
+                    g.encode();
+                    let context = format!("{count} tags, {uncalled}, {:?}", g.dist);
+
+                    let sliding = outcome(&g, &format!("CC{exact}CC")).best.expect(&context);
+                    assert_eq!(
+                        (sliding.start, sliding.end, sliding.cost),
+                        (2, 10, 0),
+                        "{context}"
+                    );
+
+                    g.anchor = Some(Anchor::FivePrime);
+                    let pinned = outcome(&g, &format!("{exact}CC")).best.expect(&context);
+                    assert_eq!(
+                        (pinned.start, pinned.end, pinned.cost),
+                        (0, 8, 0),
+                        "{context}"
+                    );
+
+                    g.anchor = None;
+                    g.revcomp = true;
+                    g.encode();
+                    let reversed = outcome(&g, &format!("CC{flipped}CC")).best.expect(&context);
+                    assert_eq!(
+                        (reversed.start, reversed.end, reversed.cost),
+                        (2, 10, 0),
+                        "{context}"
+                    );
+                }
+            }
+            tags.truncate(1);
+        }
+    }
+
+    #[test]
+    fn test_a_tag_n_does_not_match_past_the_end_of_a_read() {
+        let deletion = Dist {
+            mismatch: 0,
+            indel: 1,
+            total: 1,
+        };
+        for tags in [vec!["ACTTCATN"], vec!["ACTTCATN"; BATCHED_MIN_TAGS]] {
+            for left in 0..130 {
+                let read = [&"CN".repeat(left)[..left], "ACTTCAT"].concat();
+                let mut g = group(&tags);
+                assert!(outcome(&g, &read).accepted.is_empty(), "{read}");
+                g.dist = deletion;
+                let accepted = outcome(&g, &read).accepted;
+                assert!(accepted.iter().any(|m| m.cost == 1), "{read} {accepted:?}");
+                assert!(accepted.iter().all(|m| m.end <= read.len()), "{read}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_the_best_match_of_tags_and_reads_with_ns_costs_what_an_exhaustive_search_finds() {
+        let mut rng = Rng(0x7a9);
+        let (mut found, mut through_n) = (0, 0);
+        for trial in 0..3000 {
+            let len = 5 + rng.below(8);
+            let count = [1, BATCHED_MIN_TAGS + 1][trial % 2];
+            let mut g =
+                CompiledGroup::new("g", (0..count).map(|_| rng.sample(len, b"ACGTN")).collect());
+            let mismatch = rng.below(3);
+            let indel = rng.below(2);
+            g.dist = Dist {
+                mismatch,
+                indel,
+                total: mismatch + indel,
+            };
+            g.revcomp = trial % 3 == 0;
+            g.encode();
+
+            let (left, right) = (rng.below(70), rng.below(70));
+            let mut planted = g.tags[rng.below(count)].clone();
+            for base in planted.iter_mut().filter(|base| **base == b'N') {
+                *base = b"ACGTNN"[rng.below(6)];
+            }
+            if rng.below(2) == 0 {
+                planted[rng.below(len)] = b'N';
+            }
+            let read = [
+                rng.sample(left, b"ACGTN"),
+                planted,
+                rng.sample(right, b"ACGTN"),
+            ]
+            .concat();
+            let mut flipped = read.clone();
+            crate::iupac::reverse_complement(&mut flipped);
+
+            let strands = if g.revcomp {
+                vec![&read, &flipped]
+            } else {
+                vec![&read]
+            };
+            let cheapest = g
+                .tags
+                .iter()
+                .flat_map(|tag| {
+                    strands
+                        .iter()
+                        .flat_map(|text| {
+                            (0..text.len()).filter_map(|at| {
+                                let window = &text[at..text.len().min(at + len + indel)];
+                                exhaustive_align(tag, window, &g.dist)
+                                    .map(|(subs, indels, _)| subs + indels)
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .min();
+
+            let text = std::str::from_utf8(&read).unwrap();
+            let accepted = outcome(&g, text).accepted;
+            let context = format!("{:?} in {text}, {:?}", g.tags, g.dist);
+            assert_eq!(accepted.iter().map(|m| m.cost).min(), cheapest, "{context}");
+            found += usize::from(cheapest.is_some());
+            through_n += usize::from(
+                accepted
+                    .iter()
+                    .any(|m| m.cost == 0 && read[m.start..m.end].contains(&b'N')),
+            );
+        }
+        assert!(
+            found > 2000 && through_n > 500,
+            "{found} found, {through_n} through an N"
+        );
     }
 
     #[test]
