@@ -10,6 +10,7 @@
 /// The adapter search of chelae, copied from https://github.com/fulcrumgenomics/chelae/commit/1d71de7.
 #[allow(clippy::all, deprecated, missing_docs)]
 #[rustfmt::skip]
+#[doc(hidden)]
 pub mod chelae;
 mod chunks;
 mod cram_raw;
