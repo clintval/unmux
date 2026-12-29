@@ -929,8 +929,11 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --out sampleA.unmapped.bam
 ```
 
-- This detects the adapter kits from the first pairs, and warns if it leaves out a rare one. To choose them yourself, use `--trim-adapters "kit=truseq+nextera"`. Where a pair lines up, adapters from other known kits are still cut.
-- Every pair is kept, even if nothing is left of its insert. To send pairs with a short template to `--unassigned`, set `minLength`, as in `--trim-adapters kit=auto,minLength=20`.
+- This detects the adapter kits from the first pairs, and warns if it leaves out a rare one.
+- To choose the kits yourself, use `--trim-adapters kit=truseq+nextera`.
+- Where a pair lines up, adapters from other known kits are still cut.
+- Every pair is kept, even if nothing is left of its insert.
+- To send pairs with a short template to `--unassigned`, use `--trim-adapters kit=auto,minLength=20`.
 - Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae).
 
 For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:
