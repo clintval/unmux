@@ -426,23 +426,23 @@ impl CompiledGroup {
             _ => outcome.accepted.as_slice(),
         };
         let group_count = finds.len();
-        if let Some(min) = self.min_finds_per_group {
-            if group_count < min {
-                return Some(FindFailure::Bound {
-                    kind: FindKind::MinPerGroup,
-                    observed: group_count,
-                    bound: min,
-                });
-            }
+        if let Some(min) = self.min_finds_per_group
+            && group_count < min
+        {
+            return Some(FindFailure::Bound {
+                kind: FindKind::MinPerGroup,
+                observed: group_count,
+                bound: min,
+            });
         }
-        if let Some(max) = self.max_finds_per_group {
-            if group_count > max {
-                return Some(FindFailure::Bound {
-                    kind: FindKind::MaxPerGroup,
-                    observed: group_count,
-                    bound: max,
-                });
-            }
+        if let Some(max) = self.max_finds_per_group
+            && group_count > max
+        {
+            return Some(FindFailure::Bound {
+                kind: FindKind::MaxPerGroup,
+                observed: group_count,
+                bound: max,
+            });
         }
         if self.min_finds_per_tag.is_some() || self.max_finds_per_tag.is_some() {
             let mut counts: AHashMap<usize, usize> = AHashMap::new();
@@ -452,23 +452,23 @@ impl CompiledGroup {
             let mut counts: Vec<(usize, usize)> = counts.into_iter().collect();
             counts.sort_unstable();
             for (_tag_idx, count) in counts {
-                if let Some(max) = self.max_finds_per_tag {
-                    if count > max {
-                        return Some(FindFailure::Bound {
-                            kind: FindKind::MaxPerTag,
-                            observed: count,
-                            bound: max,
-                        });
-                    }
+                if let Some(max) = self.max_finds_per_tag
+                    && count > max
+                {
+                    return Some(FindFailure::Bound {
+                        kind: FindKind::MaxPerTag,
+                        observed: count,
+                        bound: max,
+                    });
                 }
-                if let Some(min) = self.min_finds_per_tag {
-                    if count < min {
-                        return Some(FindFailure::Bound {
-                            kind: FindKind::MinPerTag,
-                            observed: count,
-                            bound: min,
-                        });
-                    }
+                if let Some(min) = self.min_finds_per_tag
+                    && count < min
+                {
+                    return Some(FindFailure::Bound {
+                        kind: FindKind::MinPerTag,
+                        observed: count,
+                        bound: min,
+                    });
                 }
             }
         }
@@ -1648,10 +1648,10 @@ fn select_best(accepted: &[TagMatch], group: &CompiledGroup) -> Option<TagMatch>
             .iter()
             .filter(|m| m.tag_idx != best_tag)
             .min_by(|a, b| total_order(a, b));
-        if let Some(runner_up) = runner_up {
-            if runner_up.cost < best.cost + group.delta {
-                return None;
-            }
+        if let Some(runner_up) = runner_up
+            && runner_up.cost < best.cost + group.delta
+        {
+            return None;
         }
     }
     Some(*best)

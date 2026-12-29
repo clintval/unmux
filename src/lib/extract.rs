@@ -896,14 +896,14 @@ mod tests {
             };
             let forward = extract(&span, &read, &hits, &index).unwrap();
             let backward = extract(&span, &flipped, &flipped_hits, &flipped_index).unwrap();
-            if let (Some(forward), Some(backward)) = (&forward, &backward) {
-                if !forward.bases.is_empty() {
-                    assert_eq!(
-                        forward.source.map(mirror),
-                        backward.source,
-                        "{value} {pairs:?}"
-                    );
-                }
+            if let (Some(forward), Some(backward)) = (&forward, &backward)
+                && !forward.bases.is_empty()
+            {
+                assert_eq!(
+                    forward.source.map(mirror),
+                    backward.source,
+                    "{value} {pairs:?}"
+                );
             }
             assert_eq!(unsourced(forward), unsourced(backward), "{value} {pairs:?}");
         };

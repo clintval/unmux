@@ -655,12 +655,11 @@ pub(crate) fn refuse_shared_files<'a>(
 /// Create an output file, making any missing parent directories first. Shared
 /// by every output so each creates its file (and dirs) identically.
 pub(crate) fn create_output_file(path: &Path) -> Result<File> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).with_context(|| {
-                format!("failed to create output directory: {}", parent.display())
-            })?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create output directory: {}", parent.display()))?;
     }
     File::create(path).with_context(|| format!("failed to create output file: {}", path.display()))
 }

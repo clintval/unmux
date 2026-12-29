@@ -2160,13 +2160,13 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
     // wins?), so fail fast naming the conflict.
     let mut next_targets: HashSet<&str> = HashSet::new();
     for group in &plan.groups {
-        if let Some(next) = &group.attrs.next {
-            if !next_targets.insert(next.group.as_str()) {
-                bail!(
-                    "group `{}` is the target of more than one `next=` link; a group may follow only one upstream group",
-                    next.group
-                );
-            }
+        if let Some(next) = &group.attrs.next
+            && !next_targets.insert(next.group.as_str())
+        {
+            bail!(
+                "group `{}` is the target of more than one `next=` link; a group may follow only one upstream group",
+                next.group
+            );
         }
     }
 
@@ -2187,15 +2187,15 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
                 let group = plan.groups.iter().find(|g| g.name == name)?;
                 Some(group.attrs.loc.as_ref()?.file)
             };
-            if let (Some(from_file), Some(to_file)) = (pinned_file(from), pinned_file(to)) {
-                if from_file != to_file {
-                    bail!(
-                        "extract `{}` anchors on `@{from}..@{to}`, but `loc` pins `{from}` to input \
+            if let (Some(from_file), Some(to_file)) = (pinned_file(from), pinned_file(to))
+                && from_file != to_file
+            {
+                bail!(
+                    "extract `{}` anchors on `@{from}..@{to}`, but `loc` pins `{from}` to input \
                          file {from_file} and `{to}` to input file {to_file}; a between-anchors \
                          region lies within one input file",
-                        extract.name
-                    );
-                }
+                    extract.name
+                );
             }
         }
         if let SpanBody::Column { group, column } = &extract.span.body {
@@ -2319,14 +2319,13 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
     // empty string (one file), which is almost always a forgotten `--sample`.
     // (A `--sample-sheet`/`--sample-from-group` always resolves to >=1 target,
     // or errors at load.)
-    if matches!(plan.samples, SampleSpec::None) {
-        if let Some(out) = &plan.out {
-            if out.uses(Placeholder::Sample) || out.uses(Placeholder::SubSample) {
-                bail!(
-                    "`--out` uses `%sample`/`%sub_sample` but no samples are defined; add `--sample`, `--sample-sheet`, or `--sample-from-group` (or remove the placeholder)"
-                );
-            }
-        }
+    if matches!(plan.samples, SampleSpec::None)
+        && let Some(out) = &plan.out
+        && (out.uses(Placeholder::Sample) || out.uses(Placeholder::SubSample))
+    {
+        bail!(
+            "`--out` uses `%sample`/`%sub_sample` but no samples are defined; add `--sample`, `--sample-sheet`, or `--sample-from-group` (or remove the placeholder)"
+        );
     }
 
     Ok(())
@@ -2612,14 +2611,15 @@ fn plan_warnings(plan: &DemuxPlan) -> Vec<String> {
             .iter()
             .find(|tag| tag.tag == name && tag.qual == QualTag::Default)
     };
-    if let (Some(cb), Some(_)) = (default_cy("CB"), default_cy("CR")) {
-        if cb.qual_sep_set && cb.streams.len() >= 2 {
-            warnings.push(
-                "tag `CB` sets `qual-sep`, which applies only to records where `CR` writes no \
+    if let (Some(cb), Some(_)) = (default_cy("CB"), default_cy("CR"))
+        && cb.qual_sep_set
+        && cb.streams.len() >= 2
+    {
+        warnings.push(
+            "tag `CB` sets `qual-sep`, which applies only to records where `CR` writes no \
                  `CY`, since `CY` holds the `CR` qualities on the others"
-                    .to_string(),
-            );
-        }
+                .to_string(),
+        );
     }
 
     // `raw=true` differs from the default only when a stream has a corrected

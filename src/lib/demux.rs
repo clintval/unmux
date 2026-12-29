@@ -806,22 +806,22 @@ fn prereq_for(
     // grammar already rejects two `next=` links to the same group, so at most
     // one carries a relative window).
     for upstream in groups {
-        if let Some(next) = &upstream.attrs.next {
-            if next.group == group.name {
-                upstreams.push(upstream.name.clone());
-                if let Some((lo, hi)) = next.window {
-                    window = Some((upstream.name.clone(), lo, hi));
-                }
+        if let Some(next) = &upstream.attrs.next
+            && next.group == group.name
+        {
+            upstreams.push(upstream.name.clone());
+            if let Some((lo, hi)) = next.window {
+                window = Some((upstream.name.clone(), lo, hi));
             }
         }
     }
     // This group's own `prev=` is an additional prerequisite (deduped against a
     // `next=` source that names the same group, since `next`/`prev` are
     // symmetric expressions of one edge).
-    if let Some(prev) = &group.attrs.prev {
-        if !upstreams.contains(prev) {
-            upstreams.push(prev.clone());
-        }
+    if let Some(prev) = &group.attrs.prev
+        && !upstreams.contains(prev)
+    {
+        upstreams.push(prev.clone());
     }
     // A `match=` group matches the joined value of named `--extract` streams,
     // so every group those streams anchor on must have matched first. Without
@@ -2293,25 +2293,24 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         None
     };
 
-    if is_read_group_split {
-        if let Some(pattern) = &plan.out {
-            if pattern.uses(Placeholder::Sample) || pattern.uses(Placeholder::SubSample) {
-                let mut by_path: HashMap<PathBuf, Vec<String>> = HashMap::new();
-                for target in routing.targets() {
-                    for path in out_paths(pattern, &pool, Some(target), 1, &input_formats)? {
-                        by_path.entry(path).or_default().push(target.label());
-                    }
-                }
-                for (path, labels) in &by_path {
-                    if labels.len() > 1 {
-                        log::warn!(
-                            "targets {} merge into one file `{}`; add a placeholder such as \
+    if is_read_group_split
+        && let Some(pattern) = &plan.out
+        && (pattern.uses(Placeholder::Sample) || pattern.uses(Placeholder::SubSample))
+    {
+        let mut by_path: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        for target in routing.targets() {
+            for path in out_paths(pattern, &pool, Some(target), 1, &input_formats)? {
+                by_path.entry(path).or_default().push(target.label());
+            }
+        }
+        for (path, labels) in &by_path {
+            if labels.len() > 1 {
+                log::warn!(
+                    "targets {} merge into one file `{}`; add a placeholder such as \
                              %sub_sample to separate them",
-                            labels.join(", "),
-                            path.display()
-                        );
-                    }
-                }
+                    labels.join(", "),
+                    path.display()
+                );
             }
         }
     }
@@ -2754,12 +2753,12 @@ fn match_fragment(
         Some(_) => tag_finds(&hits),
         None => TagFinds::new(),
     };
-    if let Some((group, reason)) = failed {
-        if engine.routing.removal(&hits, &unsettled).is_none() {
-            // The QC slug lists the groups that matched before the failed one.
-            hits[group..].fill(None);
-            return Ok((FragmentMatch::Unassigned { reason, hits }, tags));
-        }
+    if let Some((group, reason)) = failed
+        && engine.routing.removal(&hits, &unsettled).is_none()
+    {
+        // The QC slug lists the groups that matched before the failed one.
+        hits[group..].fill(None);
+        return Ok((FragmentMatch::Unassigned { reason, hits }, tags));
     }
     Ok((FragmentMatch::Routed { hits, unsettled }, tags))
 }
@@ -3348,14 +3347,12 @@ fn frac_bases(engine: &Engine, segments: &[Segment], hits: &GroupHits) -> Result
     let routed = engine.routed_streams;
     let mut covered: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
     for spec in &plan.extracts {
-        if routed.contains(spec.name.as_str()) {
-            if let Some((file, start, end)) =
+        if routed.contains(spec.name.as_str())
+            && let Some((file, start, end)) =
                 span_range(&spec.span, segments, hits, engine.group_index)?
-            {
-                if end > start {
-                    covered.entry(file).or_default().push((start, end));
-                }
-            }
+            && end > start
+        {
+            covered.entry(file).or_default().push((start, end));
         }
     }
     let mut denominator = 0u64;
@@ -3390,10 +3387,10 @@ fn union_len(intervals: &[(usize, usize)]) -> usize {
 /// from the header).
 fn match_read_group(rg_to_idx: &HashMap<Vec<u8>, usize>, fragment: &Fragment) -> Option<usize> {
     for record in &fragment.records {
-        if let Some(data) = &record.tags {
-            if let Some(Value::String(rg)) = data.get(&Tag::READ_GROUP) {
-                return rg_to_idx.get(AsRef::<[u8]>::as_ref(rg)).copied();
-            }
+        if let Some(data) = &record.tags
+            && let Some(Value::String(rg)) = data.get(&Tag::READ_GROUP)
+        {
+            return rg_to_idx.get(AsRef::<[u8]>::as_ref(rg)).copied();
         }
     }
     None
@@ -3662,10 +3659,10 @@ fn extract_stream(
     let Some(mut extracted) = extract(&spec.span, segments, hits, engine.group_index)? else {
         return Ok(None);
     };
-    if let SpanBody::AnchorMatch { group } = &spec.span.body {
-        if let Some(canonical) = canonical_correction(engine, hits, group) {
-            extracted.corrected = Some(corrected_form(&extracted, canonical));
-        }
+    if let SpanBody::AnchorMatch { group } = &spec.span.body
+        && let Some(canonical) = canonical_correction(engine, hits, group)
+    {
+        extracted.corrected = Some(corrected_form(&extracted, canonical));
     }
     Ok(Some(extracted))
 }

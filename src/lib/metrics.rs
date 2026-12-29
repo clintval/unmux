@@ -566,12 +566,11 @@ fn tsv_writer(path: &Path) -> Result<csv::Writer<BufWriter<File>>> {
 
 /// Create a buffered TSV writer at `path`, creating missing parent directories.
 fn create(path: &Path) -> Result<BufWriter<File>> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).with_context(|| {
-                format!("failed to create metrics directory: {}", parent.display())
-            })?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create metrics directory: {}", parent.display()))?;
     }
     let file = File::create(path)
         .with_context(|| format!("failed to create metrics file: {}", path.display()))?;

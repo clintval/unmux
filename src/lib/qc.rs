@@ -119,11 +119,11 @@ fn push_groups(out: &mut String, groups: &[CompiledGroup], hits: &GroupHits, seg
             out.push(':');
             out.push_str(&span.end.to_string());
             out.push('"');
-            if let Some(seg) = segments.get(span.file) {
-                if let Some(obs) = seg.get(span.start..span.end) {
-                    out.push(',');
-                    push_member_str(out, "obs", &String::from_utf8_lossy(obs));
-                }
+            if let Some(seg) = segments.get(span.file)
+                && let Some(obs) = seg.get(span.start..span.end)
+            {
+                out.push(',');
+                push_member_str(out, "obs", &String::from_utf8_lossy(obs));
             }
         }
         out.push_str(",\"sub\":");

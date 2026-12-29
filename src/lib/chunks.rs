@@ -73,10 +73,10 @@ pub(crate) struct ChunkReader {
 
 impl BufRead for ChunkReader {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        if self.at == self.data.len() {
-            if let Some(error) = self.error.take() {
-                return Err(error);
-            }
+        if self.at == self.data.len()
+            && let Some(error) = self.error.take()
+        {
+            return Err(error);
         }
         Ok(&self.data[self.at..])
     }

@@ -150,19 +150,18 @@ impl References {
             ));
         };
         if let (Some(actual), Some(length)) = (reference.lengths.get(name), self.lengths.get(name))
+            && actual < length
         {
-            if actual < length {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "reference sequence `{}` is {actual} bases in the --reference FASTA but \
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "reference sequence `{}` is {actual} bases in the --reference FASTA but \
                          {length} in the @SQ header of CRAM input {}; pass the FASTA it was \
                          written against",
-                        String::from_utf8_lossy(name),
-                        self.path.display()
-                    ),
-                ));
-            }
+                    String::from_utf8_lossy(name),
+                    self.path.display()
+                ),
+            ));
         }
         reference.bases(name, interval)
     }

@@ -416,13 +416,12 @@ impl Routing {
                             (self.routes[taker].target != *target)
                                 .then_some((candidate, Shadowed { taker, loser, tags }))
                         });
-                    if let Some((candidate, shadowed)) = lost {
-                        if found[loser]
+                    if let Some((candidate, shadowed)) = lost
+                        && found[loser]
                             .as_ref()
                             .is_none_or(|(known, _)| candidate < *known)
-                        {
-                            found[loser] = Some((candidate, shadowed));
-                        }
+                    {
+                        found[loser] = Some((candidate, shadowed));
                     }
                 }
             }
