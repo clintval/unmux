@@ -176,6 +176,36 @@ fn read_groups_have_no_rows_and_supplementary_alignments_do_not_count() {
     );
 }
 
+#[rstest]
+#[case::the_only_use_of_a_group("--group a={ACGT} --group a::loc=0:0:4", &["ACGT\tACGT\t1\t1\t0"])]
+#[case::mode_all_keeps_one_tag("--group a={x=ACGT,y=GATT} --group a::mode=all", &["x\tACGT\t1\t1\t0", "y\tGATT\t0\t0\t0"])]
+#[case::a_failed_find_constraint("--group a={x=ACGT,y=GATT} --group a::mode=all,findOne=true", &["x\tACGT\t0\t0\t0", "y\tGATT\t0\t0\t0"])]
+#[case::a_truncated_tag("--group a={x=CCCCACGT} --group a::loc=0:0:8,partial5=4", &["x\tCCCCACGT\t1\t1\t0"])]
+#[case::a_link_to_a_group_that_failed("--group a={x=CCCC} --group a::loc=0:0:4,next=b:0-4 --group b={y=GATT}", &["x\tCCCC\t0\t0\t0", "y\tGATT\t0\t0\t0"])]
+fn a_read_counts_for_the_tag_a_group_matched(#[case] groups: &str, #[case] expected: &[&str]) {
+    let dir = directory(&[("ACGT", "")], 1);
+    let rows = per_tag(dir.path(), &format!("r1.fq {groups} --out out.sam"));
+    let columns = |row: &String| {
+        row.split('\t')
+            .skip(2)
+            .take(5)
+            .collect::<Vec<_>>()
+            .join("\t")
+    };
+    assert_eq!(rows.iter().map(columns).collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn counting_is_a_use_of_a_group() {
+    let dir = directory(&PAIRS, 1);
+    let args = "r1.fq --group a=tags.tsv --out out.sam";
+    let warning = predicates::str::contains("nothing consumes its matches");
+    unmux(dir.path(), args).success().stderr(warning.clone());
+    unmux(dir.path(), &format!("{args} --metrics-per-tag p.tsv"))
+        .success()
+        .stderr(predicates::prelude::PredicateBooleanExt::not(warning));
+}
+
 #[test]
 fn an_empty_input_has_rows_of_zeros() {
     let dir = directory(&[], 1);

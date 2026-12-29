@@ -2508,7 +2508,7 @@ fn plan_warnings(plan: &DemuxPlan) -> Vec<String> {
     let unused: Vec<&str> = plan
         .groups
         .iter()
-        .filter(|group| !consumers.consume(plan, group))
+        .filter(|group| plan.metrics_per_tag.is_none() && !consumers.consume(plan, group))
         .map(|group| group.name.as_str())
         .collect();
 
