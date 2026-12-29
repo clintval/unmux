@@ -625,6 +625,8 @@ pub struct DemuxPlan {
     /// `--metrics-summary` TSV path pattern. Pool-level file, so only `%pool`
     /// is valid.
     pub metrics_summary: Option<OutputPattern>,
+    /// `--metrics-per-tag` TSV path pattern; only `%pool` is valid.
+    pub metrics_per_tag: Option<OutputPattern>,
     /// `--metrics-unassigned` TSV path pattern; only `%pool` is valid.
     pub metrics_unassigned: Option<OutputPattern>,
     /// `--per-record`: disable auto pair-detection.
@@ -694,6 +696,10 @@ pub fn parse_demux(args: &DemuxArgs) -> Result<DemuxPlan> {
         metrics_summary: parse_metrics_pattern(
             args.metrics_summary.as_deref(),
             "--metrics-summary",
+        )?,
+        metrics_per_tag: parse_metrics_pattern(
+            args.metrics_per_tag.as_deref(),
+            "--metrics-per-tag",
         )?,
         metrics_unassigned: parse_metrics_pattern(
             args.metrics_unassigned.as_deref(),
@@ -2791,6 +2797,7 @@ mod tests {
             out: None,
             unassigned: None,
             metrics_per_sample: None,
+            metrics_per_tag: None,
             metrics_summary: None,
             metrics_unassigned: None,
             qc_tag: None,
