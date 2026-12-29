@@ -971,9 +971,9 @@ samtools view -h sampleA.unmapped.bam \
 - A pair whose UMIs are not both on the list gets neither `RX` nor `OX`.
 - Add `--metrics-per-tag` to count how often each UMI on the list was read, exactly and with edits.
 
-In some kits, a T follows each UMI except for those that already end in T, so the insert starts at one of two positions. Put an `N` in the list where that T goes, and start each insert where its match ends:
+In some kits, a T follows each UMI except for those that already end in T, so the insert starts at one of two positions. Put an `N` in the list where that T goes, and start each insert where its match ends. Only `--trim-adapters` cuts off what comes after the insert:
 
-<img src=".github/img/duplex-umis-trimmed.svg" width="100%" alt="A duplex read pair with a short insert. Each read runs through the insert into the other read's UMI and the adapter, and both are cut off.">
+<img src=".github/img/duplex-umis-trimmed.svg" width="100%" alt="A duplex read pair with a short insert. Each read runs through the insert into the other read's UMI and the adapter, and --trim-adapters cuts both off.">
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
