@@ -1647,7 +1647,7 @@ fn out_layout(
     let multi_fastx = plan
         .out
         .as_ref()
-        .filter(|_| !is_alignment && body_count > 1);
+        .filter(|_| !is_alignment && body_count > 1 && path(Some(1)).is_some());
     let dests = match multi_fastx {
         Some(pattern) if !pattern.uses(Placeholder::Ordinal) => Err(format!(
             "unmux: multi-read FASTX output needs the %ordinal placeholder in --out to \
