@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use chelae_lib::adapter_db::{expand_kit_name, KitAdapter, ALL_KITS};
 use chelae_lib::overlap::{
     build_adapter_set, Adapter, AdapterSet, InsertEnds, InsertSearch, KitVotes, LearningTally,
@@ -146,7 +146,7 @@ impl Search {
 impl<'a> Trimmer<'a> {
     /// A trimmer for two templates if `paired`, whose reads come in the other order if `reversed`.
     pub fn new(spec: &'a TrimAdapters, paired: bool, reversed: bool) -> Result<Self> {
-        let given = given_adapters(spec)?;
+        let given = given_adapters(spec);
         let every = [EVERY_KIT.to_string()];
         let kits = match &spec.kits {
             TrimKits::Listed(kits) if !paired => kits.as_slice(),
@@ -344,21 +344,8 @@ fn with_records(kit: &str, records: u64) -> String {
 }
 
 /// The adapters given by sequence: those for the first template, then those for the second.
-fn given_adapters(spec: &TrimAdapters) -> Result<AdapterSet> {
+fn given_adapters(spec: &TrimAdapters) -> AdapterSet {
     let mut adapters = AdapterSet::default();
-    if let Some(path) = &spec.fasta {
-        let option = || format!("--trim-adapters fasta={}", path.display());
-        adapters = build_adapter_set(&[], &spec.fasta, &[], 2).with_context(option)?;
-        ensure!(
-            !adapters.is_empty(),
-            "{}: no adapters in the file",
-            option()
-        );
-        for adapter in &adapters.r1 {
-            let bases = String::from_utf8_lossy(&adapter.bytes);
-            check_adapter(&bases).with_context(option)?;
-        }
-    }
     for (adapters, given) in [&mut adapters.r1, &mut adapters.r2]
         .into_iter()
         .zip(&spec.adapters)
@@ -368,7 +355,7 @@ fn given_adapters(spec: &TrimAdapters) -> Result<AdapterSet> {
             .map(|seq| seq.to_ascii_uppercase().into_bytes());
         adapters.extend(given.map(Adapter::new));
     }
-    Ok(adapters)
+    adapters
 }
 
 /// Refuse an adapter that would match by chance, or never.
@@ -428,7 +415,6 @@ mod tests {
                 kit => TrimKits::Listed(vec![kit.to_string()]),
             },
             adapters: [None, None],
-            fasta: None,
             min_overlap: 30,
             max_mismatch: 0.1,
             fpr: 1e-4,

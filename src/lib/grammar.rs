@@ -376,8 +376,6 @@ pub struct TrimAdapters {
     pub kits: TrimKits,
     /// `TEMPLATE=`: the 3' adapter of each template's read, in template order.
     pub adapters: [Option<String>; 2],
-    /// `fasta=`: adapters to look for in both reads.
-    pub fasta: Option<PathBuf>,
     /// `minOverlap=`: shortest overlap between mates to accept.
     pub min_overlap: usize,
     /// `maxMismatch=`: highest mismatch rate in the overlap.
@@ -1452,10 +1450,6 @@ fn parse_trim_adapters(specs: &[String], templates: &[Template]) -> Result<Optio
                 .collect::<Result<_>>()?,
         ),
     };
-    let fasta = match values.remove("fasta") {
-        Some(path) => Some(PathBuf::from(decode_percent(path)?)),
-        None => None,
-    };
     let mut count = |key: &str, default| match values.remove(key) {
         Some(value) => value.parse::<usize>().ok().with_context(|| {
             format!("invalid --trim-adapters `{key}` value {value:?} (expected a whole number)")
@@ -1507,16 +1501,15 @@ fn parse_trim_adapters(specs: &[String], templates: &[Template]) -> Result<Optio
             *adapter = Some(seq.to_string());
         }
     }
-    if kits == TrimKits::Listed(Vec::new()) && adapters == [None, None] && fasta.is_none() {
+    if kits == TrimKits::Listed(Vec::new()) && adapters == [None, None] {
         bail!(
-            "--trim-adapters needs an adapter: set kit=, fasta=, or {}=",
+            "--trim-adapters needs an adapter: set kit= or {}=",
             names.join("= or ")
         );
     }
     Ok(Some(TrimAdapters {
         kits,
         adapters,
-        fasta,
         min_overlap,
         max_mismatch,
         fpr,
@@ -5035,7 +5028,6 @@ mod tests {
         let auto = TrimAdapters {
             kits: TrimKits::Auto,
             adapters: [None, None],
-            fasta: None,
             min_overlap: 30,
             max_mismatch: 0.1,
             fpr: 1e-4,
@@ -5044,14 +5036,13 @@ mod tests {
         assert_eq!(trim_specs(&["kit=auto"]).unwrap(), Some(auto.clone()));
         let every = trim_specs(&[
             "kit=truseq+nextera, gdna=TTGGTTACTTGG,cdna=ACGTACGTACGT",
-            "fasta=a%2Cb.fa,minOverlap=20,maxMismatch=0.2,fpr=0.01,minLength=20",
+            "minOverlap=20,maxMismatch=0.2,fpr=0.01,minLength=20",
         ]);
         assert_eq!(
             every.unwrap(),
             Some(TrimAdapters {
                 kits: TrimKits::Listed(vec!["truseq".to_string(), "nextera".to_string()]),
                 adapters: ["ACGTACGTACGT", "TTGGTTACTTGG"].map(|seq| Some(seq.to_string())),
-                fasta: Some(PathBuf::from("a,b.fa")),
                 min_overlap: 20,
                 max_mismatch: 0.2,
                 fpr: 0.01,

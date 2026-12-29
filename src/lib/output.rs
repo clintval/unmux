@@ -656,8 +656,6 @@ pub enum InputOrigin {
     Reads(usize),
     /// The tag file of a `--group`.
     TagFile(String),
-    /// The `--trim-adapters` FASTA.
-    Adapters,
     /// The `--sample-sheet`.
     SampleSheet,
     /// The `--reference` FASTA.
@@ -671,7 +669,6 @@ impl std::fmt::Display for InputOrigin {
         match self {
             Self::Reads(index) => write!(f, "input {index}"),
             Self::TagFile(group) => write!(f, "the tag file of group {group}"),
-            Self::Adapters => f.write_str("the adapter FASTA"),
             Self::SampleSheet => f.write_str("the sample sheet"),
             Self::Reference => f.write_str("the reference"),
             Self::ReferenceIndex => f.write_str("the reference index"),

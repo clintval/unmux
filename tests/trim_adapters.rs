@@ -229,13 +229,8 @@ fn whole_reads_are_trimmed_without_a_template() {
 fn a_lone_read_is_trimmed_by_sequence() {
     let insert = bases(7, 60);
     let dir = directory(&[pair("", &insert, "")]);
-    fs::write(dir.path().join("a.fa"), format!(">a\n{TRUSEQ_R1}\n")).unwrap();
     let r1 = &TRUSEQ_R1[..20];
-    for adapter in [
-        "kit=truseq".to_string(),
-        format!("0={r1}"),
-        "fasta=a.fa".to_string(),
-    ] {
+    for adapter in ["kit=truseq".to_string(), format!("0={r1}")] {
         unmux(
             dir.path(),
             &format!("r1.fq --trim-adapters {adapter} --out out.sam"),
@@ -448,17 +443,6 @@ fn records_that_keep_an_alignment_are_refused() {
 }
 
 #[test]
-fn an_output_over_the_adapter_fasta_is_refused() {
-    let dir = directory(&[pair("", &bases(3, 40), "")]);
-    fs::write(dir.path().join("a.fa"), format!(">a\n{TRUSEQ_R1}\n")).unwrap();
-    let args = "r1.fq r2.fq --trim-adapters fasta=a.fa --out a.fa";
-    let error = failure(dir.path(), args);
-    assert!(error.contains("adapter FASTA"), "{error}");
-    let fasta = fs::read_to_string(dir.path().join("a.fa")).unwrap();
-    assert_eq!(fasta, format!(">a\n{TRUSEQ_R1}\n"));
-}
-
-#[test]
 fn records_past_those_learned_from_keep_their_order_for_any_thread_count() {
     let pairs: Vec<_> = (0..66_000)
         .map(|index| {
@@ -550,11 +534,6 @@ fn a_lone_template_warns_when_it_ends_in_the_other_reads_start() {
 #[test]
 fn adapters_that_would_match_by_chance_or_never_are_refused() {
     let dir = directory(&[pair("", &bases(3, 40), "")]);
-    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
-    write("empty.fa", "");
-    write("short.fa", ">long\nAGATCGGAAGAGC\n>short\nAGATC\n");
-    write("codes.fa", ">codes\nNNNNAGATCGGAAGAGC\n");
-    write("bad.fa", ">bad\nAGATCZZ\n");
     let (short, codes, share) = (
         "an adapter needs at least 12 bases",
         "the first 16 bases of an adapter can only be A, C, G, or T",
@@ -570,20 +549,6 @@ fn adapters_that_would_match_by_chance_or_never_are_refused() {
         ("0=AGATCGGNNNNNNNNNNNNN".to_string(), codes.to_string()),
         ("0=CATTRCATGACCGTAAGC".to_string(), codes.to_string()),
         (format!("0={sixteen}NNNNNN"), share.to_string()),
-        ("fasta=short.fa".to_string(), format!("AGATC: {short}")),
-        (
-            "fasta=codes.fa".to_string(),
-            format!("NNNNAGATCGGAAGAGC: {codes}"),
-        ),
-        (
-            "fasta=empty.fa".to_string(),
-            "fasta=empty.fa: no adapters".to_string(),
-        ),
-        ("fasta=bad.fa".to_string(), "(sequence AGATCZZ)".to_string()),
-        (
-            "fasta=none.fa".to_string(),
-            "--trim-adapters fasta=none.fa".to_string(),
-        ),
     ] {
         for inputs in ["r1.fq", "r1.fq r2.fq"] {
             let args = format!("{inputs} --trim-adapters {adapter} --out out.sam");
@@ -707,21 +672,6 @@ fn a_kit_that_is_not_set_is_reported() {
     let few = directory(&(1..=9).map(truseq).collect::<Vec<_>>());
     let args = "r1.fq r2.fq --trim-adapters kit=nextera --out out.sam";
     assert!(!success(few.path(), args).contains("from other kits"));
-}
-
-#[test]
-fn an_adapter_fasta_can_be_a_pipe() {
-    let adapter = "CATTGCATGACCGTAAGCTTCCA";
-    let dir = directory(&[pair_of([adapter; 2], "", &bases(3, 20), "")]);
-    Command::cargo_bin("unmux")
-        .unwrap()
-        .current_dir(dir.path())
-        .args(["r1.fq", "r2.fq", "--out", "out.sam", "--trim-adapters"])
-        .arg("kit=auto,fasta=/dev/stdin")
-        .write_stdin(format!(">a\n{adapter}\n"))
-        .assert()
-        .success();
-    assert_eq!(lengths(dir.path(), "out.sam"), [20, 20]);
 }
 
 #[test]

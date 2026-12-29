@@ -459,7 +459,6 @@ struct DemuxCmd {
     ///                        it appears in the read: 12 bases or more, with
     ///                        only A, C, G, and T in the first 16
     ///   0=CATTGCATGACCG      the same for file 0, if there is no `--template`
-    ///   fasta=adapters.fa    your own adapters for any read
     ///   minLength=0          shortest template to keep (default: 0)
     ///   minOverlap=30        shortest insert to find by lining up the reads,
     ///                        technical sequences included (default: 30); if

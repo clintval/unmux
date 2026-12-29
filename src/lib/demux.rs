@@ -1372,13 +1372,6 @@ fn read_files(plan: &DemuxPlan) -> Vec<(PathBuf, crate::output::InputOrigin)> {
             files.push((path.clone(), InputOrigin::TagFile(group.name.clone())));
         }
     }
-    if let Some(fasta) = plan
-        .trim_adapters
-        .as_ref()
-        .and_then(|trim| trim.fasta.clone())
-    {
-        files.push((fasta, InputOrigin::Adapters));
-    }
     if let SampleSpec::Sheet(path, _) = &plan.samples {
         files.push((path.clone(), InputOrigin::SampleSheet));
     }
