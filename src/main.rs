@@ -614,6 +614,27 @@ struct DemuxCmd {
     )]
     metrics_per_sample: Option<PathBuf>,
 
+    /// Per-tag metrics TSV with one data row per tag of each group.
+    ///
+    /// Counts each read once per group, for the tag that the group matched,
+    /// by the bases substituted, inserted, or deleted. A read pair is one
+    /// read. A tag with no reads has a row of zeros.
+    ///
+    /// A read still counts if another group failed or a `--remove` rule
+    /// removed it. It does not count in a group that failed its own find
+    /// constraints or tied between two tags, or whose `next` or `prev` group
+    /// did not match. Bases cut off under `partial5` or `partial3` are not
+    /// edits.
+    ///
+    /// The id of an inline tag without one is its sequence. An `@RG` group
+    /// has no sequences to match, so it has no rows.
+    ///
+    /// Only `%pool` is a valid path placeholder.
+    ///
+    ///   --metrics-per-tag %pool.unmux.per_tag.tsv
+    #[arg(long = "metrics-per-tag", value_name = "PATTERN", verbatim_doc_comment)]
+    metrics_per_tag: Option<PathBuf>,
+
     /// Pool-level summary metrics TSV.
     ///
     /// Only `%pool` is a valid path placeholder.
@@ -956,6 +977,7 @@ fn demux_args(cmd: DemuxCmd, command_line: Option<String>) -> DemuxArgs {
         out: cmd.out,
         unassigned: cmd.unassigned,
         metrics_per_sample: cmd.metrics_per_sample,
+        metrics_per_tag: cmd.metrics_per_tag,
         metrics_summary: cmd.metrics_summary,
         metrics_unassigned: cmd.metrics_unassigned,
         qc_tag: cmd.qc_tag,

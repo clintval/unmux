@@ -51,7 +51,7 @@ use crate::matcher::{
     match_verdict, match_verdict_after, search_patterns, CompiledGroup, GroupVerdict, MatchStrand,
     Prereq, RelativeWindow, Scratch,
 };
-use crate::metrics::Metrics;
+use crate::metrics::{Metrics, TagFind, TagFinds};
 use crate::output::{
     alignment_header, build_tag_data, check_output_collisions, default_read_group_header,
     insert_string_tag, is_header_text, lacks_qualities, on_input, qual_tag_name, read_group_header,
@@ -122,6 +122,8 @@ pub struct DemuxArgs {
     /// the path may use `%pool` (the only valid placeholder;
     /// `%sample`/`%sub_sample`/`%ordinal`/`%source` are rejected fail-fast).
     pub metrics_per_sample: Option<PathBuf>,
+    /// `--metrics-per-tag`: match counts of each tag of each group; only `%pool` is valid.
+    pub metrics_per_tag: Option<PathBuf>,
     /// `--metrics-summary`: pool-level summary metrics TSV (`pool` + wide
     /// metric columns; one row per pool; headered, concatenable). The path may
     /// use `%pool` (the only valid placeholder).
@@ -1338,6 +1340,7 @@ fn check_outputs(
     let mut outputs = labeled_dests(plan, routing, pool, input_formats, fragment_width)?;
     for (pattern, option) in [
         (&plan.metrics_per_sample, "--metrics-per-sample"),
+        (&plan.metrics_per_tag, "--metrics-per-tag"),
         (&plan.metrics_summary, "--metrics-summary"),
         (&plan.metrics_unassigned, "--metrics-unassigned"),
     ] {
@@ -2385,6 +2388,7 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     }
     let metrics_paths: Vec<PathBuf> = [
         &plan.metrics_per_sample,
+        &plan.metrics_per_tag,
         &plan.metrics_summary,
         &plan.metrics_unassigned,
     ]
@@ -2504,6 +2508,16 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     if let Some(pattern) = &plan.metrics_per_sample {
         metrics.write_per_sample_tsv(staged.path(&resolve_metrics_path(pattern, &pool)))?;
     }
+    if let Some(pattern) = &plan.metrics_per_tag {
+        let path = resolve_metrics_path(pattern, &pool);
+        let matched = plan
+            .groups
+            .iter()
+            .filter(|group| !matches!(group.source, GroupSource::ReadGroup(_)))
+            .map(|group| &group.name)
+            .map(|name| (group_index[name], name.as_str(), &tag_sets[name]));
+        metrics.write_per_tag_tsv(staged.path(&path), matched)?;
+    }
     if let Some(pattern) = &plan.metrics_summary {
         metrics.write_summary_tsv(staged.path(&resolve_metrics_path(pattern, &pool)))?;
     }
@@ -2622,6 +2636,8 @@ struct Prepared {
     writes: Vec<PreparedWrite>,
     /// The per-base tags its `--template` bodies left out.
     dropped: PerBaseTags,
+    /// The tags it matched, for `--metrics-per-tag`.
+    tags: TagFinds,
 }
 
 /// The result of assembling a routed record's body: the writes to issue with the
@@ -2641,7 +2657,7 @@ fn match_fragment(
     engine: &Engine,
     scratch: &mut Scratch,
     fragment: &Fragment,
-) -> Result<FragmentMatch> {
+) -> Result<(FragmentMatch, TagFinds)> {
     let base_segments: SmallVec<[&[u8]; 4]> = fragment
         .records
         .iter()
@@ -2667,7 +2683,10 @@ fn match_fragment(
     // relative `next` link windows the downstream search; a bare `next`/`prev`
     // link skips the downstream group when the upstream did not match).
     for (idx, group) in engine.groups.iter().enumerate() {
-        if failed.is_some() && !engine.routing.may_remove(&hits, &unsettled, idx) {
+        if failed.is_some()
+            && engine.plan.metrics_per_tag.is_none()
+            && !engine.routing.may_remove(&hits, &unsettled, idx)
+        {
             break;
         }
         if let Some(rg_to_idx) = &group.read_group {
@@ -2729,14 +2748,31 @@ fn match_fragment(
         }
     }
 
+    let tags = match engine.plan.metrics_per_tag {
+        Some(_) => tag_finds(&hits),
+        None => TagFinds::new(),
+    };
     if let Some((group, reason)) = failed {
         if engine.routing.removal(&hits, &unsettled).is_none() {
             // The QC slug lists the groups that matched before the failed one.
             hits[group..].fill(None);
-            return Ok(FragmentMatch::Unassigned { reason, hits });
+            return Ok((FragmentMatch::Unassigned { reason, hits }, tags));
         }
     }
-    Ok(FragmentMatch::Routed { hits, unsettled })
+    Ok((FragmentMatch::Routed { hits, unsettled }, tags))
+}
+
+/// The tag that each group matched, for the groups that did.
+fn tag_finds(hits: &GroupHits) -> TagFinds {
+    let hits = hits.iter().enumerate();
+    hits.filter_map(|(group, hit)| {
+        hit.as_ref().map(|hit| TagFind {
+            group,
+            tag: hit.tag_idx,
+            edits: hit.subs + hit.indels,
+        })
+    })
+    .collect()
 }
 
 /// The full per-record worker stage: match every group, then
@@ -2749,8 +2785,9 @@ fn process_fragment(
     scratch: &mut Scratch,
     fragment: &Fragment,
 ) -> Result<Prepared> {
-    let fmatch = match_fragment(engine, scratch, fragment)?;
+    let (fmatch, tags) = match_fragment(engine, scratch, fragment)?;
     let mut prepared = prepare(engine, fragment, fmatch)?;
+    prepared.tags = tags;
     if is_non_primary(fragment) {
         prepared.tally = Tally::NonPrimary;
         let destinations = &engine.destinations.list;
@@ -2825,6 +2862,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
                 tally: Tally::Unassigned(reason),
                 writes,
                 dropped: PerBaseTags::default(),
+                tags: TagFinds::new(),
             });
         }
         FragmentMatch::Routed { hits, unsettled } => (hits, unsettled),
@@ -2878,6 +2916,7 @@ fn prepare(engine: &Engine, fragment: &Fragment, fmatch: FragmentMatch) -> Resul
         tally,
         writes,
         dropped,
+        tags: TagFinds::new(),
     })
 }
 
@@ -2897,6 +2936,7 @@ fn tally(metrics: &mut Metrics, prepared: &Prepared) {
     if !matches!(prepared.tally, Tally::NonPrimary) {
         metrics.record_processed();
         metrics.record_read_lengths(prepared.lengths.iter().copied());
+        metrics.record_tags(&prepared.tags);
     }
     match &prepared.tally {
         Tally::Unassigned(reason) => metrics.record_unassigned(reason),
@@ -4356,6 +4396,7 @@ mod tests {
             out: None,
             unassigned: None,
             metrics_per_sample: None,
+            metrics_per_tag: None,
             metrics_summary: None,
             metrics_unassigned: None,
             qc_tag: None,

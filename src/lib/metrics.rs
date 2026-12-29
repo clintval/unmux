@@ -1,6 +1,7 @@
 //! Demux metrics: per-fan-out-target and pool-level record counts plus
 //! `frac_bases_unextracted`, written as headered, concatenable TSVs
 //! (`--metrics-per-sample` / `--metrics-summary`) and always logged to stderr,
+//! match counts of each tag of each group (`--metrics-per-tag`),
 //! and unassigned record counts by reason (`--metrics-unassigned`): a find bound
 //! or `nearest_tie` with its group, `missing_stream` or `short_stream` with its
 //! stream, or `no_sample`.
@@ -15,14 +16,17 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
+use ahash::AHashMap;
 use anyhow::{Context, Result};
 use csv::{Terminator, WriterBuilder};
 use serde::Serialize;
+use smallvec::SmallVec;
 use thousands::Separable;
 
 use crate::fanout::Target;
 use crate::matcher::{CompiledGroup, FindFailure, FindKind};
 use crate::qc::Unassigned;
+use crate::tags::{TagEntry, TagSet};
 
 /// One `--metrics-unassigned` row's reason; the derived order is the row order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,6 +82,20 @@ struct TargetTally {
     unextracted_bases: u64,
 }
 
+/// A tag that a group matched in one record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TagFind {
+    /// The group's canonical index.
+    pub group: usize,
+    /// The tag's index in the group.
+    pub tag: usize,
+    /// The bases substituted, inserted, or deleted.
+    pub edits: usize,
+}
+
+/// The tags that the groups matched in one record, empty without `--metrics-per-tag`.
+pub type TagFinds = SmallVec<[TagFind; 4]>;
+
 /// Accumulated demux metrics for one run.
 pub struct Metrics {
     pool: String,
@@ -87,6 +105,7 @@ pub struct Metrics {
     pass_through: u64,
     unassigned: u64,
     unassigned_by_reason: BTreeMap<UnassignedReason, u64>,
+    tags: AHashMap<TagFind, u64>,
     removed: u64,
     non_primary: u64,
     retained_denominator_bases: u64,
@@ -109,6 +128,7 @@ impl Metrics {
             pass_through: 0,
             unassigned: 0,
             unassigned_by_reason: BTreeMap::new(),
+            tags: AHashMap::new(),
             removed: 0,
             non_primary: 0,
             retained_denominator_bases: 0,
@@ -138,6 +158,9 @@ impl Metrics {
         self.unassigned += batch.unassigned;
         for (reason, reads) in &batch.unassigned_by_reason {
             *self.unassigned_by_reason.entry(reason.clone()).or_default() += reads;
+        }
+        for (&find, reads) in &batch.tags {
+            *self.tags.entry(find).or_default() += reads;
         }
         self.removed += batch.removed;
         self.non_primary += batch.non_primary;
@@ -216,6 +239,13 @@ impl Metrics {
             .or_default() += 1;
     }
 
+    /// Count the tags that the groups matched in a record.
+    pub fn record_tags(&mut self, tags: &[TagFind]) {
+        for &find in tags {
+            *self.tags.entry(find).or_default() += 1;
+        }
+    }
+
     /// Count a secondary or supplementary record passed through by an aligned
     /// `@RG` split; it is logged but left out of every other count.
     pub fn record_non_primary(&mut self) {
@@ -263,6 +293,46 @@ impl Metrics {
                     frac_bases_unextracted: frac(tally.unextracted_bases, tally.denominator_bases),
                 })
                 .context("failed to write a per-sample metrics row")?;
+        }
+        writer.flush().context("failed to flush metrics")
+    }
+
+    /// Write the per-tag TSV, one row per tag of each group, given as its index, name, and tags.
+    pub fn write_per_tag_tsv<'a>(
+        &self,
+        path: &Path,
+        groups: impl Iterator<Item = (usize, &'a str, &'a TagSet)>,
+    ) -> Result<()> {
+        let mut by_edits: AHashMap<(usize, usize), [u64; 4]> = AHashMap::new();
+        for (find, reads) in &self.tags {
+            by_edits.entry((find.group, find.tag)).or_default()[find.edits.min(3)] += reads;
+        }
+        let mut writer = tsv_writer(path)?;
+        let mut groups = groups.peekable();
+        if groups.peek().is_none() {
+            writer
+                .write_record(PER_TAG_HEADER)
+                .context("failed to write the per-tag metrics header")?;
+        }
+        for (index, group, tags) in groups {
+            for (tag, TagEntry { id, seq, .. }) in tags.entries.iter().enumerate() {
+                let edits = by_edits.get(&(index, tag)).copied().unwrap_or_default();
+                let reads = edits.iter().sum();
+                writer
+                    .serialize(PerTagRow {
+                        pool: &self.pool,
+                        group,
+                        id,
+                        seq,
+                        reads,
+                        reads_exact: edits[0],
+                        reads_one_edit: edits[1],
+                        reads_two_edits: edits[2],
+                        reads_more_edits: edits[3],
+                        frac_of_pool: frac(reads, self.total),
+                    })
+                    .context("failed to write a per-tag metrics row")?;
+            }
         }
         writer.flush().context("failed to flush metrics")
     }
@@ -418,6 +488,36 @@ struct PerSampleRow<'a> {
     #[serde(serialize_with = "six_dp")]
     frac_bases_unextracted: f64,
 }
+
+/// One per-tag metrics row; the field names are the TSV header, in column order.
+#[derive(Serialize)]
+struct PerTagRow<'a> {
+    pool: &'a str,
+    group: &'a str,
+    id: &'a str,
+    seq: &'a str,
+    reads: u64,
+    reads_exact: u64,
+    reads_one_edit: u64,
+    reads_two_edits: u64,
+    reads_more_edits: u64,
+    #[serde(serialize_with = "six_dp")]
+    frac_of_pool: f64,
+}
+
+/// The [`PerTagRow`] header, for a file with no rows, where serde writes none.
+const PER_TAG_HEADER: [&str; 10] = [
+    "pool",
+    "group",
+    "id",
+    "seq",
+    "reads",
+    "reads_exact",
+    "reads_one_edit",
+    "reads_two_edits",
+    "reads_more_edits",
+    "frac_of_pool",
+];
 
 /// The pool-level summary metrics row; the field names are the TSV header, in
 /// column order.
