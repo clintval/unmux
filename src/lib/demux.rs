@@ -2295,7 +2295,11 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         reader.attach_alignments();
     }
     let keeps_out_alignments = keep_alignments || (attach_alignments && tags_kept);
-    let mut trimmer = trimmer(plan, reader.fragment_width(), keeps_out_alignments)?;
+    let width = match reader.is_empty() {
+        true => 2, // It can't be told from an empty interleaved input, which is fine to trim.
+        false => reader.fragment_width(),
+    };
+    let mut trimmer = trimmer(plan, width, keeps_out_alignments)?;
     let input_header = if keep_alignments || attach_alignments {
         reader.alignment_header().cloned()
     } else {

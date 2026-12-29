@@ -652,11 +652,12 @@ fn a_kit_that_is_not_set_is_reported() {
         ("0=CATTGCATGACCG,1=GGTACCTTAGACG", "kit=truseq"),
     ] {
         let warning = format!(
-            "the first 20 records have adapters from other kits: truseq (20 records); to cut \
-             those too, set {advice}"
+            "the first 20 records have adapters from other kits: truseq (20 records); they are \
+             cut only where a pair lines up, so to cut them all, set {advice}"
         );
         let log = trim(adapter);
         assert!(log.contains(&warning), "{adapter}: {log}");
+        assert_eq!(lengths(dir.path(), "out.sam"), [40; 40], "{adapter}");
     }
     for adapter in [
         "kit=truseq",
@@ -671,6 +672,22 @@ fn a_kit_that_is_not_set_is_reported() {
     let few = directory(&(1..=9).map(truseq).collect::<Vec<_>>());
     let args = "r1.fq r2.fq --trim-adapters kit=nextera --out out.sam";
     assert!(!success(few.path(), args).contains("from other kits"));
+}
+
+#[test]
+fn an_empty_input_is_trimmed_to_an_empty_output() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("empty.fq"), "").unwrap();
+    fs::write(dir.path().join("empty.sam"), "@HD\tVN:1.6\n").unwrap();
+    for input in ["empty.fq", "empty.sam", "empty.fq empty.fq"] {
+        for templates in ["", UMIS] {
+            for kit in ["", "kit=truseq"] {
+                let args = format!("{input} {templates} --trim-adapters {kit} --out out.sam");
+                success(dir.path(), &args);
+                assert!(records(dir.path(), "out.sam").is_empty(), "{args}");
+            }
+        }
+    }
 }
 
 #[test]

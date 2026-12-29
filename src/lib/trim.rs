@@ -330,8 +330,8 @@ fn warn_of_other_kits(votes: &KitVotes, observed: u64, kits: &[String], given: &
     let (names, counts): (Vec<_>, Vec<_>) = others.into_iter().unzip();
     let every: Vec<_> = kits.iter().map(String::as_str).chain(names).collect();
     log::warn!(
-        "--trim-adapters: the first {} records have adapters from other kits: {}; to cut those \
-         too, set kit={}",
+        "--trim-adapters: the first {} records have adapters from other kits: {}; they are cut \
+         only where a pair lines up, so to cut them all, set kit={}",
         observed.separate_with_commas(),
         counts.join(", "),
         every.join("+")

@@ -1812,6 +1812,14 @@ impl FragmentReader {
         }
     }
 
+    /// Whether this is a single input, probed for pairs, that holds no records.
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_some()
+            && self.readers.len() == 1
+            && self.buffered.is_empty()
+            && self.probe_error.is_none()
+    }
+
     /// Read the next logical record. A single interleaved or paired input
     /// yields a two-mate fragment; a single plain input yields a one-record
     /// fragment; multiple inputs are zipped one record each. Returns `None`

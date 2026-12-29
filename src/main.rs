@@ -444,7 +444,8 @@ struct DemuxCmd {
     /// For pairs, unmux buffers the first 65,536 to learn the insert size,
     /// which read comes first, and which kits were used. `kit=auto` cuts each
     /// kit that has at least 1% of the adapters found there, and logs which.
-    /// To cut a rarer one too, list them, as in `kit=truseq+nextera`.
+    /// To cut a rarer one too, list them, as in `kit=truseq+nextera`. Where a
+    /// pair lines up, adapters from other kits below are still cut.
     /// `kit=all` cuts every kit, but misses more pairs with only 1 to 3 bases
     /// of adapter. If your adapter is not from one of the kits below, give
     /// its sequence, or it stays on.
