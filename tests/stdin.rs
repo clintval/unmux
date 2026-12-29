@@ -6,8 +6,8 @@
 use std::io::Read;
 
 use assert_cmd::Command;
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use std::io::Write;
 
 /// Read a FASTQ output file back as a single string.
@@ -55,6 +55,35 @@ fn bare_invocation_defaults_to_stdin_and_stdout() {
     assert!(
         stdout.contains("AAAACCCC") && stdout.contains("TTTTGGGG"),
         "both reads stream stdin->stdout: {stdout}"
+    );
+}
+
+#[test]
+fn pairs_stream_to_stdout_however_it_is_spelled() {
+    let pairs = "@p/1\nAAAACCCC\n+\nIIIIIIII\n@p/2\nTTTTGGGG\n+\nIIIIIIII\n";
+    for args in [&[][..], &["--out", "-"], &["--out", "/dev/stdout"]] {
+        let mut command = Command::cargo_bin("unmux").unwrap();
+        let assert = command.args(args).write_stdin(pairs).assert().success();
+        let stdout = String::from_utf8_lossy(&assert.get_output().stdout);
+        let bases: Vec<&str> = stdout.lines().skip(1).step_by(4).collect();
+        assert_eq!(bases, ["AAAACCCC", "TTTTGGGG"], "{args:?}");
+    }
+}
+
+#[test]
+fn a_file_of_pairs_needs_an_ordinal() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.fq");
+    let assert = Command::cargo_bin("unmux")
+        .unwrap()
+        .args(["--out", out.to_str().unwrap()])
+        .write_stdin("@p/1\nAAAACCCC\n+\nIIIIIIII\n@p/2\nTTTTGGGG\n+\nIIIIIIII\n")
+        .assert()
+        .failure();
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(
+        stderr.contains("needs the %ordinal placeholder"),
+        "{stderr}"
     );
 }
 

@@ -12,26 +12,26 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use noodles::sam;
 use noodles::sam::alignment::record::data::field::Tag;
-use noodles::sam::alignment::record_buf::data::field::Value;
 use noodles::sam::alignment::record_buf::Data;
+use noodles::sam::alignment::record_buf::data::field::Value;
+use noodles::sam::header::record::value::Map;
 use noodles::sam::header::record::value::map::header::{
     group_order, sort_order, tag as header_tag,
 };
 use noodles::sam::header::record::value::map::{
-    self, program::tag as program_tag, read_group::tag as rg_tag, Program, ReadGroup,
+    self, Program, ReadGroup, program::tag as program_tag, read_group::tag as rg_tag,
 };
-use noodles::sam::header::record::value::Map;
 
 use crate::extract::Extracted;
 use crate::fanout::Target;
 use crate::grammar::{
-    default_qual_tag, OutputPattern, PatternSegment, Placeholder, QualTag, StreamRef, TagBinding,
+    OutputPattern, PatternSegment, Placeholder, QualTag, StreamRef, TagBinding, default_qual_tag,
 };
-use crate::input::{SniffedFormat, PHRED_OFFSET};
-use crate::writer::{file_id, output_format, FileId, OutputFormat};
+use crate::input::{PHRED_OFFSET, SniffedFormat};
+use crate::writer::{FileId, OutputFormat, file_id, output_format};
 
 /// A non-standard read-group field tag (e.g. `SM`/`LB`/`CN`), as the
 /// `Map<ReadGroup>` builder takes.

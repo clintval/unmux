@@ -645,6 +645,26 @@ Options:
           
             --metrics-per-sample %pool.unmux.per_sample.tsv
 
+      --metrics-per-tag <PATTERN>
+          Per-tag metrics TSV with one data row per tag of each group.
+          
+          Counts each read once per group, for the tag that the group matched,
+          by the bases substituted, inserted, or deleted. A read pair is one
+          read. A tag with no reads has a row of zeros.
+          
+          A read still counts if another group failed or a --remove rule
+          removed it. It does not count in a group that failed its own find
+          constraints or tied between two tags, or whose next or prev group
+          did not match. Bases cut off under partial5 or partial3 are not
+          edits.
+          
+          The id of an inline tag without one is its sequence. An @RG group
+          has no sequences to match, so it has no rows.
+          
+          Only %pool is a valid path placeholder.
+          
+            --metrics-per-tag %pool.unmux.per_tag.tsv
+
       --metrics-summary <PATTERN>
           Pool-level summary metrics TSV.
           
@@ -948,6 +968,7 @@ samtools view -h sampleA.unmapped.bam \
 - The attribute `RX::qual=none` leaves the corrected `RX` without qualities.
 - The attribute `OX::raw=true` writes the same UMIs as read, before correction.
 - A pair whose UMIs are not both on the list gets neither `RX` nor `OX`.
+- Add `--metrics-per-tag` to count how often each UMI on the list was read, exactly and with edits.
 
 ## Explaining Assignments
 

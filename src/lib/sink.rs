@@ -9,11 +9,11 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use noodles::bam;
 
 use crate::output::Destination;
-use crate::writer::{create_output_file, OutputFormat, OutputRead, OutputWriter};
+use crate::writer::{OutputFormat, OutputRead, OutputWriter, create_output_file};
 
 /// The uncompressed bytes of a full BGZF block.
 const BLOCK_SIZE: usize = ::bgzf::BGZF_BLOCK_SIZE;

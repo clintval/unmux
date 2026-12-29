@@ -4,8 +4,8 @@
 use std::io::Write;
 use std::path::Path;
 
-use assert_cmd::assert::Assert;
 use assert_cmd::Command;
+use assert_cmd::assert::Assert;
 use flate2::{Compression, GzBuilder};
 use predicates::str::contains;
 

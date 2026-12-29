@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use md5::{Digest, Md5};
 use noodles::fasta::{self, fai};
 use noodles::sam;
@@ -273,7 +273,7 @@ impl HeaderCheck {
                     return Err(self.stale(
                         record,
                         format!("is longer than its indexed {} bp", record.length()),
-                    ))
+                    ));
                 }
                 None if buf.is_empty() => return Ok(()),
                 None => {
@@ -426,8 +426,8 @@ fn to_hex(digest: &Md5Digest) -> String {
 mod tests {
     use std::num::NonZero;
 
-    use noodles::sam::header::record::value::map::ReferenceSequence;
     use noodles::sam::header::record::value::Map;
+    use noodles::sam::header::record::value::map::ReferenceSequence;
 
     use super::*;
 

@@ -20,7 +20,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 use chelae_lib::adapter_db::expand_kit_name;
 use chelae_lib::overlap::validate_adapter_bases;
@@ -656,6 +656,8 @@ pub struct DemuxPlan {
     /// `--metrics-summary` TSV path pattern. Pool-level file, so only `%pool`
     /// is valid.
     pub metrics_summary: Option<OutputPattern>,
+    /// `--metrics-per-tag` TSV path pattern; only `%pool` is valid.
+    pub metrics_per_tag: Option<OutputPattern>,
     /// `--metrics-unassigned` TSV path pattern; only `%pool` is valid.
     pub metrics_unassigned: Option<OutputPattern>,
     /// `--per-record`: disable auto pair-detection.
@@ -727,6 +729,10 @@ pub fn parse_demux(args: &DemuxArgs) -> Result<DemuxPlan> {
         metrics_summary: parse_metrics_pattern(
             args.metrics_summary.as_deref(),
             "--metrics-summary",
+        )?,
+        metrics_per_tag: parse_metrics_pattern(
+            args.metrics_per_tag.as_deref(),
+            "--metrics-per-tag",
         )?,
         metrics_unassigned: parse_metrics_pattern(
             args.metrics_unassigned.as_deref(),
@@ -1022,7 +1028,9 @@ fn parse_dist(value: &str) -> Result<Dist> {
     }
     let (mismatch, indel, mut total) = (nums[0], nums[1], nums[2]);
     if total != 0 && (mismatch + indel < total || mismatch > total || indel > total) {
-        bail!("dist is inconsistent: {value:?} (total must be >= mismatch, >= indel, and <= mismatch+indel)");
+        bail!(
+            "dist is inconsistent: {value:?} (total must be >= mismatch, >= indel, and <= mismatch+indel)"
+        );
     }
     if total == 0 {
         total = mismatch + indel;
@@ -1578,17 +1586,16 @@ fn validate_trim_adapters(plan: &DemuxPlan) -> Result<()> {
             })?);
         }
     }
-    if let [first, second] = files.as_slice() {
-        if first == second {
-            bail!("--trim-adapters needs its two templates to come from different reads");
-        }
+    if let [first, second] = files.as_slice()
+        && first == second
+    {
+        bail!("--trim-adapters needs its two templates to come from different reads");
     }
     Ok(())
 }
 
 /// The error for `kit=auto` with one template.
-pub(crate) const SINGLE_AUTO_KIT: &str =
-    "--trim-adapters kit=auto needs a pair of reads to trim, or two templates with --template, \
+pub(crate) const SINGLE_AUTO_KIT: &str = "--trim-adapters kit=auto needs a pair of reads to trim, or two templates with --template, \
      since it detects the kit from how they overlap; set the kit or adapter instead";
 
 /// The input file a template comes from, if the plan fixes it.
@@ -1893,7 +1900,9 @@ fn parse_sample_spec(args: &DemuxArgs) -> Result<SampleSpec> {
     .filter(|x| *x)
     .count();
     if set > 1 {
-        bail!("--sample, --sample-sheet, and --sample-from-group are mutually exclusive; set only one");
+        bail!(
+            "--sample, --sample-sheet, and --sample-from-group are mutually exclusive; set only one"
+        );
     }
     if let Some(group) = &args.sample_from_group {
         let group = group.trim();
@@ -2086,7 +2095,9 @@ pub(crate) fn parse_output_pattern(raw: &str, allowed: &[Placeholder]) -> Result
                 i += 3;
                 continue;
             }
-            bail!("unrecognized `%` escape in pattern {raw:?} (use a known placeholder or a %XX hex escape)");
+            bail!(
+                "unrecognized `%` escape in pattern {raw:?} (use a known placeholder or a %XX hex escape)"
+            );
         }
         let c = rest.chars().next().unwrap();
         literal.push(c);
@@ -2392,13 +2403,13 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
     // wins?), so fail fast naming the conflict.
     let mut next_targets: HashSet<&str> = HashSet::new();
     for group in &plan.groups {
-        if let Some(next) = &group.attrs.next {
-            if !next_targets.insert(next.group.as_str()) {
-                bail!(
-                    "group `{}` is the target of more than one `next=` link; a group may follow only one upstream group",
-                    next.group
-                );
-            }
+        if let Some(next) = &group.attrs.next
+            && !next_targets.insert(next.group.as_str())
+        {
+            bail!(
+                "group `{}` is the target of more than one `next=` link; a group may follow only one upstream group",
+                next.group
+            );
         }
     }
 
@@ -2419,15 +2430,15 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
                 let group = plan.groups.iter().find(|g| g.name == name)?;
                 Some(group.attrs.loc.as_ref()?.file)
             };
-            if let (Some(from_file), Some(to_file)) = (pinned_file(from), pinned_file(to)) {
-                if from_file != to_file {
-                    bail!(
-                        "extract `{}` anchors on `@{from}..@{to}`, but `loc` pins `{from}` to input \
+            if let (Some(from_file), Some(to_file)) = (pinned_file(from), pinned_file(to))
+                && from_file != to_file
+            {
+                bail!(
+                    "extract `{}` anchors on `@{from}..@{to}`, but `loc` pins `{from}` to input \
                          file {from_file} and `{to}` to input file {to_file}; a between-anchors \
                          region lies within one input file",
-                        extract.name
-                    );
-                }
+                    extract.name
+                );
             }
         }
         if let SpanBody::Column { group, column } = &extract.span.body {
@@ -2551,14 +2562,13 @@ fn validate_plan(plan: &DemuxPlan) -> Result<()> {
     // empty string (one file), which is almost always a forgotten `--sample`.
     // (A `--sample-sheet`/`--sample-from-group` always resolves to >=1 target,
     // or errors at load.)
-    if matches!(plan.samples, SampleSpec::None) {
-        if let Some(out) = &plan.out {
-            if out.uses(Placeholder::Sample) || out.uses(Placeholder::SubSample) {
-                bail!(
-                    "`--out` uses `%sample`/`%sub_sample` but no samples are defined; add `--sample`, `--sample-sheet`, or `--sample-from-group` (or remove the placeholder)"
-                );
-            }
-        }
+    if matches!(plan.samples, SampleSpec::None)
+        && let Some(out) = &plan.out
+        && (out.uses(Placeholder::Sample) || out.uses(Placeholder::SubSample))
+    {
+        bail!(
+            "`--out` uses `%sample`/`%sub_sample` but no samples are defined; add `--sample`, `--sample-sheet`, or `--sample-from-group` (or remove the placeholder)"
+        );
     }
 
     Ok(())
@@ -2746,7 +2756,7 @@ fn plan_warnings(plan: &DemuxPlan) -> Vec<String> {
     let unused: Vec<&str> = plan
         .groups
         .iter()
-        .filter(|group| !consumers.consume(plan, group))
+        .filter(|group| plan.metrics_per_tag.is_none() && !consumers.consume(plan, group))
         .map(|group| group.name.as_str())
         .collect();
 
@@ -2844,14 +2854,15 @@ fn plan_warnings(plan: &DemuxPlan) -> Vec<String> {
             .iter()
             .find(|tag| tag.tag == name && tag.qual == QualTag::Default)
     };
-    if let (Some(cb), Some(_)) = (default_cy("CB"), default_cy("CR")) {
-        if cb.qual_sep_set && cb.streams.len() >= 2 {
-            warnings.push(
-                "tag `CB` sets `qual-sep`, which applies only to records where `CR` writes no \
+    if let (Some(cb), Some(_)) = (default_cy("CB"), default_cy("CR"))
+        && cb.qual_sep_set
+        && cb.streams.len() >= 2
+    {
+        warnings.push(
+            "tag `CB` sets `qual-sep`, which applies only to records where `CR` writes no \
                  `CY`, since `CY` holds the `CR` qualities on the others"
-                    .to_string(),
-            );
-        }
+                .to_string(),
+        );
     }
 
     // `raw=true` differs from the default only when a stream has a corrected
@@ -3036,6 +3047,7 @@ mod tests {
             out: None,
             unassigned: None,
             metrics_per_sample: None,
+            metrics_per_tag: None,
             metrics_summary: None,
             metrics_unassigned: None,
             qc_tag: None,
@@ -3680,9 +3692,10 @@ mod tests {
         let ids: Vec<&str> = tags.iter().map(|tag| tag.id.as_str()).collect();
         assert_eq!(ids, ["AAAA", "CCCC", "x"]);
         let err = parse_groups(&["bc={=AAAA,AAAA=CCCC}".to_string()]).unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("entry 2 repeats tag ID \"AAAA\" from entry 1"));
+        assert!(
+            err.to_string()
+                .contains("entry 2 repeats tag ID \"AAAA\" from entry 1")
+        );
     }
 
     #[test]
@@ -4132,7 +4145,9 @@ mod tests {
                 let err = parse(&attrs).unwrap_err();
                 assert_eq!(
                     err.to_string(),
-                    format!("group `g`: {bound} can never be met under mode=nearest, the default, which settles on one match per group; set mode=all to count every match")
+                    format!(
+                        "group `g`: {bound} can never be met under mode=nearest, the default, which settles on one match per group; set mode=all to count every match"
+                    )
                 );
             }
             assert!(parse(&format!("mode=all,{bound}")).is_ok(), "{bound}");
@@ -4155,10 +4170,12 @@ mod tests {
             "g={ACGT}".to_string(),
             "g::loc=0:0:4,anchor=nope".to_string(),
         ];
-        assert!(parse_demux(&bad)
-            .unwrap_err()
-            .to_string()
-            .contains("anchor must be"));
+        assert!(
+            parse_demux(&bad)
+                .unwrap_err()
+                .to_string()
+                .contains("anchor must be")
+        );
     }
 
     #[test]
@@ -4230,10 +4247,12 @@ mod tests {
             "g=meta.tsv".to_string(),
             "g::match=i7,anchor=5p".to_string(),
         ];
-        assert!(parse_demux(&m)
-            .unwrap_err()
-            .to_string()
-            .contains("anchor= with match="));
+        assert!(
+            parse_demux(&m)
+                .unwrap_err()
+                .to_string()
+                .contains("anchor= with match=")
+        );
     }
 
     #[test]
@@ -4568,9 +4587,11 @@ mod tests {
         assert_eq!(plan.tags[0].qual, QualTag::Omitted);
         assert_eq!(plan.tags[1].qual, QualTag::Omitted);
         assert_eq!(plan.tags[2].qual, QualTag::Default);
-        assert!(!plan_warnings(&plan)
-            .iter()
-            .any(|w| w.contains("nothing consumes")));
+        assert!(
+            !plan_warnings(&plan)
+                .iter()
+                .any(|w| w.contains("nothing consumes"))
+        );
     }
 
     #[test]
@@ -4976,9 +4997,11 @@ mod tests {
             "extract `v` reads sample-sheet column \"same_cell\"; with `--sample-from-group \
              bc` the row is a tag, so use `@bc::same_cell`"
         );
-        assert!(parse("a%20b", &from_group)
-            .unwrap_err()
-            .ends_with("so use `@bc::a%20b`"));
+        assert!(
+            parse("a%20b", &from_group)
+                .unwrap_err()
+                .ends_with("so use `@bc::a%20b`")
+        );
     }
 
     #[test]

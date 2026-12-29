@@ -18,8 +18,7 @@ const MGI: [&str; 2] = [
 const NEXTERA: [&str; 2] = ["CTGTCTCTTATACACATCT"; 2];
 
 /// Both reads start with an 8 bp UMI. The rest is template.
-const UMIS: &str =
-    "--extract u1=0:0:8 --extract t1=0:8:end --extract u2=1:0:8 --extract t2=1:8:end \
+const UMIS: &str = "--extract u1=0:0:8 --extract t1=0:8:end --extract u2=1:0:8 --extract t2=1:8:end \
                     --template t1 t2 --tag RX=u1+u2 --tag RX::qual=none";
 
 fn revcomp(bases: &str) -> String {

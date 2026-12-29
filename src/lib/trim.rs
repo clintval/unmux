@@ -2,11 +2,11 @@
 
 use std::cell::RefCell;
 
-use anyhow::{ensure, Result};
-use chelae_lib::adapter_db::{expand_kit_name, KitAdapter, ALL_KITS};
+use anyhow::{Result, ensure};
+use chelae_lib::adapter_db::{ALL_KITS, KitAdapter, expand_kit_name};
 use chelae_lib::overlap::{
-    build_adapter_set, Adapter, AdapterSet, InsertEnds, InsertSearch, KitVotes, LearningTally,
-    OverlapEvidence, OverlapScratch, OverlapSettings,
+    Adapter, AdapterSet, InsertEnds, InsertSearch, KitVotes, LearningTally, OverlapEvidence,
+    OverlapScratch, OverlapSettings, build_adapter_set,
 };
 use smallvec::SmallVec;
 use thousands::Separable;
@@ -133,10 +133,10 @@ impl Search {
             let tally = tally.as_deref_mut();
             inserts.find(mates, q20_of_total, starts, &self.settings, tally, scratch)
         });
-        if found.overlap.inferred_insert.is_none() {
-            if let (Some(tally), Some(insert)) = (tally, found.ends[0].max(found.ends[1])) {
-                tally.kit_votes.record(mates, insert);
-            }
+        if found.overlap.inferred_insert.is_none()
+            && let (Some(tally), Some(insert)) = (tally, found.ends[0].max(found.ends[1]))
+        {
+            tally.kit_votes.record(mates, insert);
         }
         found.ends = self.order.map(|template| found.ends[template]);
         found

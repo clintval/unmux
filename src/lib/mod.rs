@@ -30,16 +30,16 @@ pub mod tags;
 mod trim;
 pub mod writer;
 
-pub use demux::{run_demux, DemuxArgs};
-pub use extract::{extract, Extracted, MatchSpan, Segment};
+pub use demux::{DemuxArgs, run_demux};
+pub use extract::{Extracted, MatchSpan, Segment, extract};
 pub use fanout::{
-    compile_routing, expand_from_group, load_sample_sheet, parse_sample_sheet, Disposition,
-    RemoveTarget, Route, Routing, Target,
+    Disposition, RemoveTarget, Route, Routing, Target, compile_routing, expand_from_group,
+    load_sample_sheet, parse_sample_sheet,
 };
-pub use grammar::{parse_demux, DemuxPlan};
-pub use input::{sniff_bytes, sniff_input, Fragment, FragmentReader, InputRecord, SniffedFormat};
-pub use matcher::{match_group, next_window, CompiledGroup, GroupOutcome, MatchStrand, TagMatch};
-pub use readgroup::{resolve as resolve_read_group, ResolvedReadGroup};
-pub use tags::{load_tag_file, load_tag_file_columns, TagColumns, TagEntry, TagSet};
+pub use grammar::{DemuxPlan, parse_demux};
+pub use input::{Fragment, FragmentReader, InputRecord, SniffedFormat, sniff_bytes, sniff_input};
+pub use matcher::{CompiledGroup, GroupOutcome, MatchStrand, TagMatch, match_group, next_window};
+pub use readgroup::{ResolvedReadGroup, resolve as resolve_read_group};
+pub use tags::{TagColumns, TagEntry, TagSet, load_tag_file, load_tag_file_columns};
 pub use trim::LEARNING_FRAGMENTS;
-pub use writer::{output_format, OutputFormat, OutputWriter};
+pub use writer::{OutputFormat, OutputWriter, output_format};
