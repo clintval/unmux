@@ -418,8 +418,10 @@ Options:
           Without --template, the reads themselves are cut at the adapter. They
           keep the technical sequences, as unmux can't tell where those are.
           There can be two templates at most, each from a different read, and
-          --group, --extract, and --tag still see the uncut reads. If either
-          template is shorter than minLength, cut or not, the whole record is
+          --group, --extract, and --tag still see the uncut reads.
+          
+          A template can end up with no bases. Set minLength to leave out short
+          ones: if either template is shorter, cut or not, the whole record is
           unassigned (short_template), and --unassigned gets the uncut reads.
           
           For pairs, unmux buffers the first 65,536 to learn the insert size,
@@ -441,7 +443,7 @@ Options:
                                  only A, C, G, and T in the first 16
             0=CATTGCATGACCG      the same for file 0, if there is no --template
             fasta=adapters.fa    your own adapters for any read
-            minLength=15         shortest template to keep (default: 15)
+            minLength=0          shortest template to keep (default: 0)
             minOverlap=30        shortest insert to find by lining up the reads,
                                  technical sequences included (default: 30); if
                                  the insert or either read is shorter, unmux
@@ -904,12 +906,11 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --template r1 r2 \
   --tag "RX=umi1+umi2" \
   --trim-adapters \
-  --out sampleA.unmapped.bam \
-  --unassigned sampleA.short.bam
+  --out sampleA.unmapped.bam
 ```
 
 - This detects the adapter kits from the first pairs, and warns if it leaves out a rare one. To choose them yourself, use `--trim-adapters "kit=truseq+nextera"`.
-- If either template is under 15 bp, even if it was not trimmed, the pair goes to `--unassigned`. Change that with `minLength`.
+- Every pair is kept, even if nothing is left of its insert. To send pairs with a short template to `--unassigned`, set `minLength`, as in `--trim-adapters minLength=20`.
 - Trimming uses [chelae](https://github.com/fulcrumgenomics/chelae).
 
 For a fixed UMI list, correct each UMI and keep the bases as read in `OX`:

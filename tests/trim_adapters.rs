@@ -293,7 +293,11 @@ fn a_record_left_too_short_is_unassigned_untrimmed() {
         "r1.fq r2.fq {UMIS} --pool p --qc-tag --unassigned un.sam --out out.sam \
          --metrics-unassigned un.tsv --metrics-summary sum.tsv --metrics-per-sample ps.tsv"
     );
-    unmux(dir.path(), &format!("{args} --trim-adapters kit=truseq")).success();
+    unmux(
+        dir.path(),
+        &format!("{args} --trim-adapters kit=truseq,minLength=15"),
+    )
+    .success();
     let kept: Vec<_> = records(dir.path(), "out.sam")
         .into_iter()
         .map(|fields| (fields[0].clone(), fields[9].len()))
@@ -313,11 +317,7 @@ fn a_record_left_too_short_is_unassigned_untrimmed() {
     ));
     assert!(summary.trim_end().ends_with("\t1\t1\t0\t154"), "{summary}");
 
-    unmux(
-        dir.path(),
-        &format!("{args} --trim-adapters kit=truseq,minLength=0"),
-    )
-    .success();
+    unmux(dir.path(), &format!("{args} --trim-adapters kit=truseq")).success();
     let lengths: Vec<usize> = records(dir.path(), "out.sam")
         .iter()
         .map(|fields| if fields[9] == "*" { 0 } else { fields[9].len() })
@@ -368,9 +368,7 @@ fn qc_positions_point_into_the_raw_reads() {
     let dir = directory(&pairs);
     unmux(
         dir.path(),
-        &format!(
-            "r1.fq r2.fq {UMIS} --qc-tag --out out.sam --trim-adapters kit=truseq,minLength=0"
-        ),
+        &format!("r1.fq r2.fq {UMIS} --qc-tag --out out.sam --trim-adapters kit=truseq"),
     )
     .success();
     let trims: Vec<_> = records(dir.path(), "out.sam")
@@ -443,7 +441,7 @@ fn records_that_keep_an_alignment_are_refused() {
     let sam = "@HD\tVN:1.6\tSO:unsorted\n@SQ\tSN:chr1\tLN:1000\n\
                r\t0\tchr1\t1\t60\t4M\t*\t0\t0\tACGT\tIIII\n";
     fs::write(dir.path().join("in.sam"), sam).unwrap();
-    let args = "in.sam --trim-adapters kit=truseq,minLength=0";
+    let args = "in.sam --trim-adapters kit=truseq";
     let error = failure(dir.path(), &format!("{args} --out out.bam"));
     assert!(error.contains("keep their alignment"), "{error}");
     unmux(dir.path(), &format!("{args} --out out.fq")).success();
@@ -497,7 +495,7 @@ fn kit_adapters_are_matched_to_reads_in_any_order() {
             ("r2.fq r1.fq", "t2 t1"),
         ] {
             let umis = UMIS.replace("t1 t2", templates);
-            let trim = format!("--trim-adapters kit={kit},minLength=0");
+            let trim = format!("--trim-adapters kit={kit}");
             unmux(dir.path(), &format!("{inputs} {umis} {trim} --out out.sam")).success();
             let found = lengths(dir.path(), "out.sam");
             assert_eq!(
@@ -521,7 +519,7 @@ fn an_adapter_stays_with_its_template_when_read_2_comes_first() {
     let dir = directory(&pairs);
     unmux(
         dir.path(),
-        "r2.fq r1.fq --trim-adapters kit=mgi,0=CATTGCATGACC,minLength=0 --out out.sam",
+        "r2.fq r1.fq --trim-adapters kit=mgi,0=CATTGCATGACC --out out.sam",
     )
     .success();
     let found = lengths(dir.path(), "out.sam");
@@ -617,7 +615,7 @@ fn a_read_too_short_to_line_up_leaves_its_mate_trimmed() {
     let templates = "--extract bc=0:0:28 --extract rest=0:28:end --extract cdna=1:0:end \
                      --template rest cdna --tag CB=bc";
     for kit in ["truseq", "auto", "all"] {
-        let trim = format!("--trim-adapters kit={kit},minLength=0 --out out.sam");
+        let trim = format!("--trim-adapters kit={kit} --out out.sam");
         unmux(dir.path(), &format!("r1.fq r2.fq {trim}")).success();
         let found = lengths(dir.path(), "out.sam");
         assert_eq!(found, [28, 29, 28, 48, 28, 68, 28, 94, 28, 100], "{kit}");
@@ -644,7 +642,7 @@ fn a_lone_template_warning_gives_settings_that_work() {
     let dir = directory(&barcoded(&[40, 50]));
     let args = "r1.fq r2.fq --extract cdna=1:0:end --template cdna --trim-adapters kit=truseq";
     let log = success(dir.path(), &format!("{args} --out out.sam"));
-    let advice = "add a --template for the bases after it, with minLength=0 if there may be none";
+    let advice = "add a --template for the bases after it";
     assert!(log.contains(advice), "{log}");
 }
 
@@ -772,7 +770,7 @@ fn a_template_without_its_anchor_leaves_its_mate_trimmed() {
         &format!(
             "r1.fq r2.fq --group a={{{from}}} --group a::loc=0:0:14 --group b={{{to}}} \
              --group b::loc=0:14:60 --group b::minFindsPerGroup=0 --extract t1=@a..@b \
-             --extract t2=1:0:end --template t1 t2 --trim-adapters kit=truseq,minLength=0 \
+             --extract t2=1:0:end --template t1 t2 --trim-adapters kit=truseq \
              --out out.sam"
         ),
     )
@@ -794,8 +792,8 @@ fn min_length_applies_to_whole_and_untrimmed_reads() {
         fastq([("a".into(), &long), ("b".into(), &short)]),
     )
     .unwrap();
-    let args = "r1.fq r2.fq --trim-adapters kit=truseq --pool p --qc-tag --out out.sam \
-                --unassigned un.sam --metrics-unassigned un.tsv";
+    let args = "r1.fq r2.fq --trim-adapters kit=truseq,minLength=15 --pool p --qc-tag \
+                --out out.sam --unassigned un.sam --metrics-unassigned un.tsv";
     unmux(dir.path(), args).success();
     assert_eq!(lengths(dir.path(), "out.sam"), [30, 30]);
     assert_eq!(lengths(dir.path(), "un.sam"), [30, 10]);
@@ -820,7 +818,7 @@ fn every_input_layout_is_trimmed_alike() {
     });
     fs::write(dir.path().join("both.fq"), fastq(both)).unwrap();
     unmux(dir.path(), "r1.fq r2.fq --out both.bam").success();
-    let trim = "--trim-adapters kit=mgi,minLength=0 --out out.sam";
+    let trim = "--trim-adapters kit=mgi --out out.sam";
     for inputs in ["r1.fq r2.fq", "both.fq", "both.bam"] {
         unmux(dir.path(), &format!("{inputs} {UMIS} {trim}")).success();
         let found = lengths(dir.path(), "out.sam");
