@@ -4,10 +4,10 @@
 use std::io::Write;
 
 use assert_cmd::Command;
+use noodles::sam::alignment::RecordBuf;
 use noodles::sam::alignment::io::Write as _;
 use noodles::sam::alignment::record::Flags;
 use noodles::sam::alignment::record_buf::{QualityScores, Sequence};
-use noodles::sam::alignment::RecordBuf;
 use noodles::{bam, bgzf, sam};
 
 /// A BAM whose BGZF blocks each end on a record boundary, cut `into` bytes past the start of a

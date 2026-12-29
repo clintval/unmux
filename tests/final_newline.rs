@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 use assert_cmd::Command;
-use flate2::{write::GzEncoder, Compression};
+use flate2::{Compression, write::GzEncoder};
 use rstest::rstest;
 
 /// `records` FASTQ records of `length` bases.

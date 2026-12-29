@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
-use anyhow::{anyhow, Error, Result};
+use anyhow::{Error, Result, anyhow};
 
 /// The stages a [`run`] drives. The pool reads each stream on one worker at a
 /// time and merges and finishes on one worker at a time; the other stages run

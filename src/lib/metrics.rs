@@ -399,7 +399,10 @@ impl Metrics {
             self.unassigned.separate_with_commas(),
             self.removed.separate_with_commas(),
             frac(assigned, self.total),
-            frac(self.retained_unextracted_bases, self.retained_denominator_bases),
+            frac(
+                self.retained_unextracted_bases,
+                self.retained_denominator_bases
+            ),
             self.mean_read_len_by_input(),
         );
         if self.non_primary > 0 {
@@ -563,12 +566,11 @@ fn tsv_writer(path: &Path) -> Result<csv::Writer<BufWriter<File>>> {
 
 /// Create a buffered TSV writer at `path`, creating missing parent directories.
 fn create(path: &Path) -> Result<BufWriter<File>> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).with_context(|| {
-                format!("failed to create metrics directory: {}", parent.display())
-            })?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create metrics directory: {}", parent.display()))?;
     }
     let file = File::create(path)
         .with_context(|| format!("failed to create metrics file: {}", path.display()))?;
@@ -710,7 +712,7 @@ mod tests {
     #[test]
     fn test_unassigned_tsv_counts_a_nearest_tie_under_its_own_reason() {
         use crate::grammar::MatchMode;
-        use crate::matcher::{match_group, Scratch};
+        use crate::matcher::{Scratch, match_group};
 
         let mut tied = CompiledGroup::new("bc", vec![b"AAAACCCC".to_vec(), b"GGGGTTTT".to_vec()]);
         tied.mode = MatchMode::Nearest;

@@ -22,48 +22,48 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
-use noodles::sam::alignment::record::data::field::Tag;
-use noodles::sam::alignment::record_buf::data::field::Value;
-use noodles::sam::alignment::record_buf::Data;
-use noodles::sam::alignment::RecordBuf;
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use noodles::sam::Header;
+use noodles::sam::alignment::RecordBuf;
+use noodles::sam::alignment::record::data::field::Tag;
+use noodles::sam::alignment::record_buf::Data;
+use noodles::sam::alignment::record_buf::data::field::Value;
 use smallvec::SmallVec;
 use thousands::Separable;
 
 use crate::chunks::{Chunk, FastqSource};
 use crate::extract::{
-    extract, fixed_len, span_range, Corrected, Extracted, GroupHit, GroupHits, MatchSpan, Segment,
+    Corrected, Extracted, GroupHit, GroupHits, MatchSpan, Segment, extract, fixed_len, span_range,
 };
 use crate::fanout::{
-    compile_routing, expand_from_group, load_sample_sheet_columns, shadowed_warnings, Disposition,
-    RemoveTarget, Route, Routing, SheetColumn, SheetColumns, Target,
+    Disposition, RemoveTarget, Route, Routing, SheetColumn, SheetColumns, Target, compile_routing,
+    expand_from_group, load_sample_sheet_columns, shadowed_warnings,
 };
 use crate::grammar::{
-    column_tag_qualities, default_qual_tag, Anchor, DemuxPlan, Endpoint, GroupSource, MatchMode,
-    OutputPattern, Placeholder, QualTag, SampleSpec, SpanBody, TagBinding, Template,
+    Anchor, DemuxPlan, Endpoint, GroupSource, MatchMode, OutputPattern, Placeholder, QualTag,
+    SampleSpec, SpanBody, TagBinding, Template, column_tag_qualities, default_qual_tag,
 };
 use crate::input::{
     Alignment, ChunkFragments, Fragment, FragmentReader, InputRecord, PendingFragment,
     PendingRecord, SniffedFormat,
 };
 use crate::matcher::{
-    match_verdict, match_verdict_after, search_patterns, CompiledGroup, GroupVerdict, MatchStrand,
-    Prereq, RelativeWindow, Scratch,
+    CompiledGroup, GroupVerdict, MatchStrand, Prereq, RelativeWindow, Scratch, match_verdict,
+    match_verdict_after, search_patterns,
 };
 use crate::metrics::{Metrics, TagFind, TagFinds};
 use crate::output::{
-    alignment_header, build_tag_data, check_output_collisions, default_read_group_header,
-    insert_string_tag, is_header_text, lacks_qualities, on_input, qual_tag_name, read_group_header,
-    resolve_metrics_path, resolve_pattern, ConstituentReadGroups, Destination, OutputOrigin,
-    PathContext,
+    ConstituentReadGroups, Destination, OutputOrigin, PathContext, alignment_header,
+    build_tag_data, check_output_collisions, default_read_group_header, insert_string_tag,
+    is_header_text, lacks_qualities, on_input, qual_tag_name, read_group_header,
+    resolve_metrics_path, resolve_pattern,
 };
-use crate::per_base::{follow, per_base, PerBase, Slice, PER_BASE_TAGS};
+use crate::per_base::{PER_BASE_TAGS, PerBase, Slice, follow, per_base};
 use crate::pool::{self, End, Readout};
-use crate::qc::{removed_slug, routed_slug, unassigned_slug, Unassigned};
+use crate::qc::{Unassigned, removed_slug, routed_slug, unassigned_slug};
 use crate::sink::{Block, BlockFile, Sinks};
-use crate::tags::{is_column_value, load_tag_file_columns, TagColumns, TagSet};
-use crate::writer::{encode_fragment, output_format, OutputFormat, OutputRead, StagedOutputs};
+use crate::tags::{TagColumns, TagSet, is_column_value, load_tag_file_columns};
+use crate::writer::{OutputFormat, OutputRead, StagedOutputs, encode_fragment, output_format};
 
 /// Resolved arguments for the `unmux` demux command.
 #[derive(Debug, Clone)]
@@ -625,7 +625,9 @@ fn wide_window_warning(
     };
     let advice = match (nearest, dist.indel > 0, narrow) {
         (false, false, Some(narrow)) => {
-            format!("remove mode=all, or {narrow}, losing reads whose barcode an indel upstream shifts")
+            format!(
+                "remove mode=all, or {narrow}, losing reads whose barcode an indel upstream shifts"
+            )
         }
         (false, true, _) if width > best => format!(
             "remove mode=all and narrow {window} to {best} bp, which measured best with an indel budget"
@@ -804,22 +806,22 @@ fn prereq_for(
     // grammar already rejects two `next=` links to the same group, so at most
     // one carries a relative window).
     for upstream in groups {
-        if let Some(next) = &upstream.attrs.next {
-            if next.group == group.name {
-                upstreams.push(upstream.name.clone());
-                if let Some((lo, hi)) = next.window {
-                    window = Some((upstream.name.clone(), lo, hi));
-                }
+        if let Some(next) = &upstream.attrs.next
+            && next.group == group.name
+        {
+            upstreams.push(upstream.name.clone());
+            if let Some((lo, hi)) = next.window {
+                window = Some((upstream.name.clone(), lo, hi));
             }
         }
     }
     // This group's own `prev=` is an additional prerequisite (deduped against a
     // `next=` source that names the same group, since `next`/`prev` are
     // symmetric expressions of one edge).
-    if let Some(prev) = &group.attrs.prev {
-        if !upstreams.contains(prev) {
-            upstreams.push(prev.clone());
-        }
+    if let Some(prev) = &group.attrs.prev
+        && !upstreams.contains(prev)
+    {
+        upstreams.push(prev.clone());
     }
     // A `match=` group matches the joined value of named `--extract` streams,
     // so every group those streams anchor on must have matched first. Without
@@ -2291,25 +2293,24 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
         None
     };
 
-    if is_read_group_split {
-        if let Some(pattern) = &plan.out {
-            if pattern.uses(Placeholder::Sample) || pattern.uses(Placeholder::SubSample) {
-                let mut by_path: HashMap<PathBuf, Vec<String>> = HashMap::new();
-                for target in routing.targets() {
-                    for path in out_paths(pattern, &pool, Some(target), 1, &input_formats)? {
-                        by_path.entry(path).or_default().push(target.label());
-                    }
-                }
-                for (path, labels) in &by_path {
-                    if labels.len() > 1 {
-                        log::warn!(
-                            "targets {} merge into one file `{}`; add a placeholder such as \
+    if is_read_group_split
+        && let Some(pattern) = &plan.out
+        && (pattern.uses(Placeholder::Sample) || pattern.uses(Placeholder::SubSample))
+    {
+        let mut by_path: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        for target in routing.targets() {
+            for path in out_paths(pattern, &pool, Some(target), 1, &input_formats)? {
+                by_path.entry(path).or_default().push(target.label());
+            }
+        }
+        for (path, labels) in &by_path {
+            if labels.len() > 1 {
+                log::warn!(
+                    "targets {} merge into one file `{}`; add a placeholder such as \
                              %sub_sample to separate them",
-                            labels.join(", "),
-                            path.display()
-                        );
-                    }
-                }
+                    labels.join(", "),
+                    path.display()
+                );
             }
         }
     }
@@ -2426,7 +2427,7 @@ fn run_engine(plan: &DemuxPlan, command_line: Option<&str>) -> Result<()> {
     }
     let movable_streams: HashSet<&str> = stream_refs
         .iter()
-        .filter(|(_, &count)| count == 1)
+        .filter(|&(_, &count)| count == 1)
         .map(|(&name, _)| name)
         .collect();
     // Every stream any template/tag draws on (the keys of `stream_refs`): the
@@ -2752,12 +2753,12 @@ fn match_fragment(
         Some(_) => tag_finds(&hits),
         None => TagFinds::new(),
     };
-    if let Some((group, reason)) = failed {
-        if engine.routing.removal(&hits, &unsettled).is_none() {
-            // The QC slug lists the groups that matched before the failed one.
-            hits[group..].fill(None);
-            return Ok((FragmentMatch::Unassigned { reason, hits }, tags));
-        }
+    if let Some((group, reason)) = failed
+        && engine.routing.removal(&hits, &unsettled).is_none()
+    {
+        // The QC slug lists the groups that matched before the failed one.
+        hits[group..].fill(None);
+        return Ok((FragmentMatch::Unassigned { reason, hits }, tags));
     }
     Ok((FragmentMatch::Routed { hits, unsettled }, tags))
 }
@@ -3346,14 +3347,12 @@ fn frac_bases(engine: &Engine, segments: &[Segment], hits: &GroupHits) -> Result
     let routed = engine.routed_streams;
     let mut covered: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
     for spec in &plan.extracts {
-        if routed.contains(spec.name.as_str()) {
-            if let Some((file, start, end)) =
+        if routed.contains(spec.name.as_str())
+            && let Some((file, start, end)) =
                 span_range(&spec.span, segments, hits, engine.group_index)?
-            {
-                if end > start {
-                    covered.entry(file).or_default().push((start, end));
-                }
-            }
+            && end > start
+        {
+            covered.entry(file).or_default().push((start, end));
         }
     }
     let mut denominator = 0u64;
@@ -3388,10 +3387,10 @@ fn union_len(intervals: &[(usize, usize)]) -> usize {
 /// from the header).
 fn match_read_group(rg_to_idx: &HashMap<Vec<u8>, usize>, fragment: &Fragment) -> Option<usize> {
     for record in &fragment.records {
-        if let Some(data) = &record.tags {
-            if let Some(Value::String(rg)) = data.get(&Tag::READ_GROUP) {
-                return rg_to_idx.get(AsRef::<[u8]>::as_ref(rg)).copied();
-            }
+        if let Some(data) = &record.tags
+            && let Some(Value::String(rg)) = data.get(&Tag::READ_GROUP)
+        {
+            return rg_to_idx.get(AsRef::<[u8]>::as_ref(rg)).copied();
         }
     }
     None
@@ -3660,10 +3659,10 @@ fn extract_stream(
     let Some(mut extracted) = extract(&spec.span, segments, hits, engine.group_index)? else {
         return Ok(None);
     };
-    if let SpanBody::AnchorMatch { group } = &spec.span.body {
-        if let Some(canonical) = canonical_correction(engine, hits, group) {
-            extracted.corrected = Some(corrected_form(&extracted, canonical));
-        }
+    if let SpanBody::AnchorMatch { group } = &spec.span.body
+        && let Some(canonical) = canonical_correction(engine, hits, group)
+    {
+        extracted.corrected = Some(corrected_form(&extracted, canonical));
     }
     Ok(Some(extracted))
 }
@@ -5632,8 +5631,10 @@ mod tests {
         });
         // A 9 nt tag in an 8-wide anchored window overruns the declared end ->
         // warn.
-        assert!(anchor5p_window_overrun_warning(&g)
-            .is_some_and(|w| w.contains("runs past the loc end")));
+        assert!(
+            anchor5p_window_overrun_warning(&g)
+                .is_some_and(|w| w.contains("runs past the loc end"))
+        );
         // Tags within the window, or no concrete end, or an unanchored window
         // -> no warning.
         g.tags = vec![vec![b'A'; 8], vec![b'A'; 6]];

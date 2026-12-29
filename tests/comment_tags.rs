@@ -10,10 +10,10 @@
 //! still lift, each with the BAM type a SAM reader gives it.
 
 use assert_cmd::Command;
-use noodles::sam::alignment::record::data::field::Tag;
-use noodles::sam::alignment::record_buf::data::field::Value;
-use noodles::sam::alignment::record_buf::Data;
 use noodles::sam::alignment::RecordBuf;
+use noodles::sam::alignment::record::data::field::Tag;
+use noodles::sam::alignment::record_buf::Data;
+use noodles::sam::alignment::record_buf::data::field::Value;
 use noodles::{bam, sam};
 
 /// The bytes of a `Z` (string) tag, or `None` if the tag is absent or not a

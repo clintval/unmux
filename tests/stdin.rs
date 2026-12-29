@@ -6,8 +6,8 @@
 use std::io::Read;
 
 use assert_cmd::Command;
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use std::io::Write;
 
 /// Read a FASTQ output file back as a single string.

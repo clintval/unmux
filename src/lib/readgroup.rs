@@ -3,7 +3,7 @@
 //! RG-id to tag-index map the matcher uses to route each record by its `RG:Z`.
 use std::collections::HashMap;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 use crate::grammar::{GroupSelector, ReadGroupKey, Sample, Selector, SubSample};
 use crate::input::{InputReadGroup, ReadGroupInfo};
@@ -46,7 +46,9 @@ fn label(tier1: &str, tier2: Option<&str>) -> String {
 /// its entry index.
 pub fn resolve(group: &str, info: &ReadGroupInfo, key: ReadGroupKey) -> Result<ResolvedReadGroup> {
     if info.read_groups.is_empty() {
-        bail!("group `{group}` uses `@RG` but no `@RG` read groups were found in the input header; the `@RG` source needs a SAM/BAM/CRAM input that declares read groups (FASTX inputs have none)");
+        bail!(
+            "group `{group}` uses `@RG` but no `@RG` read groups were found in the input header; the `@RG` source needs a SAM/BAM/CRAM input that declares read groups (FASTX inputs have none)"
+        );
     }
     let mut tag_set = TagSet::default();
     let mut samples = Vec::new();

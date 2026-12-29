@@ -35,21 +35,21 @@ use std::sync::LazyLock;
 
 use std::collections::HashMap;
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
-use noodles::sam::alignment::record::data::field::Tag;
-use noodles::sam::alignment::record::Flags;
-use noodles::sam::alignment::record_buf::data::field::value::Array;
-use noodles::sam::alignment::record_buf::data::field::Value;
-use noodles::sam::alignment::record_buf::Data;
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use noodles::sam::alignment::RecordBuf;
-use noodles::sam::header::record::value::map::{read_group::tag as rgt, ReadGroup};
+use noodles::sam::alignment::record::Flags;
+use noodles::sam::alignment::record::data::field::Tag;
+use noodles::sam::alignment::record_buf::Data;
+use noodles::sam::alignment::record_buf::data::field::Value;
+use noodles::sam::alignment::record_buf::data::field::value::Array;
 use noodles::sam::header::record::value::Map;
+use noodles::sam::header::record::value::map::{ReadGroup, read_group::tag as rgt};
 use noodles::{bam, bgzf, cram, fasta, fastq, sam};
 use smallvec::SmallVec;
 
 use crate::chunks::{Chunk, ChunkReader};
 use crate::cram_raw::Recorder;
-use crate::reference::{quietly, read_container, CramDecoder, Reference};
+use crate::reference::{CramDecoder, Reference, quietly, read_container};
 
 /// A format identified by sniffing the start of an input stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,11 +480,7 @@ fn raw_bam_flags(raw: &[u8]) -> noodles::sam::alignment::record::Flags {
 fn raw_bam_name(raw: &[u8]) -> &[u8] {
     let len = usize::from(raw[12]);
     let name = &raw[4 + BAM_FIXED_FIELDS..4 + BAM_FIXED_FIELDS + len.saturating_sub(1)];
-    if name == b"*" {
-        &[]
-    } else {
-        name
-    }
+    if name == b"*" { &[] } else { name }
 }
 
 /// One input record as read, before decoding. A BAM record stays raw so its
@@ -702,26 +698,28 @@ impl CramContainers {
                 })
                 .context("failed to start a CRAM decode thread")?;
         }
-        std::thread::spawn(move || loop {
-            let (result_tx, result_rx) = crossbeam_channel::bounded(1);
-            if order_tx.send(result_rx).is_err() {
-                return;
-            }
-            let mut container = cram::io::reader::Container::default();
-            match read_cram_container(&mut reader, &mut container) {
-                Ok(false) => {
-                    let _ = result_tx.send(Ok(None));
+        std::thread::spawn(move || {
+            loop {
+                let (result_tx, result_rx) = crossbeam_channel::bounded(1);
+                if order_tx.send(result_rx).is_err() {
                     return;
                 }
-                Ok(true) => {
-                    let job = (container, reader.get_mut().take(), result_tx);
-                    if job_tx.send(job).is_err() {
+                let mut container = cram::io::reader::Container::default();
+                match read_cram_container(&mut reader, &mut container) {
+                    Ok(false) => {
+                        let _ = result_tx.send(Ok(None));
                         return;
                     }
-                }
-                Err(e) => {
-                    let _ = result_tx.send(Err(e));
-                    return;
+                    Ok(true) => {
+                        let job = (container, reader.get_mut().take(), result_tx);
+                        if job_tx.send(job).is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = result_tx.send(Err(e));
+                        return;
+                    }
                 }
             }
         });
@@ -1021,8 +1019,14 @@ fn parse_comment_tags(comment: &[u8]) -> Result<Option<Data>> {
 
 /// The tag, type, and value of a field shaped `XX:T:VALUE` with a type the writer emits.
 fn tag_shape(field: &[u8]) -> Option<(Tag, u8, &[u8])> {
-    let &[name0, name1, b':', ty @ (b'A' | b'i' | b'f' | b'Z' | b'H' | b'B'), b':', ref raw @ ..] =
-        field
+    let &[
+        name0,
+        name1,
+        b':',
+        ty @ (b'A' | b'i' | b'f' | b'Z' | b'H' | b'B'),
+        b':',
+        ref raw @ ..,
+    ] = field
     else {
         return None;
     };
@@ -2887,10 +2891,10 @@ mod tests {
 
     #[test]
     fn test_read_cram_round_trip_reverse_and_secondary() {
+        use noodles::sam::Header;
         use noodles::sam::alignment::io::Write as _;
         use noodles::sam::alignment::record::Flags;
         use noodles::sam::alignment::record_buf::{QualityScores, Sequence};
-        use noodles::sam::Header;
 
         // Reference-free CRAM (no @SQ), like unmux's own output and raw demux
         // inputs.
@@ -3353,10 +3357,12 @@ mod tests {
         let first = reader.next_pending_fragment().unwrap().unwrap();
         let second = reader.next_pending_fragment().unwrap().unwrap();
         assert!(reader.next_pending_fragment().unwrap().is_none());
-        assert!(second
-            .records
-            .iter()
-            .all(|record| matches!(record, PendingRecord::Bam { keep: false, .. })));
+        assert!(
+            second
+                .records
+                .iter()
+                .all(|record| matches!(record, PendingRecord::Bam { keep: false, .. }))
+        );
         let mut bases: Vec<Vec<Vec<u8>>> = Vec::new();
         for pending in [first, second] {
             let fragment = pending.decode(&mut RecordBuf::default()).unwrap();
@@ -3767,10 +3773,10 @@ mod tests {
 
     #[test]
     fn test_read_bam_round_trip_reverse_and_secondary() {
+        use noodles::sam::Header;
         use noodles::sam::alignment::io::Write as _;
         use noodles::sam::alignment::record::Flags;
         use noodles::sam::alignment::record_buf::{QualityScores, Sequence};
-        use noodles::sam::Header;
 
         let header = Header::default();
         let record = |name: &[u8], flags: Flags, seq: &[u8], qual: Vec<u8>| {
