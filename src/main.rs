@@ -431,7 +431,7 @@ struct DemuxCmd {
     ///     finds the adapter:      by lining them up    by its sequence
     ///     adapter it needs:       1 base or more       6 bases or more
     ///     technical sequences:    cut off              left on
-    ///     `kit=auto`:               yes                  no, set the kit
+    ///     kit=auto:               yes                  no, set the kit
     ///
     /// Without `--template`, the reads themselves are cut at the adapter. They
     /// keep the technical sequences, as unmux can't tell where those are.
