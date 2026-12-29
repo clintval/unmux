@@ -301,7 +301,7 @@ impl Metrics {
             log::warn!(
                 "{} of {} trimmed templates end with the start of another read; if that is a \
                  technical sequence, cut it too: for that read, add a --template for the bases \
-                 after it",
+                 after it, and set minLength=0 if there are none",
                 self.ends_in_other_read.separate_with_commas(),
                 self.trimmed.reads().separate_with_commas()
             );

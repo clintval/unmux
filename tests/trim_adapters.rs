@@ -311,12 +311,55 @@ fn a_record_left_too_short_is_unassigned_untrimmed() {
     ));
     assert!(summary.trim_end().ends_with("\t1\t1\t0\t154"), "{summary}");
 
-    unmux(dir.path(), &format!("{args} --trim-adapters kit=truseq")).success();
+    unmux(
+        dir.path(),
+        &format!("{args} --trim-adapters kit=truseq,minLength=0"),
+    )
+    .success();
     let lengths: Vec<usize> = records(dir.path(), "out.sam")
         .iter()
         .map(|fields| if fields[9] == "*" { 0 } else { fields[9].len() })
         .collect();
     assert_eq!(lengths, [14, 14, 15, 15, 0, 0]);
+}
+
+#[test]
+fn a_record_with_an_empty_template_is_unassigned_unless_min_length_is_0() {
+    let dimer = pair("", "", "");
+    let pairs = [
+        pair("", &bases(3, 40), ""),
+        pair("", "C", ""),
+        dimer.clone(),
+        (dimer.0, bases(4, 100)),
+    ];
+    let dir = directory(&pairs);
+    let found = |args: &str, written: &str| {
+        let bins = "--pool p --unassigned un.sam --metrics-unassigned un.tsv";
+        success(dir.path(), &format!("{args} {bins}"));
+        success(dir.path(), &format!("{written} --out back.sam"));
+        let reasons = fs::read_to_string(dir.path().join("un.tsv")).unwrap();
+        let reasons: Vec<_> = reasons.lines().skip(1).map(str::to_string).collect();
+        let kept = lengths(dir.path(), "back.sam");
+        (kept, lengths(dir.path(), "un.sam"), reasons)
+    };
+    let short = "p\tshort_template\t\t0\t2\t0.500000".to_string();
+    for (out, written) in [
+        ("out.sam", "out.sam"),
+        ("out.bam", "out.bam"),
+        ("out.%ordinal.fq", "out.1.fq out.2.fq"),
+    ] {
+        let args = format!("r1.fq r2.fq --out {out} --trim-adapters");
+        let unassigned = (vec![40, 40, 1, 1], vec![100; 4], vec![short.clone()]);
+        assert_eq!(found(&args, written), unassigned, "{out}");
+        let kept = (vec![40, 40, 1, 1, 0, 0, 0, 100], vec![], vec![]);
+        let args = format!("{args} kit=auto,minLength=0");
+        assert_eq!(found(&args, written), kept, "{out}");
+    }
+    let args = "r1.fq --out out.sam --trim-adapters kit=truseq";
+    let unassigned = (vec![40, 1], vec![100; 2], vec![short]);
+    assert_eq!(found(args, "out.sam"), unassigned);
+    let args = format!("{args},minLength=0");
+    assert_eq!(found(&args, "out.sam"), (vec![40, 1, 0, 0], vec![], vec![]));
 }
 
 #[test]
@@ -579,7 +622,7 @@ fn a_read_too_short_to_line_up_leaves_its_mate_trimmed() {
     let templates = "--extract bc=0:0:28 --extract rest=0:28:end --extract cdna=1:0:end \
                      --template rest cdna --tag CB=bc";
     for kit in ["truseq", "auto", "all"] {
-        let trim = format!("--trim-adapters kit={kit} --out out.sam");
+        let trim = format!("--trim-adapters kit={kit},minLength=0 --out out.sam");
         unmux(dir.path(), &format!("r1.fq r2.fq {trim}")).success();
         let found = lengths(dir.path(), "out.sam");
         assert_eq!(found, [28, 29, 28, 48, 28, 68, 28, 94, 28, 100], "{kit}");
@@ -606,8 +649,12 @@ fn a_lone_template_warning_gives_settings_that_work() {
     let dir = directory(&barcoded(&[40, 50]));
     let args = "r1.fq r2.fq --extract cdna=1:0:end --template cdna --trim-adapters kit=truseq";
     let log = success(dir.path(), &format!("{args} --out out.sam"));
-    let advice = "add a --template for the bases after it";
+    let advice = "add a --template for the bases after it, and set minLength=0 if there are none";
     assert!(log.contains(advice), "{log}");
+    let followed = args.replace("--template", "--extract rest=0:28:end --template rest");
+    let log = success(dir.path(), &format!("{followed},minLength=0 --out out.sam"));
+    assert!(!log.contains("start of another read"), "{log}");
+    assert_eq!(lengths(dir.path(), "out.sam"), [0, 40, 0, 50]);
 }
 
 #[test]
@@ -736,7 +783,7 @@ fn a_template_without_its_anchor_leaves_its_mate_trimmed() {
         &format!(
             "r1.fq r2.fq --group a={{{from}}} --group a::loc=0:0:14 --group b={{{to}}} \
              --group b::loc=0:14:60 --group b::minFindsPerGroup=0 --extract t1=@a..@b \
-             --extract t2=1:0:end --template t1 t2 --trim-adapters kit=truseq \
+             --extract t2=1:0:end --template t1 t2 --trim-adapters kit=truseq,minLength=0 \
              --out out.sam"
         ),
     )

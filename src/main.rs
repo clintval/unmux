@@ -438,9 +438,10 @@ struct DemuxCmd {
     /// There can be two templates at most, each from a different read, and
     /// `--group`, `--extract`, and `--tag` still see the uncut reads.
     ///
-    /// A template can end up with no bases. Set `minLength` to leave out short
-    /// ones: if either template is shorter, cut or not, the whole record is
-    /// unassigned (`short_template`), and `--unassigned` gets the uncut reads.
+    /// A template can end up with no bases, and by default its record is left
+    /// out. Raise `minLength` to leave out short ones too: if either template
+    /// is shorter, cut or not, the whole record is unassigned
+    /// (`short_template`), and `--unassigned` gets the uncut reads.
     ///
     /// For pairs, unmux buffers the first 65,536 to learn the insert size,
     /// which read comes first, and which kits were used. `kit=auto` cuts each
@@ -461,7 +462,7 @@ struct DemuxCmd {
     ///                        it appears in the read: 12 bases or more, with
     ///                        only A, C, G, and T in the first 16
     ///   0=CATTGCATGACCG      the same for file 0, if there is no `--template`
-    ///   minLength=0          shortest template to keep (default: 0); 0 also
+    ///   minLength=1          shortest template to keep (default: 1); 0 also
     ///                        keeps templates with no bases left
     ///   minOverlap=30        shortest insert to find by lining up the reads,
     ///                        technical sequences included (default: 30); if
