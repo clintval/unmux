@@ -1,4 +1,5 @@
 //! Flexible record parsing and demultiplexing to FASTX/SAM/BAM/CRAM.
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process;
 
@@ -407,11 +408,12 @@ struct DemuxCmd {
 
     /// Cut 3' adapters off the templates (repeatable; accumulates).
     ///
-    /// Off by default. For read pairs, use `kit=auto`. If the reads are
-    /// single-end, or only one read of a pair has a template, set the kit,
-    /// such as `kit=truseq`, or use `kit=all` if you don't know it. Join
-    /// settings with commas:
+    /// Off by default. With no settings it means `kit=auto`, which is for read
+    /// pairs. If the reads are single-end, or only one read of a pair has a
+    /// template, set the kit, such as `kit=truseq`, or use `kit=all` if you
+    /// don't know it. Join settings with commas:
     ///
+    ///   --trim-adapters
     ///   --trim-adapters kit=auto,minLength=20
     ///
     /// If the insert is shorter than the read, the read continues into the
@@ -472,7 +474,13 @@ struct DemuxCmd {
     /// The adapter search is from chelae:
     ///
     ///   https://github.com/fulcrumgenomics/chelae
-    #[arg(long = "trim-adapters", value_name = "ATTRS", verbatim_doc_comment)]
+    #[arg(
+        long = "trim-adapters",
+        value_name = "ATTRS",
+        num_args = 0..=1,
+        default_missing_value = "kit=auto",
+        verbatim_doc_comment
+    )]
     trim_adapters: Vec<String>,
 
     /// SAM tag binding or attributes (repeatable; accumulates).
@@ -975,7 +983,7 @@ fn main() -> Result<(), Error> {
     // visible width and mis-wrap the styled lines, so we disable it and let the
     // authored line breaks stand as the wrapping.
     let cmd = decorate_help(Cli::command().term_width(usize::MAX), color);
-    let matches = cmd.get_matches();
+    let matches = cmd.get_matches_from(with_default_kit(std::env::args_os()));
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
 
     // `unmux` is the demux command: the flattened top-level args are the demux
@@ -989,6 +997,24 @@ fn main() -> Result<(), Error> {
             process::exit(1);
         }
     }
+}
+
+/// Adds `kit=auto` after each `--trim-adapters` that no `key=value` setting follows.
+fn with_default_kit(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+    let mut args = args.into_iter().peekable();
+    let mut with_kits = Vec::new();
+    while let Some(arg) = args.next() {
+        let is_trim = arg == "--trim-adapters";
+        with_kits.push(arg);
+        if is_trim && !args.peek().is_some_and(is_setting) {
+            with_kits.push("kit=auto".into());
+        }
+    }
+    with_kits
+}
+
+fn is_setting(arg: &OsString) -> bool {
+    arg.to_string_lossy().contains('=')
 }
 
 /// Run a parsed `demux` invocation, recording its command line for the `@PG` header.

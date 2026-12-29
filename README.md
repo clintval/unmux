@@ -388,14 +388,15 @@ Options:
             --template cb::raw=true       observed bases of a corrected stream
             --template ~r1                reverse-complement the stream
 
-      --trim-adapters <ATTRS>
+      --trim-adapters [<ATTRS>]
           Cut 3' adapters off the templates (repeatable; accumulates).
           
-          Off by default. For read pairs, use kit=auto. If the reads are
-          single-end, or only one read of a pair has a template, set the kit,
-          such as kit=truseq, or use kit=all if you don't know it. Join
-          settings with commas:
+          Off by default. With no settings it means kit=auto, which is for read
+          pairs. If the reads are single-end, or only one read of a pair has a
+          template, set the kit, such as kit=truseq, or use kit=all if you
+          don't know it. Join settings with commas:
           
+            --trim-adapters
             --trim-adapters kit=auto,minLength=20
           
           If the insert is shorter than the read, the read continues into the
@@ -902,7 +903,7 @@ unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
   --extract "r1=0:11:end" --extract "r2=1:11:end" \
   --template r1 r2 \
   --tag "RX=umi1+umi2" \
-  --trim-adapters "kit=auto" \
+  --trim-adapters \
   --out sampleA.unmapped.bam \
   --unassigned sampleA.short.bam
 ```

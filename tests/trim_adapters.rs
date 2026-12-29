@@ -827,3 +827,72 @@ fn every_input_layout_is_trimmed_alike() {
         assert_eq!(found, [50, 50, 12, 12, 84, 84, 92, 92], "{inputs}");
     }
 }
+
+/// 200 pairs that read into the adapter, as `r1.fq`, `r2.fq`, and `pairs.fq` with both reads.
+fn read_through_directory() -> TempDir {
+    let insert = |seed| bases(seed, 40 + seed as usize % 80);
+    let pairs: Vec<_> = (1..=200).map(|seed| pair("", &insert(seed), "")).collect();
+    let dir = directory(&pairs);
+    let reads = pairs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (r1, r2))| [(format!("p{i}"), r1), (format!("p{i}"), r2)]);
+    fs::write(dir.path().join("pairs.fq"), fastq(reads)).unwrap();
+    dir
+}
+
+#[test]
+fn trimming_without_settings_finds_the_kit() {
+    let dir = read_through_directory();
+    success(
+        dir.path(),
+        "r1.fq r2.fq --trim-adapters kit=auto --pool lib --out kit.sam",
+    );
+    let expected = records(dir.path(), "kit.sam");
+    assert!(lengths(dir.path(), "kit.sam").iter().any(|&len| len < 100));
+    for args in [
+        "--trim-adapters r1.fq r2.fq --out out.sam",
+        "r1.fq --trim-adapters r2.fq --out out.sam",
+        "r1.fq r2.fq --trim-adapters --out out.sam",
+        "r1.fq r2.fq --trim-adapters --out=out.sam",
+        "r1.fq r2.fq --out out.sam --trim-adapters",
+        "--trim-adapters pairs.fq --out out.sam",
+    ] {
+        success(dir.path(), &format!("--pool lib {args}"));
+        assert_eq!(records(dir.path(), "out.sam"), expected, "{args}");
+    }
+    success(
+        dir.path(),
+        "--trim-adapters --trim-adapters minLength=60 r1.fq r2.fq --out out.sam",
+    );
+    let shortest = lengths(dir.path(), "out.sam").into_iter().min();
+    assert_eq!(shortest, Some(60));
+
+    for args in [
+        "--trim-adapters r1.fq --out out.sam",
+        "r1.fq --trim-adapters --out=out.sam",
+    ] {
+        let error = failure(dir.path(), args);
+        assert!(error.contains("needs a pair of reads"), "{error}");
+    }
+}
+
+#[test]
+fn pairs_are_trimmed_from_standard_input_to_standard_output() {
+    let dir = read_through_directory();
+    let pairs = fs::read(dir.path().join("pairs.fq")).unwrap();
+    let stream = |args: &str| {
+        let mut command = Command::cargo_bin("unmux").unwrap();
+        command.args(args.split_whitespace()).write_stdin(&*pairs);
+        let output = command.assert().success().get_output().stdout.clone();
+        String::from_utf8(output).unwrap()
+    };
+    let trimmed = stream("--trim-adapters");
+    let bases: Vec<&str> = trimmed.lines().skip(1).step_by(4).collect();
+    success(
+        dir.path(),
+        "r1.fq r2.fq --trim-adapters kit=auto --out kit.sam",
+    );
+    assert_eq!(bases, sequences(dir.path(), "kit.sam"));
+    assert_eq!(stream("--trim-adapters -"), trimmed);
+}
