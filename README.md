@@ -916,9 +916,7 @@ squint --tags -n 1 sampleA.unmapped.bam
 
 <img src=".github/img/squint-duplex.svg" width="100%" alt="squint's card for read pair SRR6109255.184: both reads with their quality strips, each with the joined UMIs CGCCATACAA-TAATGCTCCC in RX and their qualities in QX.">
 
-Keep R1's UMI first: fgbio tells a molecule's two strands apart by the order of its UMIs.
-
-When an insert is shorter than the read, each read runs into the other read's UMI and then the adapter. Add `--trim-adapters` to cut both off:
+For inserts shorter than the read, `--trim-adapters` cuts off the other read's UMI and the adapter:
 
 ```bash
 unmux sampleA_R1.fastq.gz sampleA_R2.fastq.gz \
